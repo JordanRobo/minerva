@@ -112,9 +112,9 @@ input:focus-visible {
 	top: var(--minerva-space-4);
 }
 
-/* Visually hidden but still readable by assistive tech (e.g. sidebar labels
-   in the collapsed state). Use the `hidden` attribute to remove from the
-   accessibility tree instead. */
+/* Visually hidden but still readable by assistive tech (e.g. table headers
+   that are only announced, not shown). Use the `hidden` attribute to remove
+   from the accessibility tree instead. */
 .vh {
 	position: absolute;
 	width: 1px;

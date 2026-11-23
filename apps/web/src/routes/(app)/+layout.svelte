@@ -2,8 +2,8 @@
 	import { Tooltip } from 'bits-ui';
 	import { page } from '$app/state';
 	import { beforeNavigate, goto } from '$app/navigation';
-	import Sidebar from '$lib/components/shell/Sidebar.svelte';
-	import TopBar from '$lib/components/shell/TopBar.svelte';
+	import Header from '$lib/components/shell/Header.svelte';
+	import NavRow from '$lib/components/shell/NavRow.svelte';
 	import TabBar from '$lib/components/shell/TabBar.svelte';
 	import UserSheet from '$lib/components/shell/UserSheet.svelte';
 	import { adminEntry, primaryNav } from '$lib/nav';
@@ -24,9 +24,6 @@
 		if (parts.length >= 2) return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 		return src.slice(0, 2).toUpperCase();
 	});
-
-	// Sidebar collapse is in-memory only: a reload starts expanded.
-	let collapsed = $state(false);
 
 	let sheetOpen = $state(false);
 
@@ -63,21 +60,18 @@
 <!-- One provider for the whole shell (D18): coordinates at most one visible
      tooltip at a time and supplies the hover delay. -->
 <Tooltip.Provider>
-<div class="shell" class:collapsed={collapsed}>
+<div class="shell">
 	<a class="skip-link" href="#main">Skip to content</a>
 
-	<Sidebar
+	<Header
 		user={user}
 		initials={initials}
-		isAdmin={user.role === 'admin'}
-		collapsed={collapsed}
-		pathname={page.url.pathname}
 		signOutError={signOutError}
-		onToggleCollapse={() => (collapsed = !collapsed)}
+		onOpenSheet={() => (sheetOpen = true)}
 		onSignOut={signOut}
 	/>
 
-	<TopBar initials={initials} onOpenSheet={() => (sheetOpen = true)} />
+	<NavRow pathname={page.url.pathname} isAdmin={user.role === 'admin'} />
 
 	<main id="main" class="content" tabindex="-1">
 		<div class="content-inner">
@@ -99,9 +93,9 @@
 </Tooltip.Provider>
 
 <style>
-	/* One breakpoint (900px): desktop is a two-column grid with a fixed
-	   sidebar and only the content column scrolling; below it, a 56px top
-	   bar and a 64px (+ safe area) bottom tab bar around the same content. */
+	/* One breakpoint (900px): a header bar plus a surface nav row above the
+	   content on desktop; below it, the same header with an avatar button and
+	   a 64px (+ safe area) bottom tab bar around the same content. */
 	.shell {
 		display: flex;
 		flex-direction: column;
@@ -109,18 +103,6 @@
 		overflow: hidden;
 		background: var(--minerva-bg);
 		color: var(--minerva-fg);
-	}
-
-	@media (min-width: 900px) {
-		.shell {
-			display: grid;
-			grid-template-columns: var(--minerva-shell-sidebar-w) minmax(0, 1fr);
-			grid-template-rows: 1fr;
-		}
-
-		.shell.collapsed {
-			grid-template-columns: var(--minerva-shell-sidebar-w-min) minmax(0, 1fr);
-		}
 	}
 
 	.content {

@@ -59,7 +59,7 @@
 
 	.tab.active {
 		color: var(--minerva-fg);
-		font-weight: 500;
+		font-weight: 600;
 	}
 
 	.tab.active :global(svg) {
