@@ -290,7 +290,7 @@
 				<div {...wrapperProps}>
 					<div class="gallery-popover" {...props}>
 						<p class="gp-title">A small panel</p>
-						<p class="gp-body">Placed by floating-ui and styled from tokens, like the sidebar user menu.</p>
+						<p class="gp-body">Placed by floating-ui and styled from tokens, like the header user menu.</p>
 					</div>
 				</div>
 			{/snippet}
@@ -325,7 +325,7 @@
 <section class="section">
 	<h2>Separator</h2>
 	<p class="demo-note">
-		The sidebar / user-sheet rule (role="separator"), and the login "or" divider (decorative, inside an aria-hidden wrapper).
+		The header / user-sheet rule (role="separator"), and the login "or" divider (decorative, inside an aria-hidden wrapper).
 	</p>
 	<Separator.Root>
 		{#snippet child({ props })}
