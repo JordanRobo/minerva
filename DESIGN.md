@@ -83,11 +83,11 @@ components:
     rounded: "{rounded.panel}"
     padding: "10px 14px"
     height: "44px"
-  nav-link-rail:
+  nav-tab:
     backgroundColor: "transparent"
-    textColor: "{colors.rail-fg}"
-    rounded: "{rounded.item}"
-    padding: "9px 12px"
+    textColor: "{colors.slate}"
+    activeTextColor: "{colors.ink}"
+    activeUnderline: "3px solid {colors.ink}"
   status-square-on-track:
     backgroundColor: "{colors.status-on-track}"
     size: "10px"
@@ -113,12 +113,12 @@ components:
 
 Minerva's interface is a status board, not a dashboard of charts and tables. The term's health is a ranking you watch, not a list you search: cool neutral ground (#F2F3F4) carrying white panels under ink rules, four signal colours for the four statuses, and one reserved amber that holds on rows a person set by hand. Everything numeric — counts, dates, stamps — is set in tabular monospace so columns line up like a departure board; everything verbal is the workhorse system sans. The posture is warm, capable and unfussy: a well-run staff room, with no enterprise overhead in the pixels either.
 
-The Gate Board world lends type, palette, density and its signature moves (the solid status square, the 2px spine, the alert-hold row) — it does not lend layout or controls. The incumbent navigation model is preserved exactly: an ink rail on desktop, a top bar plus bottom tab bar below 900px.
+The Gate Board world lends type, palette, density and its signature moves (the solid status square, the 2px spine, the alert-hold row) — it does not lend layout or controls. The shell is header-plus-nav: an always-ink 56px header bar (wordmark left, account control right) at every width, with the primary navigation as a 48px surface row of text tabs beneath it on desktop and a bottom tab bar below 900px.
 
 Confirmed visual rejections: no blue anywhere in the system; no gradients, glass or other surface effects; no serif display type; no coloured status text (status is always a solid square beside an ink label); no KPI stat-card rows over chart-and-table compositions.
 
 **Key Characteristics:**
-- Cool neutral ground under ink rules; white panels; one always-ink rail in both colour modes
+- Cool neutral ground under ink rules; white panels; one always-ink header bar in both colour modes
 - Status renders as a solid 10px colour square beside an ink small-caps label — never coloured text
 - Tabular mono figures (Spline Sans Mono) on every count, date and stamp
 - One reserved amber (#FFB020) for manually-set rows only — the alert hold
@@ -148,7 +148,7 @@ A cool neutral ground carrying ink rules and exactly five saturated colours — 
 - **Ink** (#101114): body text, headings, rules, the Complete square; dark surfaces. In dark mode foreground becomes paper #F2F3F4.
 - **Slate** (#5A5F69): secondary text, small-caps column heads and metadata. Dark mode: #9CA1AB.
 - **Ink line** (ink at 12% on light, `#1011141f`; paper at 14% on dark, `#f2f3f424`): all rules and dividers — 1px.
-- **Ink rail** (#101114 with paper text #F2F3F4, muted #A7A9AE, hairlines paper at 15% `#f2f3f426`): the sidebar and mobile top bar; dark in both modes. Dark mode: #0C0D0F, so it stays darker than the page.
+- **Ink rail** (#101114 with paper text #F2F3F4, muted #A7A9AE, hairlines paper at 15% `#f2f3f426`): the header bar at every width — the navigation's chrome; dark in both modes. Dark mode: #0C0D0F, so it stays darker than the page.
 
 **Error copy.** Semantic error text is the Off Track hue — pure #CE2D2D in light mode, lifted to 55% red / 45% foreground in dark mode so small text clears 4.5:1 on the near-black ground. Status squares keep the pure hue in both modes.
 
@@ -176,22 +176,22 @@ A cool neutral ground carrying ink rules and exactly five saturated colours — 
 ### Named Rules
 **The Tabular Figures Rule.** Every count, date and stamp is Spline Sans Mono with tabular figures — never proportional numerals in a sans face, and never mono used to dress up prose.
 
-**The Wordmark-Only Fraunces Rule.** Fraunces is official artwork, not an interface font: it renders the brand wordmark (the full mark is path-based SVG so it cannot drift; the collapsed "M." text symbol is set in Fraunces 600 to match it). Font-detector warnings about overused serifs are false positives here — do not "fix" the wordmark into a UI face, and never use Fraunces for headings or body.
+**The Wordmark-Only Fraunces Rule.** Fraunces is official artwork, not an interface font: the brand wordmark ships as path-based SVG so it cannot drift, and the typeface itself is not loaded in the app. Font-detector warnings about overused serifs are false positives here — do not "fix" the wordmark into a UI face, and never use Fraunces for headings or body.
 
 ## Layout
 
-One breakpoint: 900px. Above it, the shell is a two-column grid — a fixed 264px ink rail (72px when collapsed) beside a content column that alone scrolls (the shell is 100dvh with overflow hidden). Below it, a 56px ink top bar and a 64px bottom tab bar (plus safe-area inset) wrap the same content. The content column is capped at 1200px, centred, padded 24px on desktop and 16px on mobile.
+One breakpoint: 900px. The shell is a column that alone scrolls its content (the shell is 100dvh with overflow hidden): a 56px ink header bar at every width, and beneath it — above 900px — a 48px surface nav row of text tabs; below 900px the same bar acts as the top bar and a 64px bottom tab bar (plus safe-area inset) takes over navigation. The content column is capped at 1200px, centred, padded 24px on desktop and 16px on mobile.
 
 The board composes in fixed columns: the rollup grid is a 132px kind-label column plus four equal status columns; the manually-set list is 96px (date) / fluid (title) / 248px (status). Below 900px the rollup drops its label column (the kind label spans a row above four aligned columns, and the status heads stack square-over-label centred), and manual rows stack date-and-status over the title. Wide content scrolls sideways inside its own box; the page never grows sideways.
 
 Spacing runs on a 4px base grid (scale steps 4/8/12/16/20/24/32/48); controls are 44px tall.
 
 ### Named Rules
-**The Ink-Rail Rule.** The navigation is ink in both colour modes — the page's light/dark state is a property of the content, never of the navigation. Dark mode follows the OS (`prefers-color-scheme`) with no manual toggle and no storage; do not add one.
+**The Ink-Rail Rule.** The header bar — the navigation's chrome — is ink in both colour modes; the page's light/dark state is a property of the content, never of the chrome. Dark mode follows the OS (`prefers-color-scheme`) with no manual toggle and no storage; do not add one.
 
 ## Elevation & Depth
 
-Flat by tonal layering: the ground, panels and rail are three distinct values in each mode (dark mode's rail #0C0D0F sits darker than its ground #131417, which sits darker than its panels #1B1D21), and 1px ink-tinted borders do most of the separation. Shadows appear only twice: a hairline lift under resting panels, and a soft shadow for floating layers (popovers, the mobile sheet). No hard offset shadows, no ambient glows, no effects on brand marks.
+Flat by tonal layering: the ground, panels and header bar are three distinct values in each mode (dark mode's header bar #0C0D0F sits darker than its ground #131417, which sits darker than its panels #1B1D21), and 1px ink-tinted borders do most of the separation. Shadows appear only twice: a hairline lift under resting panels, and a soft shadow for floating layers (popovers, the mobile sheet). No hard offset shadows, no ambient glows, no effects on brand marks.
 
 ### Shadow Vocabulary
 - **Panel lift** (`box-shadow: 0 1px 3px color-mix(in oklch, var(--minerva-fg) 6%, transparent)`): resting board panels — a hint of separation from the ground, nothing more.
@@ -202,7 +202,7 @@ Flat by tonal layering: the ground, panels and rail are three distinct values in
 
 ## Shapes
 
-Corners are gently rounded and role-assigned: 6px (`--minerva-radius`) for panels, cards, buttons, inputs and floating layers; 8px for interactive items inside menus and the rail (nav links, menu items, close buttons); 10px for the sidebar user chip; full circles for avatars. Status squares are deliberately sharp — solid 10×10px with no radius, the one hard-edged geometry in the system. Borders are 1px ink-tinted (12% ink on light, 14% paper on dark) throughout.
+Corners are gently rounded and role-assigned: 6px (`--minerva-radius`) for panels, cards, buttons, inputs and floating layers; 8px for interactive items inside menus (menu items, close buttons); 10px for the header user chip; full circles for avatars. The nav row's text tabs carry no radius — their active state is a 3px underline, not a shape. Status squares are deliberately sharp — solid 10×10px with no radius, the one hard-edged geometry in the system. Borders are 1px ink-tinted (12% ink on light, 14% paper on dark) throughout.
 
 The board's spine is the system's only thick line: a 2px solid ink rule under the rollup's column heads. Everything else — row dividers, panel edges, separators — is 1px.
 
@@ -224,9 +224,10 @@ The board's spine is the system's only thick line: a 2px solid ink rule under th
 - **Invalid:** `aria-invalid` moves the border to the accent (error *copy* uses the error-text colour; see Colors).
 
 ### Navigation
-- **Rail (desktop):** ink in both modes; wordmark top-left with a collapse toggle (rail 264px → 72px, in-memory only); nav links are icon + label at 14.5px/500 on 8px-radius rows — hover tints 10% paper, active holds 16% paper; an "Admin" group label and entry appear for admins; the user chip (avatar, name, role) sits at the rail foot and opens a popover menu. Collapsed links keep their accessible name and gain tooltips on hover and keyboard focus.
-- **Mobile (<900px):** 56px ink top bar with the small wordmark and an avatar button; 64px bottom tab bar (icon over label, plus an Admin tab for admins); the avatar opens a bottom sheet (Bits UI Dialog) with account details, admin entry and sign out.
-- **Focus:** rail controls take a 2px paper outline.
+- **Header bar (all widths):** ink in both modes; wordmark left, account control right. On desktop the user chip (30px avatar, name at 13px/500, role in small caps) opens a popover menu — a Bits UI Popover with disclosure semantics (aria-expanded on the trigger, not role="menu"), Escape/outside-click closing and focus return to the trigger; below 900px the chip gives way to an avatar button.
+- **Nav row (desktop, ≥900px):** a 48px surface strip under the bar with a 1px bottom rule; text-only tabs at 14px in slate — hover moves to ink, active holds ink at weight 600 plus a 3px ink underline. Two nav landmarks ("Primary" and "Admin"); the single Admin entry appears for admins only, set off by extra air rather than a label.
+- **Mobile (<900px):** a 64px bottom tab bar on the panel surface (icon over a 10.5px label, plus an Admin tab for admins; active is ink at 600 with the icon in the accent); the avatar button opens a bottom sheet (Bits UI Dialog) with account details, admin entry and sign out.
+- **Focus:** header controls take a 2px paper outline (the base accent ring would be ink on ink there); nav tabs and everything else take the standard 2px accent ring.
 
 ### Status Square & Label (signature)
 A solid 10×10px square in the status hue beside an ink small-caps label (11–12px/600, tracked, uppercase). On Track #1F7A4D, At Risk #D99A1B, Off Track #CE2D2D, Complete = ink (paper in dark). The square is `aria-hidden`; the words carry the meaning for assistive tech. Never recolour the label to match the square.
@@ -241,7 +242,7 @@ A manually-set row keeps the amber tint: 13% alert-amber background over the pan
 Title (27px/600) over an optional one-line description in 13.5–14.5px slate, with actions top-right when the role allows them; wraps on narrow screens. Pages that have no permitted action render no action slot at all.
 
 ### Wordmark (signature)
-Official artwork from `/static` — path-based SVG ("Minerva" with the terracotta dot over the i), never retyped in CSS. The full mark renders at 21px in the rail, 17px in the mobile top bar and 28px on auth screens; the reversed (paper) variant shows on the ink rail and in dark mode. The collapsed "M." symbol is set in Fraunces 600 with the dot in terracotta to match the artwork. Clear space and minimum sizes follow `docs/design/brand.json`; never stretch, rotate, outline or add effects.
+Official artwork from `/static` — path-based SVG ("Minerva" with the terracotta dot over the i), never retyped in CSS. The full mark renders at 21px in the header bar at every width and 28px on auth screens; the reversed (paper) variant shows on the ink header and in dark mode. Clear space and minimum sizes follow `docs/design/brand.json`; never stretch, rotate, outline or add effects.
 
 ## Do's and Don'ts
 
@@ -251,7 +252,7 @@ Official artwork from `/static` — path-based SVG ("Minerva" with the terracott
 - **Do** set every count, date and stamp in Spline Sans Mono with tabular figures (the `.fig` utility).
 - **Do** keep the primary action a solid ink block with a paper label at 18px+, inverting to paper/ink in dark mode.
 - **Do** use amber #FFB020 only on rows a person set by hand — square plus 13% row tint, with the computed status shown alongside.
-- **Do** keep the rail ink in both colour modes and follow `prefers-color-scheme` (no toggle, no storage).
+- **Do** keep the header bar ink in both colour modes and follow `prefers-color-scheme` (no toggle, no storage).
 - **Do** use Bits UI for any new interactive primitive and style it on the tokens; keep wrapper component props stable.
 - **Do** honour `prefers-reduced-motion` — the base layer already kills all animation and transition under it.
 

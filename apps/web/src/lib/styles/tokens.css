@@ -28,7 +28,7 @@
 	   mode so small text clears 4.5:1 — status squares keep the pure hue. */
 	--minerva-error-text: var(--minerva-status-off-track);
 
-	/* The ink rail (sidebar / mobile top bar) — dark in both modes. */
+	/* The ink rail (the header bar at every width) — dark in both modes. */
 	--minerva-rail-bg: #101114;
 	--minerva-rail-fg: #f2f3f4;
 	--minerva-rail-fg-muted: #a7a9ae;
@@ -63,7 +63,7 @@
 }
 
 .dark {
-	/* Dark mode: the ground goes near-black so the ink rail stays darker
+	/* Dark mode: the ground goes near-black so the header bar stays darker
 	   than the page; primary action inverts to a paper block. */
 	--minerva-bg: #131417;
 	--minerva-surface: #1b1d21;

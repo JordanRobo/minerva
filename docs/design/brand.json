@@ -109,7 +109,7 @@
       "role": "rail",
       "hex": "#101114",
       "name": "Ink rail",
-      "usage": "the sidebar and mobile top bar: #101114 with paper text (#f2f3f4, muted #a7a9ae) in light mode; #0c0d0f in dark mode so it stays darker than the page"
+      "usage": "the header bar at every width (the navigation's chrome): #101114 with paper text (#f2f3f4, muted #a7a9ae) in light mode; #0c0d0f in dark mode so it stays darker than the page"
     }
   ],
   "typography": {
@@ -124,7 +124,7 @@
         600,
         700
       ],
-      "notes": "No serif display: headings are the workhorse sans at weight 600 with -0.01em tracking. The Fraunces wordmark is official artwork (SVG), and its collapsed 'M.' text symbol stays set in Fraunces to match it."
+      "notes": "No serif display: headings are the workhorse sans at weight 600 with -0.01em tracking. The Fraunces wordmark is official artwork (path-based SVG); the typeface itself is not loaded in the app."
     },
     "body": {
       "family": "system-ui",
@@ -206,7 +206,7 @@
     "postureRules": [
       "Component kit should cover: Button, Card, Form, Navigation.",
       "Neutral ground (#F2F3F4), white panels, 1 px ink-tinted borders (12% ink on light; 14% paper on dark).",
-      "The navigation is an ink rail in both modes: sidebar on desktop, top bar plus tab bar below 900px — the page's light/dark state is a property of the content, never of the navigation.",
+      "The header bar is ink in both modes at every width; on desktop the primary navigation sits in a surface nav row of text tabs beneath it, and below 900px a bottom tab bar takes over — the page's light/dark state is a property of the content, never of the chrome.",
       "Status always renders as a solid colour square beside an ink small-caps label — On Track #1F7A4D, At Risk #D99A1B, Off Track #CE2D2D, Complete in ink. Alert amber #FFB020 is reserved for manually-set rows (the alert hold).",
       "Every count, date and stamp is set in Spline Sans Mono with tabular figures; headings are the system sans at weight 600.",
       "Primary actions are solid ink blocks with paper labels (paper blocks with ink labels in dark mode).",

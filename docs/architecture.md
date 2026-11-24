@@ -80,26 +80,28 @@ route group; signed-out screens live in the `(auth)` route group
   A 502 from an unreachable API propagates instead of looking signed out.
   `(app)/+page.server.ts` 307s `/` to `/goals`.
 - **Shell** — `(app)/+layout.svelte` composes small components from
-  `apps/web/src/lib/components/shell/` (Sidebar, TopBar, TabBar, UserSheet,
-  Wordmark, NavLink) and a no-dependency `Icon` component keyed by name
-  (`$lib/components/icons/`). One breakpoint at 900px: at and above it a
-  two-column grid with a fixed sidebar (264px, collapsible to 72px in
-  memory only — a reload starts expanded) and only the content column
-  scrolling; below it a 56px top bar and a 64px (+ safe-area) bottom tab
-  bar. The desktop user menu is a Bits UI Popover — a disclosure, not a
-  menu (`trapFocus={false}`, focus returns to the trigger on close) — and
-  the mobile one is a Bits UI Dialog bottom sheet (6.6, D18). Collapsed
-  sidebar nav links and the collapse toggle carry Bits UI Tooltips; one
-  `Tooltip.Provider` wraps this layout for all of them, and the shared
-  floating chrome (dialog overlay/card, tooltip bubble) is styled from
-  tokens in `src/lib/styles/dialogs.css`. Sign out posts `/api/auth/logout`, then
+  `apps/web/src/lib/components/shell/` (Header, NavRow, TabBar, UserSheet,
+  Wordmark) and a no-dependency `Icon` component keyed by name
+  (`$lib/components/icons/`). One breakpoint at 900px: the shell is a
+  column with only the content scrolling — a 56px ink header bar at every
+  width (wordmark left, account control right), and beneath it at and
+  above 900px a 48px surface nav row of text tabs; below it the same bar
+  acts as the top bar and a 64px (+ safe-area) bottom tab bar takes over
+  navigation. The desktop user menu is a Bits UI Popover — a disclosure,
+  not a menu (`trapFocus={false}`, focus returns to the trigger on close) —
+  and the mobile one is a Bits UI Dialog bottom sheet (6.6, D18). One
+  `Tooltip.Provider` wraps this layout for the disabled-button tooltips on
+  `/admin/people`, and the shared floating chrome (dialog overlay/card,
+  tooltip bubble) is styled from tokens in `src/lib/styles/dialogs.css`.
+  Sign out posts `/api/auth/logout`, then
   `goto('/login', { invalidateAll: true })`; a failed sign-out stays put
   with an inline error.
 - **Navigation** — `apps/web/src/lib/nav.ts` owns the primary and admin
   item lists (href, label, icon), `roleLabel()` and `isActive()` (exact
   match or `href + '/'` prefix, so `/my-tasks` never activates Tasks). The
-  Admin group is rendered via `{#if}` only for admins — it is absent from
-  the DOM for other roles.
+  single Admin entry is rendered via `{#if}` only for admins — it is
+  absent from the DOM for other roles — in both the desktop nav row and
+  the mobile tab bar.
 - **Components** — shared components in `apps/web/src/lib/components/`:
   `ui/` (Button, Field, Input, PasswordInput, Select, FormAlert,
   ConfirmDialog, LinkDialog, PageHeader, Banner, Skeleton, PageSkeleton),
