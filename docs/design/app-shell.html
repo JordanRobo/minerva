@@ -2,7 +2,7 @@
 <!--
   Minerva — app shell (design spec & prototype)
   Single self-contained file. Shell tokens bind to the Minerva design system;
-  shell-only additions are listed in the "Handoff" section at the bottom.
+  the shell-only layout tokens are listed in the "New tokens" section below.
 -->
 <html lang="en">
 <head><script type="application/json" data-od-external-dependencies>["https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&display=swap"]</script>
@@ -15,8 +15,8 @@
   <style>
     /* ─── tokens (Minerva design system) ─────────────────────────────
        The Gate Board palette: cool neutral ground, ink rules. Dark mode
-       flips ground and panel; the rail is ink in both modes. No raw hex
-       outside this block. */
+       flips ground and panel; the header bar is ink in both modes. No raw
+       hex outside this block. */
     :root {
       --ink: #101114;          /* constant — text & primary action (light) */
       --paper: #f2f3f4;        /* constant — labels on ink, text (dark) */
@@ -35,7 +35,7 @@
       --muted-dark: #9ca1ab;   /* dark slate */
       --border-dark: #393a3e;  /* dark rules (15% paper) */
 
-      /* the rail is ink in both modes */
+      /* the header bar is ink in both modes */
       --rail-bg: var(--ink);
       --rail-fg: var(--paper);
       --rail-muted: #a7a9ae;
@@ -49,14 +49,16 @@
 
       --radius: 6px;
 
-      /* shell-only tokens (new — listed in Handoff) */
-      --shell-sidebar-w: 264px;
-      --shell-sidebar-w-min: 72px;
-      --shell-page-max: 1200px;
-      --shell-pad: 32px;
-      --shell-pad-sm: 20px;
-      --shell-topbar-h: 56px;
-      --shell-tabbar-h: 64px;
+      /* shell layout tokens — ship as --minerva-shell-* in shell-tokens.css
+         (hand-maintained); listed in the "New tokens" section below */
+      --minerva-shell-page-max: 1200px;
+      --minerva-shell-header-h: 56px;
+      --minerva-shell-navrow-h: 48px;
+      --minerva-shell-tabbar-h: 64px;
+
+      /* chrome insets and content padding ride on the system spacing grid */
+      --shell-pad: 24px;       /* desktop */
+      --shell-pad-sm: 16px;    /* mobile */
       --touch-min: 44px;
 
       --gap-xs: 8px; --gap-sm: 12px; --gap-md: 20px; --gap-lg: 32px; --gap-xl: 56px;
@@ -193,77 +195,43 @@
     }
     .shell .btn-ghost:hover { background: color-mix(in oklch, var(--sh-fg) 6%, transparent); }
 
-    /* ─── desktop shell: grid ──────────────────────────────────────── */
+    /* ─── desktop shell: header bar + nav row + content ────────────── */
     .tdot { color: var(--dot); }
     .shell.desktop {
       position: relative;
-      display: grid; grid-template-columns: var(--shell-sidebar-w) minmax(0, 1fr);
+      display: flex; flex-direction: column;
       height: 100%;
     }
-    .shell.desktop.collapsed { grid-template-columns: var(--shell-sidebar-w-min) minmax(0, 1fr); }
 
-    /* sidebar */
-    .sidebar {
-      background: var(--sh-rail); border-right: 1px solid var(--sh-rail-line);
-      display: flex; flex-direction: column; padding: 16px 12px 12px; min-height: 0;
+    /* header bar — ink in both modes, at every width */
+    .d-header {
+      flex: 0 0 auto; height: var(--minerva-shell-header-h); z-index: 5;
+      display: flex; align-items: center; gap: 16px;
+      padding: 0 var(--shell-pad); background: var(--sh-rail);
     }
-    .brand-row { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 16px; }
     .brand {
       font-family: var(--font-display); font-weight: 600; font-size: 21px;
       letter-spacing: -0.01em; color: var(--sh-rail-fg);
     }
-    .brand .sym { display: none; }
-    .collapse-btn {
-      width: 30px; height: 30px; display: grid; place-items: center;
-      border-radius: 8px; color: var(--sh-rail-muted);
-    }
-    .collapse-btn:hover { background: color-mix(in oklch, var(--sh-rail-fg) 10%, transparent); color: var(--sh-rail-fg); }
-    .collapse-btn .ic { width: 16px; height: 16px; transition: transform 0.2s ease; }
-    .collapsed .collapse-btn .ic { transform: rotate(180deg); }
 
-    .nav { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; }
-    .navlink {
-      display: flex; align-items: center; gap: 10px;
-      padding: 9px 12px; border-radius: 8px;
-      font-size: 14.5px; font-weight: 500; color: var(--sh-rail-fg);
-      transition: background 0.15s ease;
-    }
-    .navlink .ic { color: var(--sh-rail-muted); }
-    .navlink:hover { background: color-mix(in oklch, var(--sh-rail-fg) 10%, transparent); }
-    .navlink:hover .ic { color: var(--sh-rail-fg); }
-    .navlink.active { background: color-mix(in oklch, var(--sh-rail-fg) 16%, transparent); }
-    .navlink.active .ic { color: var(--sh-rail-fg); }
-    .nav-group-label {
-      font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
-      color: var(--sh-rail-muted); padding: 18px 12px 6px;
-    }
-    /* collapsed sidebar: icons only */
-    .collapsed .navlink { justify-content: center; padding: 11px 0; }
-    .collapsed .navlabel, .collapsed .nav-group-label,
-    .collapsed .userchip .uchip-text, .collapsed .brand .full { display: none; }
-    .collapsed .brand-row { justify-content: center; padding-bottom: 12px; }
-    .collapsed .brand .full { display: none; }
-    .collapsed .brand .sym { display: inline; }
-    .collapsed .userchip { justify-content: center; }
-
-    /* user chip (bottom of sidebar) + menu */
-    .userchip-wrap { margin-top: auto; position: relative; }
+    /* user chip (right of the header bar) + menu */
+    .userchip-wrap { margin-left: auto; position: relative; }
     .userchip {
-      width: 100%; display: flex; align-items: center; gap: 10px;
-      padding: 10px; border-radius: 10px; text-align: left;
+      display: flex; align-items: center; gap: 10px;
+      padding: 4px 8px; border-radius: 10px; text-align: left;
     }
     .userchip:hover { background: color-mix(in oklch, var(--sh-rail-fg) 10%, transparent); }
     .avatar {
-      width: 32px; height: 32px; flex: 0 0 auto; border-radius: 50%;
+      width: 30px; height: 30px; flex: 0 0 auto; border-radius: 50%;
       display: grid; place-items: center;
       border: 1px solid var(--sh-rail-line); background: color-mix(in oklch, var(--sh-rail-fg) 10%, transparent);
-      font-size: 12px; font-weight: 600; color: var(--sh-rail-fg);
+      font-size: 11px; font-weight: 600; color: var(--sh-rail-fg);
     }
     .uchip-text { min-width: 0; }
-    .uchip-name { display: block; font-size: 13.5px; font-weight: 500; color: var(--sh-rail-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .uchip-role { display: block; font-size: 12px; color: var(--sh-rail-muted); }
+    .uchip-name { display: block; font-size: 13px; font-weight: 500; line-height: 1.25; color: var(--sh-rail-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .uchip-role { display: block; font-size: 10px; line-height: 1.25; letter-spacing: 0.14em; text-transform: uppercase; color: var(--sh-rail-muted); }
     .usermenu {
-      position: absolute; bottom: calc(100% + 8px); left: 0; width: 240px; z-index: 40;
+      position: absolute; top: calc(100% + 8px); right: 0; width: 240px; z-index: 40;
       background: var(--sh-surface); border: 1px solid var(--sh-line); border-radius: var(--radius);
       box-shadow: 0 12px 32px color-mix(in oklch, var(--sh-fg) 14%, transparent);
       padding: 8px; display: none;
@@ -281,8 +249,26 @@
     .um-item:hover { background: color-mix(in oklch, var(--sh-fg) 6%, transparent); }
     .um-item .ic { color: var(--sh-muted); }
 
+    /* nav row — surface strip under the header bar, desktop only */
+    .d-navrow {
+      flex: 0 0 auto; height: var(--minerva-shell-navrow-h);
+      display: flex; align-items: stretch;
+      background: var(--sh-surface); border-bottom: 1px solid var(--sh-line);
+      padding: 0 var(--shell-pad);
+    }
+    .d-navrow .tabs { display: flex; align-items: stretch; gap: var(--gap-lg); }
+    /* a little extra air before the Admin entry keeps it reading as its own
+       group without a label */
+    .d-navrow .tabs.admin-group { margin-left: var(--gap-xs); }
+    .d-navrow .tab {
+      display: flex; align-items: center; font-size: 14px; color: var(--sh-muted);
+      border-bottom: 3px solid transparent; transition: color 0.15s ease;
+    }
+    .d-navrow .tab:hover { color: var(--sh-fg); }
+    .d-navrow .tab.active { color: var(--sh-fg); font-weight: 600; border-bottom-color: var(--sh-fg); }
+
     /* main column */
-    .main-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+    .main-col { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
     .banner {
       margin: 16px var(--shell-pad) 0; display: flex; align-items: center; gap: 10px;
       background: var(--sh-surface); border: 1px solid var(--sh-line); border-radius: var(--radius);
@@ -305,7 +291,7 @@
 
     /* content area: page scrolls here, not the frame */
     .content { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 0 var(--shell-pad) var(--shell-pad); min-width: 0; min-height: 0; }
-    .content-inner { max-width: var(--shell-page-max); margin: 0 auto; }
+    .content-inner { max-width: var(--minerva-shell-page-max); margin: 0 auto; }
     .h-scroll { overflow-x: auto; border: 1px solid var(--sh-line); border-radius: var(--radius); background: var(--sh-surface); }
     .h-scroll-inner { width: 1600px; padding: 20px 24px; }
 
@@ -330,7 +316,7 @@
     .shell[data-state='403'] .page-header .actions { display: none; }
     /* read-only: no primary action at all */
     .shell[data-role='readonly'] .page-header .actions .btn-primary { display: none; }
-    /* admin group: admins only */
+    /* admin entry: admins only, absent from the DOM otherwise */
     .shell:not([data-role='admin']) .admin-group { display: none; }
 
     .skeleton { animation: skpulse 1.5s ease-in-out infinite; }
@@ -351,18 +337,18 @@
     .state-center p { font-size: 15px; color: var(--sh-muted); max-width: 44ch; margin: 8px auto 20px; }
     .state-center .btn-ghost { margin-top: 12px; display: inline-flex; }
 
-    /* ─── mobile shell ─────────────────────────────────────────────── */
+    /* ─── mobile shell (below 900px) ───────────────────────────────── */
     .shell.mobile { position: relative; display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+    /* the header bar at mobile width: same ink bar, avatar button for the sheet */
     .m-topbar {
-      flex: 0 0 auto; height: var(--shell-topbar-h); z-index: 5;
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 0 8px 0 16px; background: var(--sh-rail); border-bottom: 1px solid var(--sh-rail-line);
+      flex: 0 0 auto; height: var(--minerva-shell-header-h); z-index: 5;
+      display: flex; align-items: center; gap: 16px;
+      padding: 0 var(--shell-pad-sm); background: var(--sh-rail);
     }
-    .m-brand { font-family: var(--font-display); font-weight: 600; font-size: 17px; letter-spacing: -0.01em; color: var(--sh-rail-fg); }
-    .m-avatar-btn { width: var(--touch-min); height: var(--touch-min); display: grid; place-items: center; border-radius: 50%; }
+    .m-avatar-btn { margin-left: auto; width: var(--touch-min); height: var(--touch-min); display: grid; place-items: center; border-radius: 50%; }
     .m-avatar-btn:hover { background: color-mix(in oklch, var(--sh-rail-fg) 10%, transparent); }
     .m-avatar-btn .avatar { width: 34px; height: 34px; }
-    .m-content { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 16px; min-width: 0; }
+    .m-content { flex: 1; overflow-y: auto; overflow-x: hidden; padding: var(--shell-pad-sm); min-width: 0; }
     .m-banner { margin: 0 0 16px; }
     .m-page-head { padding-bottom: 4px; }
     .m-page-head h1 { font-size: 21px; letter-spacing: -0.01em; }
@@ -373,22 +359,25 @@
     .shell[data-state='error'] .m-actions,
     .shell[data-state='403'] .m-actions { display: none; }
 
+    /* bottom tab bar — on the panel, not the ink rail */
     .tabbar {
-      flex: 0 0 auto; z-index: 5; background: var(--sh-rail); border-top: 1px solid var(--sh-rail-line);
+      flex: 0 0 auto; z-index: 5; background: var(--sh-surface); border-top: 1px solid var(--sh-line);
       display: grid; grid-template-columns: repeat(5, 1fr);
-      padding-bottom: env(safe-area-inset-bottom); min-height: var(--shell-tabbar-h);
+      padding-bottom: env(safe-area-inset-bottom); min-height: var(--minerva-shell-tabbar-h);
     }
-    .tab {
+    .shell.mobile[data-role='admin'] .tabbar { grid-template-columns: repeat(6, 1fr); }
+    .shell.mobile:not([data-role='admin']) .tabbar .admin-tab { display: none; }
+    .tabbar .tab {
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-      padding: 8px 2px; color: var(--sh-rail-muted); font-size: 10.5px; font-weight: 400; min-height: var(--shell-tabbar-h);
+      padding: 8px 2px; color: var(--sh-muted); font-size: 10.5px; font-weight: 400; min-height: var(--minerva-shell-tabbar-h);
       transition: color 0.15s ease;
     }
-    .tab .ic { width: 20px; height: 20px; }
-    .tab:hover { color: var(--sh-rail-fg); }
-    .tab.active { color: var(--sh-rail-fg); font-weight: 500; }
-    .tab.active .ic { color: var(--sh-rail-fg); }
+    .tabbar .tab .ic { width: 20px; height: 20px; }
+    .tabbar .tab:hover { color: var(--sh-fg); }
+    .tabbar .tab.active { color: var(--sh-fg); font-weight: 600; }
+    .tabbar .tab.active .ic { color: var(--sh-accent); }
 
-    /* user sheet (mobile) — Admin group lives here */
+    /* user sheet (mobile) — one Admin link for administrators */
     .scrim { position: absolute; inset: 0; background: color-mix(in oklch, var(--sh-fg) 40%, transparent); opacity: 0; pointer-events: none; transition: opacity 0.2s ease; z-index: 20; }
     .scrim.open { opacity: 1; pointer-events: auto; }
     .sheet {
@@ -404,7 +393,7 @@
     .sheet-close:hover { background: color-mix(in oklch, var(--sh-fg) 6%, transparent); color: var(--sh-fg); }
     .sheet-close .ic { width: 15px; height: 15px; }
     .sheet-id { display: flex; align-items: center; gap: 12px; padding: 12px 40px 10px 4px; }
-    .sheet-id .avatar { width: 40px; height: 40px; font-size: 14px; }
+    .sheet-id .avatar { width: 40px; height: 40px; font-size: 14px; border-color: var(--sh-line); background: color-mix(in oklch, var(--sh-fg) 6%, transparent); color: var(--sh-fg); }
     .sheet-group-label { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--sh-muted); padding: 4px 12px 6px; }
     .shell.mobile:not([data-role='admin']) .sheet .admin-block { display: none; }
 
@@ -442,15 +431,12 @@
     <symbol id="i-mile" viewBox="0 0 24 24"><path d="M5.5 21V4"/><path d="M5.5 4.5h11l-2.6 4 2.6 4h-11"/></symbol>
     <symbol id="i-task" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 12.5l2.5 2.5 5-5.5"/></symbol>
     <symbol id="i-my" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.5"/><path d="M3.5 19.5c.8-3 3-4.5 5.5-4.5s4.7 1.5 5.5 4.5"/><path d="M15 11.5l2 2 3.5-4"/></symbol>
-    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="9" r="3.5"/><path d="M3.5 19.5c.7-3 3-4.5 5.5-4.5s4.8 1.5 5.5 4.5"/><path d="M15.5 6a3.5 3.5 0 010 6.7M17.2 15.2c1.7.7 2.9 2 3.3 4.3"/></symbol>
-    <symbol id="i-invite" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M4.5 7.5l7.5 5.5 7.5-5.5"/></symbol>
-    <symbol id="i-sso" viewBox="0 0 24 24"><circle cx="8" cy="12" r="3.5"/><path d="M11.5 12H20M16.5 12v3M19.5 12v2.5"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5l7 2.7v5.3c0 4.4-2.9 7.4-7 9-4.1-1.6-7-4.6-7-9V6.2z"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/></symbol>
     <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4.5l9.5 15h-19z"/><path d="M12 10.5v4M12 17.5h.01"/></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5.5" y="10.5" width="13" height="9.5" rx="2.5"/><path d="M8.5 10.5V8a3.5 3.5 0 017 0v2.5"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
     <symbol id="i-out" viewBox="0 0 24 24"><path d="M13.5 4H18a2 2 0 012 2v12a2 2 0 01-2 2h-4.5"/><path d="M10 8l-4 4 4 4M6 12h9"/></symbol>
-    <symbol id="i-chev" viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></symbol>
   </svg>
 
   <div class="specbar" data-od-id="specbar">
@@ -464,12 +450,12 @@
     <section class="section" data-od-id="intro">
       <p class="eyebrow">Minerva · App shell</p>
       <h1 style="font-size: clamp(34px, 4.6vw, 48px); line-height: 1.06; letter-spacing: -0.01em; max-width: 22ch;">The frame every signed-in screen lives inside.</h1>
-      <p class="lead" style="margin-top: 18px;">One shell for staff, administrators and read-only viewers — sidebar, page header, banner slot and content area. The controls under each frame switch variants in place; page content is placeholder only, so the shell can be judged on its own.</p>
+      <p class="lead" style="margin-top: 18px;">One shell for staff, administrators and read-only viewers — header bar, navigation row, page header, banner slot and content area. The controls under each frame switch variants in place; page content is placeholder only, so the shell can be judged on its own.</p>
     </section>
 
     <section class="section frame" data-od-id="frame-desktop">
       <h2>Desktop shell</h2>
-      <p class="frame-note">One frame covers all three desktop variants: <strong>Staff</strong> (no Admin group, primary action present), <strong>Administrator</strong> (Admin group appears), and <strong>Read-only</strong> (primary action absent). The banner, collapsed sidebar and dark mode are toggles. Content states — loading, empty, error, 403 — replace the content area only; the frame never moves.</p>
+      <p class="frame-note">One frame covers all three desktop variants: <strong>Staff</strong> (no Admin tab, primary action present), <strong>Administrator</strong> (the Admin tab appears in the nav row), and <strong>Read-only</strong> (primary action absent). The banner and dark mode are toggles. Content states — loading, empty, error, 403 — replace the content area only; the frame never moves.</p>
       <div class="demo" role="group" aria-label="Desktop demo controls" data-od-id="demo-desktop">
         <span class="demo-group"><span class="demo-label">Role</span>
           <button class="demo-btn" data-d-role="staff" aria-pressed="true">Staff</button>
@@ -485,7 +471,6 @@
         </span>
         <span class="demo-group">
           <button class="demo-btn" data-d-banner aria-pressed="false">Banner</button>
-          <button class="demo-btn" data-d-collapse aria-pressed="false">Collapse nav</button>
           <button class="demo-btn" data-d-dark aria-pressed="false">Dark</button>
         </span>
       </div>
@@ -493,47 +478,8 @@
         <div class="shell desktop" id="shell-desktop" data-role="staff" data-state="content">
           <a class="skip" href="#dc-content" data-skip="dc-content">Skip to content</a>
 
-          <aside class="sidebar" data-od-id="sidebar">
-            <div class="brand-row">
-              <span class="brand">
-                <span class="full">Minerv<span class="dot">ı</span>a</span>
-                <span class="sym">M<span class="tdot">.</span></span>
-              </span>
-              <button class="collapse-btn" data-d-collapse aria-label="Collapse sidebar" title="Collapse">
-                <svg class="ic" aria-hidden="true"><use href="#i-chev"/></svg>
-              </button>
-            </div>
-
-            <nav class="nav" aria-label="Primary" data-od-id="nav-primary">
-              <a class="navlink active" href="#" data-title="Dashboard" data-desc="How the school is tracking against this term's goals.">
-                <svg class="ic" aria-hidden="true"><use href="#i-dash"/></svg><span class="navlabel">Dashboard</span>
-              </a>
-              <a class="navlink" href="#" data-title="Goals" data-desc="What the school is trying to achieve this term.">
-                <svg class="ic" aria-hidden="true"><use href="#i-goal"/></svg><span class="navlabel">Goals</span>
-              </a>
-              <a class="navlink" href="#" data-title="Milestones" data-desc="The steps each goal is broken into.">
-                <svg class="ic" aria-hidden="true"><use href="#i-mile"/></svg><span class="navlabel">Milestones</span>
-              </a>
-              <a class="navlink" href="#" data-title="Tasks" data-desc="The day-to-day board — what needs doing now.">
-                <svg class="ic" aria-hidden="true"><use href="#i-task"/></svg><span class="navlabel">Tasks</span>
-              </a>
-              <a class="navlink" href="#" data-title="My tasks" data-desc="Your tasks across every goal.">
-                <svg class="ic" aria-hidden="true"><use href="#i-my"/></svg><span class="navlabel">My tasks</span>
-              </a>
-            </nav>
-
-            <nav class="nav admin-group" aria-label="Admin" data-od-id="nav-admin">
-              <p class="nav-group-label" aria-hidden="true">Admin</p>
-              <a class="navlink" href="#" data-title="Users" data-desc="Who can see and change things in your school.">
-                <svg class="ic" aria-hidden="true"><use href="#i-users"/></svg><span class="navlabel">Users</span>
-              </a>
-              <a class="navlink" href="#" data-title="Invites" data-desc="Invite staff, volunteers and board members.">
-                <svg class="ic" aria-hidden="true"><use href="#i-invite"/></svg><span class="navlabel">Invites</span>
-              </a>
-              <a class="navlink" href="#" data-title="Single sign-on" data-desc="Let people sign in with your school's provider.">
-                <svg class="ic" aria-hidden="true"><use href="#i-sso"/></svg><span class="navlabel">Single sign-on</span>
-              </a>
-            </nav>
+          <header class="d-header" data-od-id="header-bar">
+            <span class="brand">Minerv<span class="dot">ı</span>a</span>
 
             <div class="userchip-wrap" data-od-id="user-chip">
               <button class="userchip" data-d-usermenu aria-haspopup="true" aria-expanded="false">
@@ -555,7 +501,20 @@
                 </button>
               </div>
             </div>
-          </aside>
+          </header>
+
+          <div class="d-navrow" data-od-id="nav-row">
+            <nav class="tabs" aria-label="Primary" data-od-id="nav-primary">
+              <a class="tab active" href="#" data-title="Dashboard" data-desc="How the school is tracking against this term's goals.">Dashboard</a>
+              <a class="tab" href="#" data-title="Goals" data-desc="What the school is trying to achieve this term.">Goals</a>
+              <a class="tab" href="#" data-title="Milestones" data-desc="The steps each goal is broken into.">Milestones</a>
+              <a class="tab" href="#" data-title="Tasks" data-desc="The day-to-day board — what needs doing now.">Tasks</a>
+              <a class="tab" href="#" data-title="My tasks" data-desc="Your tasks across every goal.">My tasks</a>
+            </nav>
+            <nav class="tabs admin-group" aria-label="Admin" data-od-id="nav-admin">
+              <a class="tab" href="#" data-title="People" data-desc="Who can see and change things in your school.">Admin</a>
+            </nav>
+          </div>
 
           <div class="main-col">
             <div class="banner" data-d-banner-el hidden data-od-id="banner-slot">
@@ -641,7 +600,7 @@
     </section>
     <section class="section frame" data-od-id="frame-mobile">
       <h2>Mobile shell</h2>
-      <p class="frame-note">Same five destinations as desktop, as a bottom tab bar — no drawer, no hidden "More". The user sheet (avatar, top right) carries the account, the Admin group for administrators, and Sign out. Check it at 380&nbsp;px and 768&nbsp;px.</p>
+      <p class="frame-note">Same five destinations as desktop — six for administrators, the Admin tab joining the row — as a bottom tab bar on the panel: no drawer, no hidden "More". The user sheet (avatar, top right) carries the account, a single Admin link for administrators, and Sign out. Check it at 380&nbsp;px and 768&nbsp;px.</p>
       <div class="demo" role="group" aria-label="Mobile demo controls" data-od-id="demo-mobile">
         <span class="demo-group"><span class="demo-label">Width</span>
           <button class="demo-btn" data-m-width="380" aria-pressed="true">380</button>
@@ -668,8 +627,8 @@
           <div class="shell mobile" id="shell-mobile" data-role="staff" data-state="content">
             <a class="skip" href="#mc-content" data-skip="mc-content">Skip to content</a>
 
-            <header class="m-topbar" data-od-id="mobile-topbar">
-              <span class="m-brand">Minerv<span class="dot">ı</span>a</span>
+            <header class="m-topbar" data-od-id="mobile-header">
+              <span class="brand">Minerv<span class="dot">ı</span>a</span>
               <button class="m-avatar-btn" data-m-avatar aria-label="Account menu">
                 <span class="avatar" data-m-initials aria-hidden="true">AO</span>
               </button>
@@ -758,6 +717,9 @@
               <a class="tab" href="#" data-title="My tasks" data-desc="Your tasks across every goal.">
                 <svg class="ic" aria-hidden="true"><use href="#i-my"/></svg><span>My tasks</span>
               </a>
+              <a class="tab admin-tab" href="#" data-title="People" data-desc="Who can see and change things in your school.">
+                <svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg><span>Admin</span>
+              </a>
             </nav>
 
             <div class="scrim" data-m-scrim></div>
@@ -776,14 +738,8 @@
               <hr class="rule" />
               <div class="admin-block">
                 <p class="sheet-group-label" aria-hidden="true">Admin</p>
-                <a class="um-item" href="#" data-title="Users" data-desc="Who can see and change things in your school.">
-                  <svg class="ic" aria-hidden="true"><use href="#i-users"/></svg>Users
-                </a>
-                <a class="um-item" href="#" data-title="Invites" data-desc="Invite staff, volunteers and board members.">
-                  <svg class="ic" aria-hidden="true"><use href="#i-invite"/></svg>Invites
-                </a>
-                <a class="um-item" href="#" data-title="Single sign-on" data-desc="Let people sign in with your school's provider.">
-                  <svg class="ic" aria-hidden="true"><use href="#i-sso"/></svg>Single sign-on
+                <a class="um-item" href="#" data-title="People" data-desc="Who can see and change things in your school.">
+                  <svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>Admin
                 </a>
               </div>
               <hr class="rule" />
@@ -823,53 +779,48 @@
     </section>
     <section class="section frame" data-od-id="spec-tokens">
       <h2>New tokens for the design system</h2>
-      <p class="frame-note">Everything else — colours, type, radius, the 4px spacing grid, 1px borders — is the existing Minerva system. The shell adds only these layout tokens, as CSS custom properties. No new colour tokens: light mode uses the registered palette; dark mode flips ground to <span class="num">#131417</span>, panels to <span class="num">#1B1D21</span> and text to paper <span class="num">#F2F3F4</span>. The rail is ink in both modes (<span class="num">#101114</span> light, <span class="num">#0C0D0F</span> dark) with a paper wordmark and terracotta dot.</p>
+      <p class="frame-note">Everything else — colours, type, radius, the 4px spacing grid, 1px borders — is the existing Minerva system. The shell adds only these layout tokens, as CSS custom properties in a hand-maintained <span class="num">shell-tokens.css</span>. No new colour tokens: light mode uses the registered palette; dark mode flips ground to <span class="num">#131417</span>, panels to <span class="num">#1B1D21</span> and text to paper <span class="num">#F2F3F4</span>. The header bar is ink in both modes (<span class="num">#101114</span> light, <span class="num">#0C0D0F</span> dark) with a paper wordmark and terracotta dot.</p>
       <table class="ds-table" style="margin-top: 20px;">
         <thead><tr><th>Token</th><th>Value</th><th>Purpose</th></tr></thead>
         <tbody>
-          <tr><td class="num">--shell-sidebar-w</td><td class="num">264px</td><td>Expanded sidebar, desktop</td></tr>
-          <tr><td class="num">--shell-sidebar-w-min</td><td class="num">72px</td><td>Collapsed sidebar, icons only</td></tr>
-          <tr><td class="num">--shell-page-max</td><td class="num">1200px</td><td>Max width of page content, centred; boards and timelines run edge-to-edge inside it</td></tr>
-          <tr><td class="num">--shell-pad</td><td class="num">32px · 20px mobile</td><td>Content area padding</td></tr>
-          <tr><td class="num">--shell-topbar-h</td><td class="num">56px</td><td>Mobile top bar height</td></tr>
-          <tr><td class="num">--shell-tabbar-h</td><td class="num">64px</td><td>Mobile tab bar height, plus <span class="num">env(safe-area-inset-bottom)</span></td></tr>
-          <tr><td class="num">--touch-min</td><td class="num">44px</td><td>Minimum tap target, mobile</td></tr>
+          <tr><td class="num">--minerva-shell-page-max</td><td class="num">1200px</td><td>Max width of page content, centred; boards and timelines run edge-to-edge inside it</td></tr>
+          <tr><td class="num">--minerva-shell-header-h</td><td class="num">56px</td><td>Header bar height (all widths)</td></tr>
+          <tr><td class="num">--minerva-shell-navrow-h</td><td class="num">48px</td><td>Desktop navigation row under the header bar</td></tr>
+          <tr><td class="num">--minerva-shell-tabbar-h</td><td class="num">64px</td><td>Mobile tab bar height, plus <span class="num">env(safe-area-inset-bottom)</span></td></tr>
         </tbody>
       </table>
-      <p class="frame-note" style="margin-top: 16px;">Focus ring: <span class="num">2px solid</span> accent, <span class="num">2px</span> offset — accent is ink on light, paper on dark. Primary button labels sit on the accent at <span class="num">18px</span> minimum, per posture.</p>
+      <p class="frame-note" style="margin-top: 16px;">Content padding and chrome insets ride on the system spacing grid (<span class="num">24px</span> desktop · <span class="num">16px</span> mobile); tap targets stay ≥ <span class="num">44px</span>. Focus ring: <span class="num">2px solid</span> accent, <span class="num">2px</span> offset — accent is ink on light, paper on dark. Primary button labels sit on the accent at <span class="num">18px</span> minimum, per posture.</p>
     </section>
 
     <section class="section frame" data-od-id="spec-components">
       <h2>Components the shell introduces</h2>
-      <p class="frame-note">Each is a small Svelte component driven by the tokens above; states are data attributes or classes, not new markup. Nothing needs a component library.</p>
+      <p class="frame-note">Each is a small Svelte component driven by the tokens above; states are data attributes or classes, not new markup. Bits UI is the headless layer for the interactive parts (Popover, Dialog).</p>
       <div style="margin-top: 20px;">
-        <article class="log-row"><span class="meta">Shell.svelte</span><div><h3>AppShell</h3><p>Desktop: 2-column grid, sidebar + main column, 100% viewport height. Only the main column scrolls; the frame never does.</p></div><span class="pull"><span class="tag">frame</span></span></article>
-        <article class="log-row"><span class="meta">Sidebar.svelte</span><div><h3>Sidebar</h3><p>264px expanded, 72px collapsed. Wordmark swaps to the M<span class="tdot">.</span> symbol when collapsed; labels hide, icons stay.</p></div><span class="pull"><span class="tag">2 states</span></span></article>
-        <article class="log-row"><span class="meta">NavItem.svelte</span><div><h3>NavItem</h3><p>On the ink rail: default (paper text, muted icon), hover (10% paper tint), focus (2px ring), active (16% paper tint, full-paper icon, 500 weight). Touch target ≥ 44px with padding.</p></div><span class="pull"><span class="tag">4 states</span></span></article>
-        <article class="log-row"><span class="meta">AdminGroup</span><div><h3>AdminGroup</h3><p>Group label + Users, Invites, Single sign-on. Rendered only for the admin role; absent otherwise, not hidden-with-styling leftovers.</p></div><span class="pull"><span class="tag">role-gated</span></span></article>
-        <article class="log-row"><span class="meta">UserMenu.svelte</span><div><h3>UserMenu / UserSheet</h3><p>Name, email, role in plain language (Administrator / Staff / Read-only), Sign out. Desktop: dropdown from the user chip. Mobile: bottom sheet; the Admin group lives here.</p></div><span class="pull"><span class="tag">2 platforms</span></span></article>
+        <article class="log-row"><span class="meta">+layout.svelte</span><div><h3>AppShell</h3><p>One flex column at every width: skip link, header bar, (desktop) navigation row, content, (mobile) tab bar. 100dvh; only the content scrolls; the frame never does.</p></div><span class="pull"><span class="tag">frame</span></span></article>
+        <article class="log-row"><span class="meta">Header.svelte</span><div><h3>Header</h3><p>56px ink bar at every width — wordmark left, account control right. Desktop: the user chip (30px avatar, name plus small-caps role) opens a Bits UI Popover menu below-right of the chip (disclosure semantics, focus returns to the trigger). Below 900px the chip gives way to a 44px avatar button that opens the UserSheet.</p></div><span class="pull"><span class="tag">2 widths</span></span></article>
+        <article class="log-row"><span class="meta">NavRow.svelte</span><div><h3>NavRow</h3><p>48px surface strip under the header, desktop only. Text-only tabs, 14px slate; active = ink 600 with a 3px ink underline (paper in dark). Two nav landmarks — Primary and Admin.</p></div><span class="pull"><span class="tag">desktop</span></span></article>
+        <article class="log-row"><span class="meta">admin entry</span><div><h3>AdminEntry</h3><p>The single "Admin" tab in the nav row and the sixth mobile tab, rendered only for administrators — absent from the DOM otherwise. The sections (People, Invitations, Single sign-on) live in the Admin area's own pill sub-nav, not in the main navigation.</p></div><span class="pull"><span class="tag">role-gated</span></span></article>
+        <article class="log-row"><span class="meta">UserSheet.svelte</span><div><h3>UserMenu / UserSheet</h3><p>Name, email, role in plain language (Administrator / Staff / Read-only), Sign out with an inline error slot. Desktop: popover from the header chip. Mobile: bottom sheet; carries a single Admin link for administrators.</p></div><span class="pull"><span class="tag">2 platforms</span></span></article>
         <article class="log-row"><span class="meta">PageHeader.svelte</span><div><h3>PageHeader</h3><p>Title (system sans 600, 27px / 21px mobile), optional one-line description, primary action slot, secondary slot. Primary hidden for Read-only users and while the content area shows a full-page state.</p></div><span class="pull"><span class="tag">3 variants</span></span></article>
         <article class="log-row"><span class="meta">Banner.svelte</span><div><h3>BannerSlot</h3><p>System-notice slot above the page header: panel, 1px border, info icon, one line of text, dismiss. Optional per page.</p></div><span class="pull"><span class="tag">optional</span></span></article>
-        <article class="log-row"><span class="meta">ContentFrame</span><div><h3>ContentFrame</h3><p>Conventions: 1200px max, 32/20px padding, vertical scroll inside the main column. Wide boards and timelines use an <span class="num">.h-scroll</span> wrapper so they scroll sideways without moving the page.</p></div><span class="pull"><span class="tag">convention</span></span></article>
+        <article class="log-row"><span class="meta">ContentFrame</span><div><h3>ContentFrame</h3><p>Conventions: 1200px max, 24/16px padding (the spacing grid), vertical scroll inside the content area. Wide boards and timelines use an <span class="num">.h-scroll</span> wrapper so they scroll sideways without moving the page.</p></div><span class="pull"><span class="tag">convention</span></span></article>
         <article class="log-row"><span class="meta">Skeleton.svelte</span><div><h3>Skeleton</h3><p>Static-shape loading: bars at 9% fg, opacity pulse only (1.5s), disabled under reduced-motion. No shimmer gradients.</p></div><span class="pull"><span class="tag">state</span></span></article>
         <article class="log-row"><span class="meta">EmptyState.svelte</span><div><h3>EmptyState</h3><p>One icon, one short heading, one instructional line, one primary action. Friendly, never an apology.</p></div><span class="pull"><span class="tag">state</span></span></article>
         <article class="log-row"><span class="meta">ErrorState.svelte</span><div><h3>ErrorState</h3><p>"Something went wrong", one line of what to do, Try again. One primary action.</p></div><span class="pull"><span class="tag">state</span></span></article>
         <article class="log-row"><span class="meta">AccessDenied.svelte</span><div><h3>AccessDenied (403)</h3><p>"You don't have access to this", plain-language reason, no primary action — there is nothing to do on this page.</p></div><span class="pull"><span class="tag">state</span></span></article>
-        <article class="log-row"><span class="meta">MobileTopBar</span><div><h3>MobileTopBar</h3><p>56px: wordmark left, 44px avatar button right (opens the UserSheet). Sticky above the scrolling content.</p></div><span class="pull"><span class="tag">mobile</span></span></article>
-        <article class="log-row"><span class="meta">MobileTabBar</span><div><h3>MobileTabBar</h3><p>Five destinations, 64px + safe area, on the ink rail with a 1px top border. Active: paper icon, paper label 500. All five fit at 380px; roomier at 768px.</p></div><span class="pull"><span class="tag">mobile</span></span></article>
-        <article class="log-row"><span class="meta">BareAuthLayout</span><div><h3>BareAuthLayout</h3><p>Pre-sign-in frame: wordmark centred on the neutral ground above a 380px panel. Reused by login and invite screens.</p></div><span class="pull"><span class="tag">frame</span></span></article>
+        <article class="log-row"><span class="meta">TabBar.svelte</span><div><h3>MobileTabBar</h3><p>Five destinations — six for administrators — 64px + safe area, on the panel with a 1px top border. Active: accent icon, label 600. All six fit at 380px; roomier at 768px.</p></div><span class="pull"><span class="tag">mobile</span></span></article>
+        <article class="log-row"><span class="meta">BareLayout.svelte</span><div><h3>BareLayout</h3><p>Pre-sign-in frame: wordmark centred on the neutral ground above a 380px panel. Reused by login, invite and reset screens.</p></div><span class="pull"><span class="tag">frame</span></span></article>
       </div>
     </section>
 
     <section class="section frame" data-od-id="spec-sveltekit">
       <h2>Building it in SvelteKit</h2>
       <div style="margin-top: 20px;">
-        <article class="log-row"><span class="meta">(app)/+layout.svelte</span><div><h3>Shell route group</h3><p>One layout renders the frame: skip link first in DOM, then aside with two labelled navs, then the main column (banner slot, header, content). Pre-sign-in screens sit outside the group and use BareAuthLayout.</p></div><span class="pull"><span class="tag">layout</span></span></article>
-        <article class="log-row"><span class="meta">data.user.role</span><div><h3>Role gating</h3><p>Same mapping as the <span class="num">data-role</span> attribute here: <span class="num">{#if role === 'admin'}</span> renders AdminGroup; <span class="num">{#if role !== 'readonly'}</span> renders the primary action. Role comes from the server session, never the client.</p></div><span class="pull"><span class="tag">roles</span></span></article>
+        <article class="log-row"><span class="meta">(app)/+layout.svelte</span><div><h3>Shell route group</h3><p>One layout renders the frame: skip link first in DOM, then the header bar, the navigation row (two labelled navs), main; the mobile tab bar and user sheet follow. Pre-sign-in screens sit outside the group and use BareLayout.</p></div><span class="pull"><span class="tag">layout</span></span></article>
+        <article class="log-row"><span class="meta">data.user.role</span><div><h3>Role gating</h3><p>Same mapping as the <span class="num">data-role</span> attribute here: <span class="num">{#if role === 'admin'}</span> renders the Admin entry; <span class="num">{#if role !== 'readonly'}</span> renders the primary action. Role comes from the server session, never the client.</p></div><span class="pull"><span class="tag">roles</span></span></article>
         <article class="log-row"><span class="meta">+page.ts → error(403)</span><div><h3>403 flow</h3><p>Permission checks throw <span class="num">error(403)</span>; <span class="num">+error.svelte</span> renders AccessDenied inside the shell, so the frame stays put.</p></div><span class="pull"><span class="tag">error</span></span></article>
-        <article class="log-row"><span class="meta">tokens.css</span><div><h3>Tokens</h3><p>The shell layout tokens ship in the design system's <span class="num">shell-tokens.css</span> as <span class="num">--minerva-shell-*</span>; import once in <span class="num">app.html</span>. Dark mode: <span class="num">prefers-color-scheme</span> flips the same shell variables the <span class="num">.dark</span> class demonstrates here.</p></div><span class="pull"><span class="tag">tokens</span></span></article>
-        <article class="log-row"><span class="meta">a11y baseline</span><div><h3>Accessibility</h3><p>Skip link focuses <span class="num">main[tabindex="-1"]</span>; visible <span class="num">:focus-visible</span> ring on everything; landmarks: nav ×2 (aria-label), header, main. 44px targets on mobile. Contrast: ink on ground 17:1, slate on ground 5.8:1, paper on the ink block 17:1, paper on dark ground 16.6:1 (dark).</p></div><span class="pull"><span class="tag">baseline</span></span></article>
-        <article class="log-row"><span class="meta">localStorage</span><div><h3>State restoration</h3><p>Remember the last-visited destination the same way this prototype persists its demo controls — one key, a couple of fields. No session storage needed.</p></div><span class="pull"><span class="tag">state</span></span></article>
+        <article class="log-row"><span class="meta">tokens.css</span><div><h3>Tokens</h3><p>The shell layout tokens ship in a hand-maintained <span class="num">shell-tokens.css</span> as <span class="num">--minerva-shell-*</span>; every other token is generated from <span class="num">docs/design/brand.json</span> into <span class="num">tokens.css</span> (never edited by hand). Dark mode: <span class="num">prefers-color-scheme</span> flips the same variables the <span class="num">.dark</span> class demonstrates here.</p></div><span class="pull"><span class="tag">tokens</span></span></article>
+        <article class="log-row"><span class="meta">a11y baseline</span><div><h3>Accessibility</h3><p>Skip link focuses <span class="num">main[tabindex="-1"]</span>; visible <span class="num">:focus-visible</span> ring on everything; landmarks: header, nav ×2 (aria-label Primary / Admin), main. 44px targets on mobile. Contrast: ink on ground 17:1, slate on ground 5.8:1, paper on the ink block 17:1, paper on dark ground 16.6:1 (dark).</p></div><span class="pull"><span class="tag">baseline</span></span></article>
       </div>
     </section>
 
@@ -880,10 +831,10 @@
         <thead><tr><th>Frame</th><th>How to reach it</th></tr></thead>
         <tbody>
           <tr><td>Desktop · Staff</td><td>Desktop shell — default</td></tr>
-          <tr><td>Desktop · Admin</td><td>Desktop shell — Role: Administrator (Admin group appears in the sidebar)</td></tr>
+          <tr><td>Desktop · Admin</td><td>Desktop shell — Role: Administrator (the Admin tab appears in the nav row)</td></tr>
           <tr><td>Desktop · Read-only</td><td>Desktop shell — Role: Read-only (no "New goal" in the header)</td></tr>
           <tr><td>Mobile · Staff</td><td>Mobile shell — default</td></tr>
-          <tr><td>Mobile · Admin menu open</td><td>Mobile shell — Role: Administrator, then User menu</td></tr>
+          <tr><td>Mobile · Admin menu open</td><td>Mobile shell — Role: Administrator, then User menu (the Admin tab also joins the tab bar)</td></tr>
           <tr><td>Empty state</td><td>Either frame — Content state: Empty</td></tr>
           <tr><td>Loading</td><td>Either frame — Content state: Loading</td></tr>
           <tr><td>Error</td><td>Either frame — Content state: Error</td></tr>
@@ -914,7 +865,7 @@
 
     var KEY = 'minerva-shell-demo';
     var state = {
-      dRole: 'staff', dState: 'content', dBanner: false, dCollapsed: false, dDark: false,
+      dRole: 'staff', dState: 'content', dBanner: false, dDark: false,
       mRole: 'staff', mState: 'content', mWidth: '380', mMenu: false
     };
     try { Object.assign(state, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
@@ -961,9 +912,6 @@
     function setBanner(on) { state.dBanner = on; bannerEl.hidden = !on; save(); }
     bannerBtn.addEventListener('click', function () { setBanner(!state.dBanner); });
     $('[data-d-banner-dismiss]', dShell).addEventListener('click', function () { setBanner(false); });
-    function setCollapsed(on) { state.dCollapsed = on; dShell.classList.toggle('collapsed', on); save(); }
-    $('[data-d-collapse]', dDemo).addEventListener('click', function () { setCollapsed(!state.dCollapsed); });
-    $('[data-d-collapse]', dShell).addEventListener('click', function () { setCollapsed(!state.dCollapsed); });
     function setDark(on) { state.dDark = on; dShell.classList.toggle('dark', on); save(); }
     darkBtn.addEventListener('click', function () { setDark(!state.dDark); });
 
@@ -1032,7 +980,6 @@
     /* restore saved state + sync control visuals */
     dShell.dataset.role = state.dRole; setIdentity(dShell, 'd', state.dRole);
     dShell.dataset.state = state.dState;
-    dShell.classList.toggle('collapsed', state.dCollapsed);
     dShell.classList.toggle('dark', state.dDark);
     bannerEl.hidden = !state.dBanner;
     mShell.dataset.role = state.mRole; setIdentity(mShell, 'm', state.mRole);
@@ -1048,11 +995,9 @@
       $$('[data-m-width]', mDemo).forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.mWidth === state.mWidth)); });
       bannerBtn.setAttribute('aria-pressed', String(state.dBanner));
       darkBtn.setAttribute('aria-pressed', String(state.dDark));
-      $$('[data-d-collapse]').forEach(function (b) { b.setAttribute('aria-pressed', String(state.dCollapsed)); });
       mMenuBtn.setAttribute('aria-pressed', String(state.mMenu));
     })();
   })();
   </script>
-  </main>
 </body>
 </html>
