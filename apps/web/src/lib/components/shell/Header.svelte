@@ -229,6 +229,13 @@
 		border-radius: 50%;
 	}
 
+	/* The base focus ring is the accent — ink on light, which would be
+	   invisible on the ink bar; paper reads in both modes. */
+	.userchip:focus-visible,
+	.avatar-btn:focus-visible {
+		outline-color: var(--minerva-rail-fg);
+	}
+
 	.avatar-btn:hover {
 		background: color-mix(in oklch, var(--minerva-rail-fg) 10%, transparent);
 	}
