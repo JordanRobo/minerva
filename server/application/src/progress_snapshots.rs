@@ -239,7 +239,7 @@ impl StatusSnapshotTrigger for RecordingStatusSnapshotTrigger {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -391,6 +391,15 @@ mod tests {
         ) -> Result<HashMap<MilestoneId, TaskCounts>, RepositoryError> {
             self.counts_lookups.fetch_add(1, Ordering::SeqCst);
             Ok(HashMap::new())
+        }
+
+        async fn blocked_task_ids(
+            &self,
+            _task_ids: &[TaskId],
+        ) -> Result<HashSet<TaskId>, RepositoryError> {
+            Err(RepositoryError::Unexpected(
+                "not used by the sweep".to_owned(),
+            ))
         }
 
         async fn update(&self, _task: Task) -> Result<Task, RepositoryError> {

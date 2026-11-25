@@ -15,7 +15,7 @@ use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use diesel::connection::SimpleConnection;
 use diesel::prelude::*;
 use diesel::result::DatabaseErrorKind;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use domain::{
     Goal, GoalId, GoalMilestone, Milestone, MilestoneId, NewSnapshot, ProgressSnapshotId,
@@ -1595,6 +1595,114 @@ async fn task_set_status_does_not_clobber_a_concurrent_update() {
     assert_eq!(moved.status, TaskStatus::InProgress);
 
     repo.delete(task.id).await.unwrap();
+}
+
+/// Roadmap 4.1: the batched blocked lookup reports a task as blocked while
+/// any task that blocks it — through a canonical `blocks` row or a legacy
+/// `blocked_by` row — is not Done; a Done blocker and `relates_to` never
+/// block, and an empty slice yields an empty set.
+#[tokio::test]
+async fn blocked_task_ids_reports_canonical_and_legacy_blockers() {
+    let Some(pool) = pool() else { return };
+    let repo = PostgresTaskRepository::new(pool.clone());
+    let relations = PostgresTaskRelationRepository::new(pool.clone());
+
+    // Canonical form: the blocker's id is the row's source, the blocked
+    // task's its target. A Done blocker leaves `free` unblocked.
+    let target = test_task(None);
+    let free = test_task(None);
+    let mut blocker_todo = test_task(None);
+    blocker_todo.status = TaskStatus::ToDo;
+    let mut blocker_done = test_task(None);
+    blocker_done.status = TaskStatus::Done;
+    for task in [&target, &free, &blocker_todo, &blocker_done] {
+        repo.create(task.clone()).await.unwrap();
+    }
+    relations
+        .create(TaskRelation::new(
+            blocker_todo.id,
+            target.id,
+            TaskRelationType::Blocks,
+            now(),
+        ))
+        .await
+        .unwrap();
+    relations
+        .create(TaskRelation::new(
+            blocker_done.id,
+            free.id,
+            TaskRelationType::Blocks,
+            now(),
+        ))
+        .await
+        .unwrap();
+
+    // Legacy form: a stored `blocked_by` row names the blocked task in its
+    // source and the blocker in its target.
+    let legacy = test_task(None);
+    let mut legacy_blocker = test_task(None);
+    legacy_blocker.status = TaskStatus::ToDo;
+    repo.create(legacy.clone()).await.unwrap();
+    repo.create(legacy_blocker.clone()).await.unwrap();
+    relations
+        .create(TaskRelation::new(
+            legacy.id,
+            legacy_blocker.id,
+            TaskRelationType::BlockedBy,
+            now(),
+        ))
+        .await
+        .unwrap();
+
+    // `relates_to` never blocks, whatever the other task's column.
+    let related = test_task(None);
+    let mut other = test_task(None);
+    other.status = TaskStatus::ToDo;
+    repo.create(related.clone()).await.unwrap();
+    repo.create(other.clone()).await.unwrap();
+    relations
+        .create(TaskRelation::new(
+            related.id,
+            other.id,
+            TaskRelationType::RelatesTo,
+            now(),
+        ))
+        .await
+        .unwrap();
+
+    let blocked = repo
+        .blocked_task_ids(&[target.id, free.id, legacy.id, related.id])
+        .await
+        .unwrap();
+    let expected: HashSet<TaskId> = [target.id, legacy.id].into_iter().collect();
+    assert_eq!(blocked, expected);
+
+    // Moving the legacy blocker to Done unblocks its source.
+    repo.set_status(legacy_blocker.id, TaskStatus::Done)
+        .await
+        .unwrap();
+    assert!(
+        repo.blocked_task_ids(&[legacy.id])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // An empty slice yields an empty set.
+    assert!(repo.blocked_task_ids(&[]).await.unwrap().is_empty());
+
+    for task in [
+        &target,
+        &free,
+        &blocker_todo,
+        &blocker_done,
+        &legacy,
+        &legacy_blocker,
+        &related,
+        &other,
+    ] {
+        repo.delete(task.id).await.unwrap();
+    }
 }
 
 /// D17: the assignee column round-trips — create persists it, an ordinary

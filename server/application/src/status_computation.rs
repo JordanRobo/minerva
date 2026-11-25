@@ -475,6 +475,13 @@ mod tests {
             self.inner.task_counts_for_milestones(milestone_ids).await
         }
 
+        async fn blocked_task_ids(
+            &self,
+            task_ids: &[TaskId],
+        ) -> Result<HashSet<TaskId>, RepositoryError> {
+            self.inner.blocked_task_ids(task_ids).await
+        }
+
         async fn update(&self, task: Task) -> Result<Task, RepositoryError> {
             self.inner.update(task).await
         }

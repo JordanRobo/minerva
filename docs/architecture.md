@@ -105,7 +105,9 @@ route group; signed-out screens live in the `(auth)` route group
 - **Components** — shared components in `apps/web/src/lib/components/`:
   `ui/` (Button, Field, Input, PasswordInput, Select, FormAlert,
   ConfirmDialog, LinkDialog, PageHeader, Banner, Skeleton, PageSkeleton),
-  `states/` (StateCard, EmptyState, ErrorState, AccessDenied, RouteError)
+  `states/` (StateCard, EmptyState, ErrorState, AccessDenied, RouteError),
+  `board/` (BoardColumn — one task-board column: its cards, their Move
+  menus and the drag zone)
   and `shell/` (the 6.3a shell components plus BareLayout — a centred card
   and the 28px wordmark, no navigation; the `(auth)` layout's frame).
   **Bits UI is the headless layer for every interactive primitive** (6.6,
@@ -113,7 +115,9 @@ route group; signed-out screens live in the `(auth)` route group
   PasswordInput's show/hide is Bits UI Toggle, Select is Bits UI Select,
   ConfirmDialog/LinkDialog/UserSheet are Bits UI Dialog, the desktop user
   menu is Bits UI Popover, tooltips are Bits UI Tooltip, the SSO help
-  section is Bits UI Collapsible and the dividers are Bits UI Separator —
+  section is Bits UI Collapsible, the board's below-900px columns are Bits
+  UI Tabs, each card's move menu is Bits UI DropdownMenu and the dividers
+  are Bits UI Separator —
   all styled with CSS on the `--minerva-*` tokens (shared floating chrome
   in `src/lib/styles/dialogs.css`); custom components remain only where no
   primitive exists (Input, FormAlert, Banner, PageHeader, Skeletons, the
@@ -127,7 +131,7 @@ route group; signed-out screens live in the `(auth)` route group
   mirrors the server's `Role::allows` matrix and is **cosmetic only** —
   the server enforces every permission, so the UI only hides controls a
   role could not use.
-- **Pages** — every nav target has a `PageHeader` + `EmptyState`
+- **Pages** — the remaining nav targets have a `PageHeader` + `EmptyState`
   placeholder (no actions). Unknown paths in the signed-in area 404 via
   the `(app)/[...unmatched]` catchall, so the error renders inside the
   shell rather than falling out to the bare frame. A dev-only component
@@ -135,6 +139,49 @@ route group; signed-out screens live in the `(auth)` route group
   builds) shows every shared component for visual checking.
   `(app)/admin/+layout.server.ts` 403s non-admins before any admin page
   renders.
+- **Task board** — `/tasks` (roadmap 4.1) shows every task in four status
+  columns (Backlog / To do / In progress / Done), fetched in parallel on
+  mount (one paginated request per column, limit 50; "Show more" appends
+  the next page, deduped by id and re-sorted by the shared default order);
+  cards carry title, due date, assignee (deactivated marked) and a neutral
+  Blocked badge while blocked and not Done. The state cascade is
+  PageSkeleton / ErrorState-with-retry / EmptyState; at ≥900px the board is
+  four self-scrolling columns (min 240px) in a box that scrolls sideways on
+  its own, below it Bits UI Tabs (label + count per column). Staff/Admin
+  move a card to another column two ways that call the same routine: the
+  card's Move menu (Bits UI DropdownMenu of the other three columns,
+  rendered only for edit roles) or — at ≥900px only — dragging it onto
+  another column. Drag and drop is **svelte-dnd-action** 0.9.81 (MIT, zero
+  dependencies, Svelte 5) — the one interaction without a Bits UI
+  primitive, so D18 admits a library there: each column's card list is one
+  `dndzone`; in-zone reordering is display-only, because the page snapshots
+  all four columns on drag start and restores them on finalize, so a
+  dropped card lands at its server-order position in the destination, never
+  at the pointer position (v1 has no manual ordering); a same-column drop
+  is a no-op that sends no request; the library's keyboard drag mode is
+  disabled (`zoneTabIndex`/`zoneItemTabIndex` −1, `autoAriaDisabled`)
+  because it would promise a reordering the server does not store — the
+  Move menu is the keyboard path. The move itself is optimistic: the card
+  leaves the source and enters the destination at its server-order position
+  (status is not part of the shared order key, so push + re-sort lands it
+  where the server would put it), both counts adjust, then
+  `PATCH /api/tasks/{id}/status` (3.7); success replaces the card with the
+  response body and announces it in a visually hidden `aria-live="polite"`
+  region, and any move touching Done silently re-fetches the loaded columns
+  at their loaded sizes (a generation counter drops stale batches) so
+  blocked badges and rollups catch up; failure restores the card and both
+  counts exactly — a 404 instead removes the card — with plain-language
+  notices under the header. Moving a blocked task to In progress or Done
+  first opens the shared ConfirmDialog ("Move anyway"); Backlog and To do
+  never confirm. Visual feedback is tokens only: the dragged card gets a
+  full-strength `--minerva-fg` border (`transformDraggedElement`) and each
+  valid drop column carries a 4% `--minerva-fg` tint (the zone's
+  `dropTargetClasses`); the library's built-in edge auto-scroll moves the
+  board box while dragging, so the page never scrolls sideways. Reduced
+  motion: FLIP reordering is off for everyone (`flipDurationMs: 0`) and the
+  library's one CSS-based animation (the drop-settle transition on the
+  clone) is stopped by base.css's global `prefers-reduced-motion` rule —
+  the pointer-follow transform is direct manipulation, not animation.
 - **Error pages** — both error boundaries render the shared
   `states/RouteError`, which reads `page.status` and `page.error` from
   `$app/state`: 403 as AccessDenied (the page's own message), 404 with a
@@ -796,6 +843,19 @@ the generic `not_found` code, the message naming which of the two ids was
 missing; a missing or unrelated relation on delete is a 404
 `relation_not_found`. Longer cycle detection (A blocks B, B blocks C, C
 blocks A) is deliberately out of v1.
+
+Every task response also reports whether the task is currently blocked
+(roadmap 4.1): `is_blocked` is true while at least one task that blocks it —
+through a canonical `blocks` row or a pre-existing legacy `blocked_by` row —
+is not in the Done column; `relates_to` never blocks (the same rule as
+`Task::is_blocked`). It is derived, not stored, and resolved in batch:
+`TaskRepository::blocked_task_ids(&[TaskId]) -> HashSet<TaskId>` answers one
+grouped read for a whole response or page — one query per stored form, each
+filtering on its indexed endpoint (`target_task_id` for canonical rows,
+`source_task_id` for legacy ones) and excluding Done blockers — so a page of
+fifty cards costs one lookup instead of one per card, and an empty page issues
+none. The handlers call it once through the shared `resolve_blocked_ids`
+helper in `interface::tasks`, beside `resolve_summaries`.
 
 ### Task board transitions
 

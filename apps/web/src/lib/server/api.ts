@@ -102,6 +102,48 @@ export interface TokenLinkInfo {
 	expires_at: string;
 }
 
+/**
+ * `TaskStatus` (server/domain/src/task.rs), serialized snake_case.
+ */
+export type TaskStatus = 'backlog' | 'to_do' | 'in_progress' | 'done';
+
+/**
+ * A person as embedded in task/goal/milestone responses
+ * (server/interface/src/people.rs) — never the email.
+ */
+export interface PersonSummary {
+	id: string;
+	display_name: string;
+	active: boolean;
+}
+
+/**
+ * `GET /api/tasks` item (server/interface/src/tasks.rs).
+ * `target_date` is a `YYYY-MM-DD` date or null.
+ */
+export interface Task {
+	id: string;
+	milestone_id: string | null;
+	title: string;
+	description: string | null;
+	status: TaskStatus;
+	is_blocked: boolean;
+	target_date: string | null;
+	assignee: PersonSummary | null;
+	created_at: string;
+	updated_at: string;
+}
+
+/**
+ * The D16 pagination envelope for `GET /api/tasks`.
+ */
+export interface TaskPage {
+	items: Task[];
+	total: number;
+	limit: number;
+	offset: number;
+}
+
 // Dev-mode fallback only (bun run dev with the compose stack or the API run
 // locally): host 8080 is occupied on the maintainer's machine, so the dev
 // compose stack publishes the API on 3010.

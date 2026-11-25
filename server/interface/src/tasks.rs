@@ -7,7 +7,7 @@
 use actix_web::{HttpResponse, web};
 use application::assignment::AssignmentService;
 use application::pagination::{PageRequest, PageRequestError};
-use application::ports::{TaskListFilter, TaskRepository, UserRepository};
+use application::ports::{RepositoryError, TaskListFilter, TaskRepository, UserRepository};
 use application::task_list::TaskListService;
 use application::task_service::TaskService;
 use application::task_status::TaskStatusService;
@@ -16,7 +16,7 @@ use domain::{MilestoneId, Task, TaskId, TaskStatus, UserId};
 use infrastructure::repositories::PostgresTaskRepository;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -37,6 +37,10 @@ pub struct TaskResponse {
     pub description: Option<String>,
     #[schema(value_type = TaskStatusDoc)]
     pub status: TaskStatus,
+    /// Whether the task is currently blocked (roadmap 4.1): at least one task
+    /// that blocks it — through a `blocks` relation or a legacy `blocked_by`
+    /// row — is not in the Done column. `relates_to` never blocks.
+    pub is_blocked: bool,
     pub target_date: Option<NaiveDate>,
     /// The person the task is assigned to, or null when unassigned (D17). A
     /// deactivated assignee still appears, with `active` false.
@@ -47,14 +51,20 @@ pub struct TaskResponse {
 
 /// Build the response for one task, looking its assignee up in the batch
 /// resolved by [`resolve_summaries`] — one user query per response or page,
-/// never one per row (D17).
-fn task_response(task: &Task, people: &HashMap<Uuid, PersonSummary>) -> TaskResponse {
+/// never one per row (D17) — and reading its blocked flag off the batch
+/// resolved by [`resolve_blocked_ids`] (roadmap 4.1).
+fn task_response(
+    task: &Task,
+    people: &HashMap<Uuid, PersonSummary>,
+    blocked: &HashSet<TaskId>,
+) -> TaskResponse {
     let mut response = TaskResponse {
         id: task.id.0,
         milestone_id: task.milestone_id.map(|id| id.0),
         title: task.title.clone(),
         description: task.description.clone(),
         status: task.status,
+        is_blocked: blocked.contains(&task.id),
         target_date: task.target_date,
         assignee: None,
         created_at: task.created_at,
@@ -64,6 +74,22 @@ fn task_response(task: &Task, people: &HashMap<Uuid, PersonSummary>) -> TaskResp
         response.assignee = people.get(&assignee_id.0).cloned();
     }
     response
+}
+
+/// Resolve which of a batch of tasks are blocked with ONE query (roadmap
+/// 4.1): a page of fifty cards shares a single `blocked_task_ids` call
+/// instead of one per card. Duplicate ids collapse to one lookup; the result
+/// holds only the ids that are blocked, and an empty batch issues no query.
+async fn resolve_blocked_ids(
+    tasks: &dyn TaskRepository,
+    task_ids: impl IntoIterator<Item = TaskId>,
+) -> Result<HashSet<TaskId>, RepositoryError> {
+    let wanted: BTreeSet<Uuid> = task_ids.into_iter().map(|id| id.0).collect();
+    if wanted.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let ids: Vec<TaskId> = wanted.into_iter().map(TaskId).collect();
+    tasks.blocked_task_ids(&ids).await
 }
 
 /// Body for `PUT /api/tasks/{id}`. The id and timestamps are server-managed
@@ -330,6 +356,7 @@ pub async fn create_task(
     service: web::Data<TaskService>,
     assignment: web::Data<AssignmentService>,
     users: web::Data<dyn UserRepository>,
+    tasks: web::Data<dyn TaskRepository>,
     _access: EditAccess,
     body: web::Json<CreateTaskRequest>,
 ) -> Result<HttpResponse, ApiError> {
@@ -365,7 +392,10 @@ pub async fn create_task(
             let people = resolve_summaries(users.as_ref(), [task.assignee_id])
                 .await
                 .map_err(repo_error_response)?;
-            Ok(HttpResponse::Created().json(task_response(&task, &people)))
+            let blocked = resolve_blocked_ids(tasks.as_ref(), [task.id])
+                .await
+                .map_err(repo_error_response)?;
+            Ok(HttpResponse::Created().json(task_response(&task, &people, &blocked)))
         }
         Err(err) => Err(task_service_error_response(err)),
     }
@@ -398,23 +428,29 @@ pub async fn list_tasks(
     query: web::Query<TaskListQuery>,
     service: web::Data<TaskListService>,
     users: web::Data<dyn UserRepository>,
+    tasks: web::Data<dyn TaskRepository>,
     _access: ViewAccess,
 ) -> Result<HttpResponse, ApiError> {
     let (filter, page_request) = parse_task_list_query(&query.0)?;
     match service.list_page(&filter, &page_request).await {
         Ok(page) => {
-            // One user query for the whole page's assignees (D17).
+            // One user query for the whole page's assignees (D17) and one
+            // blocked-lookup for the whole page (roadmap 4.1).
             let people = resolve_summaries(
                 users.as_ref(),
                 page.items.iter().map(|task| task.assignee_id),
             )
             .await
             .map_err(repo_error_response)?;
+            let blocked =
+                resolve_blocked_ids(tasks.as_ref(), page.items.iter().map(|task| task.id))
+                    .await
+                    .map_err(repo_error_response)?;
             Ok(HttpResponse::Ok().json(TaskPage {
                 items: page
                     .items
                     .iter()
-                    .map(|task| task_response(task, &people))
+                    .map(|task| task_response(task, &people, &blocked))
                     .collect(),
                 total: page.total,
                 limit: page.limit,
@@ -451,7 +487,10 @@ pub async fn get_task(
             let people = resolve_summaries(users.as_ref(), [task.assignee_id])
                 .await
                 .map_err(repo_error_response)?;
-            Ok(HttpResponse::Ok().json(task_response(&task, &people)))
+            let blocked = resolve_blocked_ids(tasks.as_ref(), [task.id])
+                .await
+                .map_err(repo_error_response)?;
+            Ok(HttpResponse::Ok().json(task_response(&task, &people, &blocked)))
         }
         Ok(None) => Err(ApiError::not_found()),
         Err(err) => Err(repo_error_response(err)),
@@ -512,7 +551,10 @@ pub async fn update_task(
                     let people = resolve_summaries(users.as_ref(), [task.assignee_id])
                         .await
                         .map_err(repo_error_response)?;
-                    Ok(HttpResponse::Ok().json(task_response(&task, &people)))
+                    let blocked = resolve_blocked_ids(tasks.as_ref(), [task.id])
+                        .await
+                        .map_err(repo_error_response)?;
+                    Ok(HttpResponse::Ok().json(task_response(&task, &people, &blocked)))
                 }
                 Err(err) => Err(task_service_error_response(err)),
             }
@@ -554,6 +596,7 @@ pub struct TaskStatusRequest {
 pub async fn set_task_status(
     status: web::Data<TaskStatusService>,
     users: web::Data<dyn UserRepository>,
+    tasks: web::Data<dyn TaskRepository>,
     _access: EditAccess,
     path: web::Path<Uuid>,
     body: web::Json<TaskStatusRequest>,
@@ -563,7 +606,10 @@ pub async fn set_task_status(
             let people = resolve_summaries(users.as_ref(), [task.assignee_id])
                 .await
                 .map_err(repo_error_response)?;
-            Ok(HttpResponse::Ok().json(task_response(&task, &people)))
+            let blocked = resolve_blocked_ids(tasks.as_ref(), [task.id])
+                .await
+                .map_err(repo_error_response)?;
+            Ok(HttpResponse::Ok().json(task_response(&task, &people, &blocked)))
         }
         Err(err) => Err(task_status_error_response(err)),
     }
@@ -596,6 +642,7 @@ pub async fn set_task_status(
 pub async fn set_task_assignee(
     assignment: web::Data<AssignmentService>,
     users: web::Data<dyn UserRepository>,
+    tasks: web::Data<dyn TaskRepository>,
     _access: EditAccess,
     path: web::Path<Uuid>,
     body: web::Json<TaskAssigneeRequest>,
@@ -608,7 +655,10 @@ pub async fn set_task_assignee(
             let people = resolve_summaries(users.as_ref(), [task.assignee_id])
                 .await
                 .map_err(repo_error_response)?;
-            Ok(HttpResponse::Ok().json(task_response(&task, &people)))
+            let blocked = resolve_blocked_ids(tasks.as_ref(), [task.id])
+                .await
+                .map_err(repo_error_response)?;
+            Ok(HttpResponse::Ok().json(task_response(&task, &people, &blocked)))
         }
         Err(err) => Err(assignment_error_response(err)),
     }
@@ -634,6 +684,7 @@ pub async fn set_task_assignee(
 pub async fn clear_task_assignee(
     assignment: web::Data<AssignmentService>,
     users: web::Data<dyn UserRepository>,
+    tasks: web::Data<dyn TaskRepository>,
     _access: EditAccess,
     path: web::Path<Uuid>,
 ) -> Result<HttpResponse, ApiError> {
@@ -642,7 +693,10 @@ pub async fn clear_task_assignee(
             let people = resolve_summaries(users.as_ref(), [task.assignee_id])
                 .await
                 .map_err(repo_error_response)?;
-            Ok(HttpResponse::Ok().json(task_response(&task, &people)))
+            let blocked = resolve_blocked_ids(tasks.as_ref(), [task.id])
+                .await
+                .map_err(repo_error_response)?;
+            Ok(HttpResponse::Ok().json(task_response(&task, &people, &blocked)))
         }
         Err(err) => Err(assignment_error_response(err)),
     }

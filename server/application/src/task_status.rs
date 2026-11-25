@@ -104,7 +104,7 @@ impl TaskStatusService {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -203,6 +203,14 @@ mod tests {
                 }
             }
             Ok(counts)
+        }
+
+        async fn blocked_task_ids(
+            &self,
+            _task_ids: &[TaskId],
+        ) -> Result<HashSet<TaskId>, RepositoryError> {
+            // The fake stores no relations, so nothing is blocked.
+            Ok(HashSet::new())
         }
 
         async fn update(&self, task: Task) -> Result<Task, RepositoryError> {

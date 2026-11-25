@@ -769,6 +769,13 @@ mod tests {
             Ok(self.counts.clone())
         }
 
+        async fn blocked_task_ids(
+            &self,
+            _task_ids: &[TaskId],
+        ) -> Result<HashSet<TaskId>, RepositoryError> {
+            unimplemented!("not reachable from the dashboard service")
+        }
+
         async fn update(&self, _task: Task) -> Result<Task, RepositoryError> {
             unimplemented!("not reachable from the dashboard service")
         }

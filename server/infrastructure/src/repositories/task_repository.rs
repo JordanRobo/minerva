@@ -1,18 +1,20 @@
 //! Postgres implementation of [`TaskRepository`].
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use application::pagination::{Page, PageRequest};
 use application::ports::{RepositoryError, TaskCounts, TaskListFilter, TaskRepository};
 use chrono::Utc;
 use diesel::prelude::*;
-use domain::{MilestoneId, Task, TaskId, TaskStatus, UserId};
+use domain::{MilestoneId, Task, TaskId, TaskRelationType, TaskStatus, UserId};
 use uuid::Uuid;
 
 use crate::db::{PgPool, run_on_postgres};
 use crate::error::map_diesel_error;
-use crate::repositories::mapping::{TaskRow, task_from_row, task_status_to_db};
-use crate::schema::tasks;
+use crate::repositories::mapping::{
+    TaskRow, relation_type_to_db, task_from_row, task_status_to_db,
+};
+use crate::schema::{task_relations, tasks};
 
 /// [`TaskRepository`] backed by Postgres through Diesel.
 pub struct PostgresTaskRepository {
@@ -111,6 +113,48 @@ impl TaskRepository for PostgresTaskRepository {
                 }
             }
             Ok(counts)
+        })
+        .await
+    }
+
+    async fn blocked_task_ids(
+        &self,
+        task_ids: &[TaskId],
+    ) -> Result<HashSet<TaskId>, RepositoryError> {
+        let pool = self.pool.clone();
+        let id_values: Vec<Uuid> = task_ids.iter().map(|id| id.0).collect();
+        run_on_postgres(pool, move |conn| {
+            // One batched read per stored form (roadmap 4.1): a canonical
+            // `blocks` row names the blocked task in `target_task_id`, a
+            // legacy `blocked_by` row in `source_task_id`; a blocker that is
+            // Done no longer blocks, and `relates_to` never does. Each read
+            // filters on its indexed endpoint (idx_task_relations_*).
+            let mut blocked: HashSet<Uuid> = task_relations::table
+                .inner_join(tasks::table.on(task_relations::source_task_id.eq(tasks::id)))
+                .filter(
+                    task_relations::relation_type
+                        .eq(relation_type_to_db(TaskRelationType::Blocks)?),
+                )
+                .filter(tasks::status.ne(task_status_to_db(TaskStatus::Done)))
+                .filter(task_relations::target_task_id.eq_any(&id_values))
+                .select(task_relations::target_task_id)
+                .load(conn)
+                .map_err(map_diesel_error)?
+                .into_iter()
+                .collect();
+            let legacy: Vec<Uuid> = task_relations::table
+                .inner_join(tasks::table.on(task_relations::target_task_id.eq(tasks::id)))
+                .filter(
+                    task_relations::relation_type
+                        .eq(relation_type_to_db(TaskRelationType::BlockedBy)?),
+                )
+                .filter(tasks::status.ne(task_status_to_db(TaskStatus::Done)))
+                .filter(task_relations::source_task_id.eq_any(&id_values))
+                .select(task_relations::source_task_id)
+                .load(conn)
+                .map_err(map_diesel_error)?;
+            blocked.extend(legacy);
+            Ok(blocked.into_iter().map(TaskId).collect())
         })
         .await
     }
