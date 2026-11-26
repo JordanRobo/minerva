@@ -146,18 +146,25 @@ route group; signed-out screens live in the `(auth)` route group
   cards carry title, due date, assignee (deactivated marked) and a neutral
   Blocked badge while blocked and not Done. The state cascade is
   PageSkeleton / ErrorState-with-retry / EmptyState; at ≥900px the board is
-  four self-scrolling columns (min 240px) in a box that scrolls sideways on
-  its own, below it Bits UI Tabs (label + count per column). Staff/Admin
+  fixed-height — a `:has()` rule on the shell's content column stops the page
+  scrolling vertically while the board is mounted (every other page and the
+  loading/error/empty states keep normal scrolling), each column keeps its
+  header sticky while its card list scrolls under it ("Show more" at the end
+  of that scroll), and the four min-240px columns scroll sideways inside
+  their own box when they don't fit; below 900px Bits UI Tabs (label + count
+  per column) and the page scrolls as usual. Staff/Admin
   move a card to another column two ways that call the same routine: the
   card's Move menu (Bits UI DropdownMenu of the other three columns,
   rendered only for edit roles) or — at ≥900px only — dragging it onto
   another column. Drag and drop is **svelte-dnd-action** 0.9.81 (MIT, zero
   dependencies, Svelte 5) — the one interaction without a Bits UI
   primitive, so D18 admits a library there: each column's card list is one
-  `dndzone`; in-zone reordering is display-only, because the page snapshots
-  all four columns on drag start and restores them on finalize, so a
-  dropped card lands at its server-order position in the destination, never
-  at the pointer position (v1 has no manual ordering); a same-column drop
+  `dndzone` (`morphDisabled`, so the drag clone keeps the card's size instead
+  of being re-pinned to its not-yet-laid-out placeholder); in-zone
+  reordering is display-only, because the page snapshots all four columns on
+  drag start and restores them on finalize, so a dropped card lands at its
+  server-order position in the destination, never at the pointer position
+  (v1 has no manual ordering); a same-column drop
   is a no-op that sends no request; the library's keyboard drag mode is
   disabled (`zoneTabIndex`/`zoneItemTabIndex` −1, `autoAriaDisabled`)
   because it would promise a reordering the server does not store — the
@@ -177,8 +184,9 @@ route group; signed-out screens live in the `(auth)` route group
   full-strength `--minerva-fg` border (`transformDraggedElement`) and each
   valid drop column carries a 4% `--minerva-fg` tint (the zone's
   `dropTargetClasses`); the library's built-in edge auto-scroll moves the
-  board box while dragging, so the page never scrolls sideways. Reduced
-  motion: FLIP reordering is off for everyone (`flipDurationMs: 0`) and the
+  column or the board box while dragging, so the page itself never scrolls.
+  Reduced motion: FLIP reordering is off for everyone (`flipDurationMs: 0`)
+  and the
   library's one CSS-based animation (the drop-settle transition on the
   clone) is stopped by base.css's global `prefers-reduced-motion` rule —
   the pointer-follow transform is direct manipulation, not animation.

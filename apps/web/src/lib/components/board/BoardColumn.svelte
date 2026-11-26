@@ -57,6 +57,8 @@
 		type: 'board',
 		flipDurationMs: 0,
 		dragDisabled: !dragEnabled,
+		// Columns are all one width; without this the library re-pins the clone to the shadow placeholder's rect, which is still 0x0 when configure() runs.
+		morphDisabled: true,
 		dropTargetStyle: {},
 		dropTargetClasses: ['drop-hint'],
 		zoneTabIndex: -1,

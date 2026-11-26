@@ -387,13 +387,33 @@
 	}
 
 	@media (min-width: 900px) {
+		/* Fixed-height mode (base.css): the board fills what PageHeader and any
+		   notices leave, so this is a flex column down to the grid. */
 		.board-desktop {
-			display: block;
+			display: flex;
+			flex-direction: column;
+			flex: 1;
+			min-height: 0;
+			/* Let the grid's min width scroll inside .h-scroll instead of
+			   widening the chain past the viewport below ~1056px. */
+			min-width: 0;
 		}
 
 		.board-mobile {
 			display: none;
 		}
+	}
+
+	/* Only ever laid out inside .board-desktop (the fixed-mode desktop tree),
+	   so these flex rules are inert on mobile and in the other states. */
+	.h-scroll {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+		min-height: 0;
+		/* The grid keeps its natural min width (4 x 240px + gaps) and scrolls
+		   inside this box; the box itself must be allowed to shrink. */
+		min-width: 0;
 	}
 
 	/* The min column width is what makes .h-scroll earn its keep between 900
@@ -402,7 +422,9 @@
 		display: grid;
 		grid-template-columns: repeat(4, minmax(240px, 1fr));
 		gap: var(--minerva-space-4);
-		align-items: start;
+		flex: 1;
+		min-height: 0;
+		align-items: stretch;
 	}
 
 	/* Mobile tabs mirror NavRow's text-tab treatment (3px underline on the
