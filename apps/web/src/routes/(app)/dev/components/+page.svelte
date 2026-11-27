@@ -9,6 +9,7 @@
 	import PageSkeleton from '$lib/components/ui/PageSkeleton.svelte';
 	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
 	import LinkDialog from '$lib/components/ui/LinkDialog.svelte';
+	import SidePanel from '$lib/components/ui/SidePanel.svelte';
 	import EmptyState from '$lib/components/states/EmptyState.svelte';
 	import ErrorState from '$lib/components/states/ErrorState.svelte';
 	import AccessDenied from '$lib/components/states/AccessDenied.svelte';
@@ -24,6 +25,9 @@
 
 	let confirmOpen = $state(false);
 	let linkOpen = $state(false);
+	let sideOpen = $state(false);
+	let sideBusy = $state(false);
+	let sideName = $state('');
 	let busyConfirmOpen = $state(false);
 	let busyInFlight = $state(false);
 	let errorConfirmOpen = $state(false);
@@ -281,6 +285,39 @@
 		Share this link with <strong>someone@example.com</strong>. When they open it, they set a password and are
 		signed in straight away.
 	</LinkDialog>
+</section>
+
+<section class="section">
+	<h2>SidePanel</h2>
+	<p class="demo-note">
+		A right-edge sheet on Bits UI Dialog: it slides in from the right (the animation keys on data-state, so reduced motion skips it), focus moves to the first field and returns to this button when it closes. While busy — two seconds after Save — Escape, the backdrop and the close button refuse to close it.
+	</p>
+	<Button variant="secondary" onclick={() => (sideOpen = true)}>Open a side panel</Button>
+	<SidePanel
+		bind:open={sideOpen}
+		title="Add something"
+		description="It lands in the usual place, in the usual order."
+		busy={sideBusy}
+		onClose={() => {}}
+	>
+		<Field id="gallery-side-name" label="Name" bind:value={sideName} placeholder="What is it?" />
+		{#snippet footer()}
+			<Button variant="secondary" disabled={sideBusy} onclick={() => (sideOpen = false)}>Cancel</Button>
+			<Button
+				variant="primary"
+				disabled={sideBusy}
+				onclick={() => {
+					sideBusy = true;
+					setTimeout(() => {
+						sideBusy = false;
+						sideOpen = false;
+					}, 2000);
+				}}
+			>
+				Save
+			</Button>
+		{/snippet}
+	</SidePanel>
 </section>
 
 <section class="section">

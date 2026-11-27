@@ -144,6 +144,35 @@ export interface TaskPage {
 	offset: number;
 }
 
+/**
+ * `GET /api/milestones` item (server/interface/src/milestones.rs).
+ * `target_date` is a `YYYY-MM-DD` date or null.
+ */
+export interface Milestone {
+	id: string;
+	title: string;
+	description: string | null;
+	status: 'on_track' | 'at_risk' | 'off_track' | 'complete';
+	automatic_status: 'on_track' | 'at_risk' | 'off_track' | 'complete';
+	status_source: 'automatic' | 'manual';
+	target_date: string | null;
+	owner: PersonSummary | null;
+	percent_complete: number;
+	task_counts: { done: number; total: number };
+	created_at: string;
+	updated_at: string;
+}
+
+/**
+ * The D16 pagination envelope for `GET /api/milestones`.
+ */
+export interface MilestonePage {
+	items: Milestone[];
+	total: number;
+	limit: number;
+	offset: number;
+}
+
 // Dev-mode fallback only (bun run dev with the compose stack or the API run
 // locally): host 8080 is occupied on the maintainer's machine, so the dev
 // compose stack publishes the API on 3010.

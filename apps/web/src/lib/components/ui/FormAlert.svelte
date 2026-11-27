@@ -4,15 +4,16 @@
 
 	let {
 		children,
+		ref = $bindable(null),
 		...rest
-	}: { children?: Snippet } & Record<string, unknown> = $props();
+	}: { children?: Snippet; ref?: HTMLDivElement | null } & Record<string, unknown> = $props();
 </script>
 
 <!-- Form-level error/success message. tabindex=-1 lets a failed submit move
      focus here (the element is not otherwise keyboard-reachable). The copy
      carries the semantic error colour; the icon and the left border keep the
      signal from ever resting on colour alone. -->
-<div class="alert" role="alert" tabindex="-1" {...rest}>
+<div class="alert" role="alert" tabindex="-1" bind:this={ref} {...rest}>
 	<Icon name="alert" size={16} />
 	<p>{@render children?.()}</p>
 </div>

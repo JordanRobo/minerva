@@ -3,7 +3,9 @@
 	import { Tabs } from 'bits-ui';
 	import { TRIGGERS, type DndEvent } from 'svelte-dnd-action';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
 	import BoardColumn from '$lib/components/board/BoardColumn.svelte';
+	import AddTaskPanel from '$lib/components/board/AddTaskPanel.svelte';
 	import PageSkeleton from '$lib/components/ui/PageSkeleton.svelte';
 	import EmptyState from '$lib/components/states/EmptyState.svelte';
 	import ErrorState from '$lib/components/states/ErrorState.svelte';
@@ -52,6 +54,9 @@
 
 	let { data }: PageProps = $props();
 	const canMove = $derived(can(data.user.role, 'edit'));
+
+	// 4.6: the create-task panel; insertTask lands the new card.
+	let panelOpen = $state(false);
 
 	// Step 3: moving cards. One in-flight move per card — the menu trigger
 	// disables itself while its card is pending (movingIds). Failures surface
@@ -134,6 +139,25 @@
 		return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 	}
 
+	// Push and re-sort by the server order key — status is not part of it, so
+	// this lands a card exactly where the server would put it. Moves and
+	// creates both use it.
+	function pushSorted(col: ColState, task: Task) {
+		col.tasks.push(task);
+		col.tasks.sort(byServerOrder);
+	}
+
+	function insertTask(task: Task) {
+		const col = cols[task.status];
+		col.total += 1;
+		liveMsg = `Added "${task.title}".`;
+		const last = col.tasks[col.tasks.length - 1];
+		// If the card would sort past the loaded tail of a column with more
+		// pages, only the count changes — "Show more" fetches it.
+		if (last && col.tasks.length < col.total && byServerOrder(task, last) > 0) return;
+		pushSorted(col, task);
+	}
+
 	function requestMove(task: Task, to: TaskStatus) {
 		if (movingIds[task.id]) return;
 		// Moving a blocked task forward needs an explicit "yes" — never for
@@ -154,10 +178,7 @@
 		const dst = cols[to];
 		removeFrom(src, task.id);
 		task.status = to; // keyed each keeps the same card object in both trees
-		dst.tasks.push(task);
-		// status is not part of the server order key, so sorting lands the card
-		// exactly where the server would put it.
-		dst.tasks.sort(byServerOrder);
+		pushSorted(dst, task);
 		dst.total += 1;
 
 		const res = await apiRequest<Task>('PATCH', `/api/tasks/${task.id}/status`, { status: to });
@@ -177,8 +198,7 @@
 			// Exact rollback: the card goes home and both counts give back.
 			removeFrom(dst, task.id);
 			task.status = from;
-			src.tasks.push(task);
-			src.tasks.sort(byServerOrder);
+			pushSorted(src, task);
 			src.total += 1;
 			notice = moveError(res);
 		}
@@ -265,7 +285,11 @@
 	}
 </script>
 
-<PageHeader title="Tasks" description="The day-to-day work, on one board." />
+{#snippet addTask()}
+	<Button variant="primary" onclick={() => (panelOpen = true)}>Add task</Button>
+{/snippet}
+
+<PageHeader title="Tasks" description="The day-to-day work, on one board." actions={canMove ? addTask : undefined} />
 
 <!-- Successes announce here; failures get the visible notice below (its
      role=alert already announces). -->
@@ -282,7 +306,12 @@
 {:else if loadError}
 	<ErrorState level={2} title="Couldn't load the board" onretry={loadAll} />
 {:else if allEmpty}
-	<EmptyState icon="task" title="No tasks yet" message="Tasks will appear here once they're added." />
+	<EmptyState
+		icon="task"
+		title="No tasks yet"
+		message={canMove ? 'Add your first task to get started.' : 'Ask a staff member to add one.'}
+		actions={canMove ? addTask : undefined}
+	/>
 {:else}
 	<!-- Both layout trees stay mounted and CSS switches them at the shell's
 	     900px breakpoint (the house convention); the id prefixes keep the two
@@ -371,6 +400,9 @@
 		pendingMove = null;
 	}}
 />
+
+<!-- 4.6: the create panel (its own discard confirm lives inside it). -->
+<AddTaskPanel bind:open={panelOpen} onCreated={insertTask} />
 
 <style>
 	.notices {

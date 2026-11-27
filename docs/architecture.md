@@ -103,25 +103,29 @@ route group; signed-out screens live in the `(auth)` route group
   absent from the DOM for other roles — in both the desktop nav row and
   the mobile tab bar.
 - **Components** — shared components in `apps/web/src/lib/components/`:
-  `ui/` (Button, Field, Input, PasswordInput, Select, FormAlert,
-  ConfirmDialog, LinkDialog, PageHeader, Banner, Skeleton, PageSkeleton),
+  `ui/` (Button, Field, Input, PasswordInput, Select, Textarea, FormAlert,
+  ConfirmDialog, LinkDialog, SidePanel, PageHeader, Banner, Skeleton,
+  PageSkeleton),
   `states/` (StateCard, EmptyState, ErrorState, AccessDenied, RouteError),
   `board/` (BoardColumn — one task-board column: its cards, their Move
-  menus and the drag zone)
+  menus and the drag zone; AddTaskPanel — the create-task form in a
+  SidePanel)
   and `shell/` (the 6.3a shell components plus BareLayout — a centred card
   and the 28px wordmark, no navigation; the `(auth)` layout's frame).
   **Bits UI is the headless layer for every interactive primitive** (6.6,
   D18): Button wraps Bits UI Button, Field's label is Bits UI Label,
   PasswordInput's show/hide is Bits UI Toggle, Select is Bits UI Select,
-  ConfirmDialog/LinkDialog/UserSheet are Bits UI Dialog, the desktop user
+  ConfirmDialog/LinkDialog/SidePanel/UserSheet are Bits UI Dialog
+  (SidePanel is a right-edge sheet — there is no Sheet primitive, so a
+  Dialog styled from the right), the desktop user
   menu is Bits UI Popover, tooltips are Bits UI Tooltip, the SSO help
   section is Bits UI Collapsible, the board's below-900px columns are Bits
   UI Tabs, each card's move menu is Bits UI DropdownMenu and the dividers
   are Bits UI Separator —
   all styled with CSS on the `--minerva-*` tokens (shared floating chrome
   in `src/lib/styles/dialogs.css`); custom components remain only where no
-  primitive exists (Input, FormAlert, Banner, PageHeader, Skeletons, the
-  states family, Icon, shell layout and nav). `Button` renders an `<a>`
+  primitive exists (Input, Textarea, FormAlert, Banner, PageHeader,
+  Skeletons, the states family, Icon, shell layout and nav). `Button` renders an `<a>`
   when given an `href`, else a `<button type="button">`; a disabled link is
   `aria-disabled`, out of the tab order, and does not navigate. `PageHeader`
   owns a page's one `<h1>` and its document title; the state components
@@ -190,6 +194,31 @@ route group; signed-out screens live in the `(auth)` route group
   library's one CSS-based animation (the drop-settle transition on the
   clone) is stopped by base.css's global `prefers-reduced-motion` rule —
   the pointer-follow transform is direct manipulation, not animation.
+  Creating a task (roadmap 4.6): an "Add task" button in the PageHeader
+  actions — edit roles only; the board-wide EmptyState offers the same for
+  editors — opens `board/AddTaskPanel` in the shared `ui/SidePanel`: a
+  full-height right-edge sheet (width min(440px, 100vw)) on Bits UI Dialog
+  with a sticky header and close button, scrolling body and sticky footer;
+  while `busy` it refuses every close (Escape, overlay click, close button)
+  like ConfirmDialog, and its `onClose` may return false to veto — the hook
+  the discard guard uses. The form: title (required, trimmed, client cap
+  200), milestone Select ("No milestone" default), optional due date,
+  assignee Select ("Unassigned" plus the active people from
+  `GET /api/people`), status Select (Backlog default) and a description via
+  `ui/Textarea`; milestones (`limit=200`) and people fetch lazily on first
+  open with in-panel loading/retry states. Client validation focuses the
+  first invalid field before `POST /api/tasks`; a failure lands as one
+  plain-language FormAlert with focus moved to it (the server's 400 wording,
+  a stale milestone, an unknown or deactivated assignee, 429 in whole
+  minutes, network, generic); while submitting the fields and Cancel are
+  disabled and the panel refuses to close. A dirty form vetoes every close
+  attempt through the shared ConfirmDialog ("Discard this task?"), never
+  shown when pristine or after success, and the form resets on any close.
+  On success the panel closes, focus returns to the trigger, and the card is
+  inserted at its server-order position by the same insertion helper the
+  move uses — when it would sort beyond the loaded tail of a column with
+  more pages only the count bumps and Show more fetches it — announced via
+  `aria-live`.
 - **Error pages** — both error boundaries render the shared
   `states/RouteError`, which reads `page.status` and `page.error` from
   `$app/state`: 403 as AccessDenied (the page's own message), 404 with a

@@ -26,6 +26,53 @@
 	box-shadow: 0 12px 32px color-mix(in oklch, var(--minerva-fg) 14%, transparent);
 }
 
+/* Right-edge sheet (SidePanel): slides on a CSS animation keyed on
+   data-state — Bits UI's presence layer waits on the Web Animations API, so
+   base.css's global reduced-motion rule (animation: none) makes it unmount
+   instantly instead. Below the shell's 900px breakpoint the sheet takes the
+   full width; above it the existing floating-layer shadow and overlay are
+   reused as-is. */
+.minerva-side-panel {
+	position: fixed;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	width: min(440px, 100vw);
+	display: flex;
+	flex-direction: column;
+	background: var(--minerva-surface);
+	color: var(--minerva-fg);
+	border-left: var(--minerva-border-w) solid var(--minerva-border);
+	box-shadow: 0 12px 32px color-mix(in oklch, var(--minerva-fg) 14%, transparent);
+}
+
+@media (max-width: 899.5px) {
+	.minerva-side-panel {
+		width: 100vw;
+		border-left: 0;
+	}
+}
+
+.minerva-side-panel[data-state='open'] {
+	animation: side-panel-in 200ms ease-out;
+}
+
+.minerva-side-panel[data-state='closed'] {
+	animation: side-panel-out 160ms ease-in;
+}
+
+@keyframes side-panel-in {
+	from {
+		transform: translateX(100%);
+	}
+}
+
+@keyframes side-panel-out {
+	to {
+		transform: translateX(100%);
+	}
+}
+
 /* Tooltip bubble: the existing tokens inverted (no new colour values). The
    primitive supplies only an id and data attributes, so role="tooltip" is set
    by the consumer. */
