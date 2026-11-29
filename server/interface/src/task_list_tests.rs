@@ -29,9 +29,11 @@ use infrastructure::repositories::{
 };
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use uuid::Uuid;
 
 use crate::auth::{COOKIE_NAME, CookieSettings};
+use crate::milestone_list_tests::CountingTaskRepository;
 use crate::routes;
 
 /// The `DATABASE_URL` the tests run against, or `None` to skip.
@@ -63,11 +65,13 @@ fn test_pool(url: &str) -> PgPool {
 }
 
 /// Build the app with the real route table and only the `web::Data` the list
-/// handler (and the task routes these tests clean up through) can need; the
-/// other routes 500 if hit, but these tests never do. A macro because
-/// `init_service`'s service type is opaque.
+/// handler can need; the other routes 500 if hit, but these tests never do.
+/// A macro because `init_service`'s service type is opaque. The task
+/// repository is always the counting wrapper: one test asserts the
+/// one-blocked-lookup-per-page rule (roadmap 4.1) on its counter, the rest
+/// pass a throwaway.
 macro_rules! test_app {
-    ($url:expr) => {{
+    ($url:expr, $blocked_calls:expr) => {{
         let pool = test_pool($url);
         let sessions: Arc<dyn SessionRepository> =
             Arc::new(PostgresSessionRepository::new(pool.clone()));
@@ -80,9 +84,17 @@ macro_rules! test_app {
         );
         // The list goes through the service (roadmap 3.10), like in `main.rs`.
         let list = TaskListService::new(Arc::new(PostgresTaskRepository::new(pool.clone())));
+        // The list handler reads blocked flags through the port (roadmap
+        // 4.1), so a trait-object registration sits beside the service's own
+        // repository, like in `main.rs`.
+        let tasks: Arc<dyn TaskRepository> = Arc::new(CountingTaskRepository {
+            inner: Arc::new(PostgresTaskRepository::new(pool.clone())),
+            count_calls: Arc::new(AtomicUsize::new(0)),
+            blocked_calls: $blocked_calls,
+        });
         init_service(
             App::new()
-                .app_data(web::Data::new(PostgresTaskRepository::new(pool.clone())))
+                .app_data(web::Data::from(tasks))
                 .app_data(users_data)
                 .app_data(web::Data::new(session_service))
                 .app_data(web::Data::new(list))
@@ -230,7 +242,7 @@ async fn the_list_answers_with_the_page_envelope_and_standard_task_items() {
         return;
     };
     let pool = test_pool(&url);
-    let app = test_app!(&url);
+    let app = test_app!(&url, Arc::new(AtomicUsize::new(0)));
 
     let (user, token) = staff(&pool).await;
     let tasks = PostgresTaskRepository::new(pool.clone());
@@ -265,7 +277,7 @@ async fn the_list_answers_with_the_page_envelope_and_standard_task_items() {
     assert_eq!(json["limit"], PageRequest::DEFAULT_PAGE_LIMIT);
     assert_eq!(json["offset"], 0);
 
-    // ...and each item is the standard task shape — no new fields.
+    // ...and each item is the standard task shape — no fields beyond it.
     let item = &json["items"][0];
     assert_eq!(item["id"], created.id.0.to_string());
     assert_eq!(
@@ -275,6 +287,7 @@ async fn the_list_answers_with_the_page_envelope_and_standard_task_items() {
             "created_at",
             "description",
             "id",
+            "is_blocked",
             "milestone_id",
             "status",
             "target_date",
@@ -296,7 +309,7 @@ async fn the_default_order_is_target_date_nulls_last_then_created_at_then_id() {
         return;
     };
     let pool = test_pool(&url);
-    let app = test_app!(&url);
+    let app = test_app!(&url, Arc::new(AtomicUsize::new(0)));
 
     let (user, token) = staff(&pool).await;
     let tasks = PostgresTaskRepository::new(pool.clone());
@@ -374,7 +387,7 @@ async fn paging_walks_every_match_exactly_once_and_the_total_ignores_paging() {
         return;
     };
     let pool = test_pool(&url);
-    let app = test_app!(&url);
+    let app = test_app!(&url, Arc::new(AtomicUsize::new(0)));
 
     let (user, token) = staff(&pool).await;
     let tasks = PostgresTaskRepository::new(pool.clone());
@@ -447,7 +460,7 @@ async fn the_default_page_limit_is_50() {
         return;
     };
     let pool = test_pool(&url);
-    let app = test_app!(&url);
+    let app = test_app!(&url, Arc::new(AtomicUsize::new(0)));
 
     let (user, token) = staff(&pool).await;
     let tasks = PostgresTaskRepository::new(pool.clone());
@@ -507,7 +520,7 @@ async fn the_status_milestone_and_search_filters_narrow_the_page() {
         return;
     };
     let pool = test_pool(&url);
-    let app = test_app!(&url);
+    let app = test_app!(&url, Arc::new(AtomicUsize::new(0)));
 
     let (user, token) = staff(&pool).await;
     let tasks = PostgresTaskRepository::new(pool.clone());
@@ -702,7 +715,7 @@ async fn the_date_bounds_are_inclusive_and_exclude_undated_tasks() {
         return;
     };
     let pool = test_pool(&url);
-    let app = test_app!(&url);
+    let app = test_app!(&url, Arc::new(AtomicUsize::new(0)));
 
     let (user, token) = staff(&pool).await;
     let tasks = PostgresTaskRepository::new(pool.clone());
@@ -800,7 +813,7 @@ async fn invalid_query_values_are_400s_naming_the_parameter() {
         return;
     };
     let pool = test_pool(&url);
-    let app = test_app!(&url);
+    let app = test_app!(&url, Arc::new(AtomicUsize::new(0)));
 
     let (user, token) = staff(&pool).await;
     let cases = [
@@ -863,7 +876,7 @@ async fn the_assignee_filter_returns_only_that_persons_tasks() {
         return;
     };
     let pool = test_pool(&url);
-    let app = test_app!(&url);
+    let app = test_app!(&url, Arc::new(AtomicUsize::new(0)));
 
     let (user, token) = staff(&pool).await;
     // The FK means the assignees must be real user rows.
@@ -971,7 +984,7 @@ async fn assignee_paging_walks_tasks_sharing_a_target_date_exactly_once() {
         return;
     };
     let pool = test_pool(&url);
-    let app = test_app!(&url);
+    let app = test_app!(&url, Arc::new(AtomicUsize::new(0)));
 
     let (user, token) = staff(&pool).await;
     let person_a = create_user(&pool, unique_email("assignee-page"), Role::Staff).await;
@@ -1032,5 +1045,75 @@ async fn assignee_paging_walks_tasks_sharing_a_target_date_exactly_once() {
         tasks.delete(task.id).await.expect("cleanup task");
     }
     delete_user(&pool, person_a.id);
+    delete_user(&pool, user.id);
+}
+
+#[actix_web::test]
+async fn a_page_of_tasks_costs_one_blocked_lookup() {
+    let Some(url) = database_url() else {
+        eprintln!("skipping: DATABASE_URL not set");
+        return;
+    };
+    let pool = test_pool(&url);
+    let blocked_calls = Arc::new(AtomicUsize::new(0));
+    let app = test_app!(&url, blocked_calls.clone());
+
+    let (user, token) = staff(&pool).await;
+    let tasks = PostgresTaskRepository::new(pool.clone());
+    let prefix = format!("task-blocked-count-{}", Uuid::new_v4().simple());
+    let a = tasks
+        .create(list_task(&prefix, 1, TaskStatus::Backlog, None, at(1, 1)))
+        .await
+        .expect("create task");
+    let b = tasks
+        .create(list_task(&prefix, 2, TaskStatus::ToDo, None, at(1, 2)))
+        .await
+        .expect("create task");
+
+    // A page with two items costs exactly one blocked lookup (roadmap 4.1),
+    // not one per card...
+    let res = request!(
+        &app,
+        Method::GET,
+        format!("/api/tasks?q={prefix}"),
+        Some(&token),
+        None::<&serde_json::Value>
+    );
+    assert_eq!(res.status(), StatusCode::OK);
+    let json = json_of(res).await;
+    assert_eq!(json["total"], 2);
+    assert_eq!(blocked_calls.load(Ordering::SeqCst), 1);
+
+    // ...and a second page costs one more.
+    let res = request!(
+        &app,
+        Method::GET,
+        format!("/api/tasks?q={prefix}&limit=1"),
+        Some(&token),
+        None::<&serde_json::Value>
+    );
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(json_of(res).await["total"], 2);
+    assert_eq!(blocked_calls.load(Ordering::SeqCst), 2);
+
+    // An empty page issues no lookup at all.
+    let res = request!(
+        &app,
+        Method::GET,
+        format!("/api/tasks?q={prefix}&offset=9"),
+        Some(&token),
+        None::<&serde_json::Value>
+    );
+    assert_eq!(res.status(), StatusCode::OK);
+    assert!(
+        json_of(res).await["items"]
+            .as_array()
+            .expect("an items array")
+            .is_empty()
+    );
+    assert_eq!(blocked_calls.load(Ordering::SeqCst), 2);
+
+    tasks.delete(a.id).await.expect("cleanup task");
+    tasks.delete(b.id).await.expect("cleanup task");
     delete_user(&pool, user.id);
 }

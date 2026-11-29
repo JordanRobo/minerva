@@ -31,7 +31,7 @@ use infrastructure::repositories::{
     PostgresMilestoneRepository, PostgresSessionRepository, PostgresTaskRepository,
     PostgresUserRepository,
 };
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use uuid::Uuid;
@@ -83,14 +83,16 @@ fn test_task(milestone_id: MilestoneId, status: TaskStatus) -> Task {
     }
 }
 
-/// Wraps the real task repository, counting `task_counts_for_milestones`
-/// calls and delegating everything else to Postgres: proves a list page
-/// resolves every milestone's counts with one grouped lookup (roadmap
-/// 3.13), the twin of [`crate::task_assignee_tests::CountingUserRepository`]'s
-/// D17 rule. `pub` so other handler test modules can reuse it.
+/// Wraps the real task repository, counting its grouped lookups and
+/// delegating everything else to Postgres: proves a list page resolves every
+/// milestone's counts (roadmap 3.13) and a task page's blocked flags
+/// (roadmap 4.1) with one lookup each, the twin of
+/// [`crate::task_assignee_tests::CountingUserRepository`]'s D17 rule. `pub`
+/// so other handler test modules can reuse it.
 pub struct CountingTaskRepository {
     pub inner: Arc<PostgresTaskRepository>,
     pub count_calls: Arc<AtomicUsize>,
+    pub blocked_calls: Arc<AtomicUsize>,
 }
 
 #[async_trait]
@@ -110,6 +112,13 @@ impl TaskRepository for CountingTaskRepository {
     ) -> Result<HashMap<MilestoneId, TaskCounts>, RepositoryError> {
         self.count_calls.fetch_add(1, Ordering::SeqCst);
         self.inner.task_counts_for_milestones(milestone_ids).await
+    }
+    async fn blocked_task_ids(
+        &self,
+        task_ids: &[TaskId],
+    ) -> Result<HashSet<TaskId>, RepositoryError> {
+        self.blocked_calls.fetch_add(1, Ordering::SeqCst);
+        self.inner.blocked_task_ids(task_ids).await
     }
     async fn update(&self, task: Task) -> Result<Task, RepositoryError> {
         self.inner.update(task).await
@@ -163,6 +172,7 @@ macro_rules! test_app {
         let task_counts: Arc<dyn TaskRepository> = Arc::new(CountingTaskRepository {
             inner: Arc::new(PostgresTaskRepository::new(pool.clone())),
             count_calls: $count_calls,
+            blocked_calls: Arc::new(AtomicUsize::new(0)),
         });
         init_service(
             App::new()

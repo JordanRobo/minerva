@@ -64,7 +64,7 @@
 	/* A little extra air before the Admin entry keeps it reading as its own
 	   group without a label. */
 	.tabs.admin {
-		margin-left: var(--minerva-space-4);
+		margin-left: var(--minerva-space-7);
 	}
 
 	.tab {

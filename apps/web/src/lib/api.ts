@@ -16,7 +16,7 @@ export type ApiErr = {
 export type ApiResult<T> = ApiOk<T> | ApiErr;
 
 export async function apiRequest<T>(
-	method: 'GET' | 'PUT' | 'POST' | 'DELETE',
+	method: 'GET' | 'PUT' | 'POST' | 'PATCH' | 'DELETE',
 	path: string,
 	body?: unknown
 ): Promise<ApiResult<T>> {

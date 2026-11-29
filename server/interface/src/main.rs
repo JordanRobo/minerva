@@ -34,7 +34,7 @@ mod goal_list_tests;
 mod goal_milestone_tests;
 
 #[cfg(test)]
-mod milestone_list_tests;
+pub mod milestone_list_tests;
 
 #[cfg(test)]
 mod owner_tests;
@@ -56,6 +56,9 @@ mod status_recompute_tests;
 
 #[cfg(test)]
 mod task_assignee_tests;
+
+#[cfg(test)]
+mod task_blocked_tests;
 
 #[cfg(test)]
 mod task_comment_tests;
@@ -171,8 +174,9 @@ async fn main() -> std::io::Result<()> {
     let goal_milestones = web::Data::new(PostgresGoalMilestoneRepository::new(pool.clone()));
     let tasks = web::Data::new(PostgresTaskRepository::new(pool.clone()));
     // The milestone handlers read task counts through the port (roadmap
-    // 3.13), so a trait-object registration sits beside the concrete one
-    // above; tests can swap in a counting fake for it.
+    // 3.13) and the task handlers their blocked flags (roadmap 4.1), so a
+    // trait-object registration sits beside the concrete one above; tests
+    // can swap in a counting fake for it.
     let task_counts: Arc<dyn TaskRepository> = Arc::new(PostgresTaskRepository::new(pool.clone()));
     let task_relations = web::Data::new(PostgresTaskRelationRepository::new(pool.clone()));
     let progress_snapshots = web::Data::new(PostgresProgressSnapshotRepository::new(pool.clone()));

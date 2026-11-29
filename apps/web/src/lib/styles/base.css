@@ -132,3 +132,52 @@ input:focus-visible {
 .h-scroll {
 	overflow-x: auto;
 }
+
+/* Task board fixed-height mode (desktop only): the shell's content column
+   stops scrolling vertically and the board fills it — each column scrolls
+   under its own sticky header instead of the whole page scrolling. :has()
+   gates on the board actually being in the DOM, so loading/error/empty
+   states and every other page keep normal page scrolling; the media query
+   matters because .board-desktop stays mounted (display:none) below 900px,
+   where the page scrolls as usual. */
+@media (min-width: 900px) {
+	.content:has(> .content-inner > .board-desktop) {
+		display: flex;
+		flex-direction: column;
+		overflow: hidden;
+	}
+
+	.content:has(> .content-inner > .board-desktop) > .content-inner {
+		flex: 1;
+		min-height: 0;
+		/* The shell's `margin: 0 auto` makes this item content-sized in the
+		   column flex (auto cross margins beat stretch), so the grid's min
+		   column width would widen it past the viewport below ~1056px. A
+		   definite width restores stretch sizing; max-width still clamps and
+		   recentres at wide viewports. */
+		width: 100%;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+	}
+
+	.content:has(> .content-inner > .board-desktop) .col {
+		overflow-y: auto;
+		min-height: 0;
+	}
+
+	/* The header stays put while cards scroll under it; the surface background
+	   and z-index keep it readable over the cards. */
+	.content:has(> .content-inner > .board-desktop) .col-head {
+		position: sticky;
+		top: 0;
+		z-index: 1;
+		background: var(--minerva-surface);
+	}
+
+	/* Short lists grow to the bottom of the column (Show more sits at the end
+	   of the visible area); long lists overflow and .col scrolls. */
+	.content:has(> .content-inner > .board-desktop) .cards {
+		flex: 1;
+	}
+}

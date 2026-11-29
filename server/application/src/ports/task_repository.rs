@@ -1,6 +1,6 @@
 //! Persistence port for [`Task`]s.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::NaiveDate;
 use domain::{MilestoneId, Task, TaskId, TaskStatus, UserId};
@@ -61,6 +61,16 @@ pub trait TaskRepository: Send + Sync {
         milestone_ids: &[MilestoneId],
     ) -> Result<HashMap<MilestoneId, TaskCounts>, RepositoryError>;
 
+    /// The given tasks that are currently blocked (roadmap 4.1): a task is
+    /// blocked while any task that blocks it — through a canonical `blocks`
+    /// row or a legacy `blocked_by` row — is not in the Done column;
+    /// `relates_to` never blocks (the same rule as [`Task::is_blocked`]).
+    /// One lookup for all of them; an empty slice yields an empty set.
+    async fn blocked_task_ids(
+        &self,
+        task_ids: &[TaskId],
+    ) -> Result<HashSet<TaskId>, RepositoryError>;
+
     async fn update(&self, task: Task) -> Result<Task, RepositoryError>;
 
     /// Change only the task's board column (and `updated_at`), in a single
@@ -95,7 +105,7 @@ pub trait TaskRepository: Send + Sync {
 #[cfg(test)]
 pub mod fakes {
     use std::cmp::Ordering;
-    use std::collections::HashMap;
+    use std::collections::{HashMap, HashSet};
     use std::sync::Mutex;
 
     use chrono::{DateTime, NaiveDate, Utc};
@@ -241,6 +251,14 @@ pub mod fakes {
                 }
             }
             Ok(counts)
+        }
+
+        async fn blocked_task_ids(
+            &self,
+            _task_ids: &[TaskId],
+        ) -> Result<HashSet<TaskId>, RepositoryError> {
+            // The fake stores no relations, so nothing is blocked.
+            Ok(HashSet::new())
         }
 
         async fn update(&self, task: Task) -> Result<Task, RepositoryError> {

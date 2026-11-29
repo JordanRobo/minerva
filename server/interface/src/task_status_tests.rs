@@ -91,9 +91,15 @@ macro_rules! test_app {
             Arc::new(PostgresTaskRepository::new(pool.clone())),
             computation,
         );
+        // The handler reads blocked flags through the port (roadmap 4.1), so
+        // a trait-object registration sits beside the concrete one, like in
+        // `main.rs`.
+        let tasks_port: Arc<dyn TaskRepository> =
+            Arc::new(PostgresTaskRepository::new(pool.clone()));
         init_service(
             App::new()
                 .app_data(web::Data::new(PostgresTaskRepository::new(pool.clone())))
+                .app_data(web::Data::from(tasks_port))
                 .app_data(users_data)
                 .app_data(web::Data::new(session_service))
                 .app_data(web::Data::new(status))
@@ -274,7 +280,7 @@ async fn the_response_keeps_the_standard_task_shape() {
     assert_eq!(res.status(), StatusCode::OK);
     let json = json_of(res).await;
 
-    // Exactly the fields of the existing task response — no new ones.
+    // Exactly the fields of the standard task response — no extras.
     let keys: std::collections::BTreeSet<&str> = json
         .as_object()
         .expect("a JSON object")
@@ -288,6 +294,7 @@ async fn the_response_keeps_the_standard_task_shape() {
             "created_at",
             "description",
             "id",
+            "is_blocked",
             "milestone_id",
             "status",
             "target_date",

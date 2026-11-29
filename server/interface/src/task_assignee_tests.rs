@@ -111,9 +111,15 @@ macro_rules! test_app {
             Arc::new(PostgresTaskRepository::new(pool.clone())),
             computation,
         );
+        // The handlers read blocked flags through the port (roadmap 4.1), so
+        // a trait-object registration sits beside the concrete one, like in
+        // `main.rs`.
+        let tasks_port: Arc<dyn TaskRepository> =
+            Arc::new(PostgresTaskRepository::new(pool.clone()));
         init_service(
             App::new()
                 .app_data(web::Data::new(PostgresTaskRepository::new(pool.clone())))
+                .app_data(web::Data::from(tasks_port))
                 .app_data(users_data)
                 .app_data(web::Data::new(session_service))
                 .app_data(web::Data::new(status))

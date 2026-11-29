@@ -9,9 +9,12 @@
 	import PageSkeleton from '$lib/components/ui/PageSkeleton.svelte';
 	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
 	import LinkDialog from '$lib/components/ui/LinkDialog.svelte';
+	import SidePanel from '$lib/components/ui/SidePanel.svelte';
 	import EmptyState from '$lib/components/states/EmptyState.svelte';
 	import ErrorState from '$lib/components/states/ErrorState.svelte';
 	import AccessDenied from '$lib/components/states/AccessDenied.svelte';
+	import BoardColumn from '$lib/components/board/BoardColumn.svelte';
+	import type { Task } from '$lib/server/api';
 	import { can } from '$lib/permissions';
 	import type { PageProps } from './$types';
 
@@ -22,6 +25,9 @@
 
 	let confirmOpen = $state(false);
 	let linkOpen = $state(false);
+	let sideOpen = $state(false);
+	let sideBusy = $state(false);
+	let sideName = $state('');
 	let busyConfirmOpen = $state(false);
 	let busyInFlight = $state(false);
 	let errorConfirmOpen = $state(false);
@@ -43,6 +49,45 @@
 	let galleryRoleOpen = $state('admin');
 	let gallerySelectOpen = $state(true);
 	let galleryLong = $state('a');
+
+	const GALLERY_TASKS: Task[] = [
+		{
+			id: 'gallery-task-1',
+			milestone_id: null,
+			title: 'Draft the term schedule',
+			description: null,
+			status: 'to_do',
+			is_blocked: false,
+			target_date: '2026-12-04',
+			assignee: { id: 'gallery-user-1', display_name: 'Ada Lovelace', active: true },
+			created_at: '2026-11-20T09:00:00Z',
+			updated_at: '2026-11-20T09:00:00Z'
+		},
+		{
+			id: 'gallery-task-2',
+			milestone_id: null,
+			title: 'Order the new lab kits',
+			description: null,
+			status: 'to_do',
+			is_blocked: true,
+			target_date: null,
+			assignee: { id: 'gallery-user-2', display_name: 'Grace Hopper', active: false },
+			created_at: '2026-11-21T09:00:00Z',
+			updated_at: '2026-11-21T09:00:00Z'
+		},
+		{
+			id: 'gallery-task-3',
+			milestone_id: null,
+			title: 'Set up the reading corner',
+			description: null,
+			status: 'to_do',
+			is_blocked: false,
+			target_date: null,
+			assignee: null,
+			created_at: '2026-11-22T09:00:00Z',
+			updated_at: '2026-11-22T09:00:00Z'
+		}
+	];
 </script>
 
 <PageHeader
@@ -243,6 +288,39 @@
 </section>
 
 <section class="section">
+	<h2>SidePanel</h2>
+	<p class="demo-note">
+		A right-edge sheet on Bits UI Dialog: it slides in from the right (the animation keys on data-state, so reduced motion skips it), focus moves to the first field and returns to this button when it closes. While busy — two seconds after Save — Escape, the backdrop and the close button refuse to close it.
+	</p>
+	<Button variant="secondary" onclick={() => (sideOpen = true)}>Open a side panel</Button>
+	<SidePanel
+		bind:open={sideOpen}
+		title="Add something"
+		description="It lands in the usual place, in the usual order."
+		busy={sideBusy}
+		onClose={() => {}}
+	>
+		<Field id="gallery-side-name" label="Name" bind:value={sideName} placeholder="What is it?" />
+		{#snippet footer()}
+			<Button variant="secondary" disabled={sideBusy} onclick={() => (sideOpen = false)}>Cancel</Button>
+			<Button
+				variant="primary"
+				disabled={sideBusy}
+				onclick={() => {
+					sideBusy = true;
+					setTimeout(() => {
+						sideBusy = false;
+						sideOpen = false;
+					}, 2000);
+				}}
+			>
+				Save
+			</Button>
+		{/snippet}
+	</SidePanel>
+</section>
+
+<section class="section">
 	<h2>Tooltip</h2>
 	<p class="demo-note">Opens on hover (after a short delay) and straight away on keyboard focus; it closes when the pointer leaves or the trigger blurs.</p>
 	<div class="row">
@@ -361,6 +439,21 @@
 	</div>
 </section>
 
+<section class="section">
+	<h2>BoardColumn — task board column</h2>
+	<p class="demo-note">
+		One column of the /tasks board (4.1): small-caps head with its total, cards in server order (due date in tabular mono, deactivated assignees marked), the neutral Blocked badge (icon plus text, never colour alone), and the Show more footer while pages remain. The second column is empty.
+	</p>
+	<div class="boardcol-demo">
+		<div class="boardcol-slot">
+			<BoardColumn label="To do" id="gallery-board-col" tasks={GALLERY_TASKS} total={4} onshowmore={() => {}} />
+		</div>
+		<div class="boardcol-slot">
+			<BoardColumn label="Done" id="gallery-board-col-empty" tasks={[]} total={0} onshowmore={() => {}} />
+		</div>
+	</div>
+</section>
+
 <style>
 	.section {
 		margin-top: var(--minerva-space-7);
@@ -472,5 +565,17 @@
 	.wide {
 		width: 1600px;
 		padding: 20px 24px;
+	}
+
+	.boardcol-demo {
+		display: flex;
+		gap: var(--minerva-space-4);
+		flex-wrap: wrap;
+		align-items: flex-start;
+	}
+
+	.boardcol-slot {
+		width: 300px;
+		max-width: 100%;
 	}
 </style>

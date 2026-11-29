@@ -3,6 +3,7 @@
 	import Icon from '../icons/Icon.svelte';
 	import Input from './Input.svelte';
 	import PasswordInput from './PasswordInput.svelte';
+	import Textarea from './Textarea.svelte';
 
 	let {
 		id,
@@ -17,7 +18,7 @@
 		label: string;
 		hint?: string;
 		error?: string;
-		input?: 'text' | 'password';
+		input?: 'text' | 'password' | 'textarea';
 		value?: string;
 	} & Record<string, unknown> = $props();
 
@@ -39,6 +40,14 @@
 	</Label.Root>
 	{#if input === 'password'}
 		<PasswordInput
+			id={id}
+			bind:value
+			aria-describedby={describedBy}
+			aria-invalid={error ? true : undefined}
+			{...inputRest}
+		/>
+	{:else if input === 'textarea'}
+		<Textarea
 			id={id}
 			bind:value
 			aria-describedby={describedBy}
