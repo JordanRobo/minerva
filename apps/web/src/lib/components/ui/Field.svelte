@@ -78,7 +78,7 @@
 </div>
 
 <style>
-	/* docs/design/app-shell.html .field, tokens only. */
+	/* the old app-shell prototype .field, tokens only. */
 	.field {
 		display: flex;
 		flex-direction: column;

@@ -10,7 +10,7 @@
 <input class="input" {type} bind:value bind:this={ref} {...rest} />
 
 <style>
-	/* docs/design/app-shell.html .field/.input, tokens only. */
+	/* the old app-shell prototype .field/.input, tokens only. */
 	.input {
 		width: 100%;
 		min-height: var(--minerva-control-h);
