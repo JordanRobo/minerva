@@ -11,9 +11,11 @@
 	import ErrorState from '$lib/components/states/ErrorState.svelte';
 	import FormAlert from '$lib/components/ui/FormAlert.svelte';
 	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
-	import { apiRequest, type ApiErr } from '$lib/api';
+	import { apiRequest } from '$lib/api';
 	import type { Task, TaskPage, TaskStatus } from '$lib/server/api';
 	import { can } from '$lib/permissions';
+	import { TASK_STATUSES, taskStatusLabel } from '$lib/task-status';
+	import { needsBlockedConfirm, blockedMoveConfirm, moveErrorMessage } from '$lib/task-move';
 	import type { PageProps } from './$types';
 
 	// Roadmap 4.1 steps 2–4: the board. One request per column on mount (limit
@@ -23,12 +25,11 @@
 	// controls at all (the server still enforces the role).
 	type ColumnDef = { status: TaskStatus; label: string };
 
-	const COLUMNS: ColumnDef[] = [
-		{ status: 'backlog', label: 'Backlog' },
-		{ status: 'to_do', label: 'To do' },
-		{ status: 'in_progress', label: 'In progress' },
-		{ status: 'done', label: 'Done' }
-	];
+	// The labels live in $lib/task-status (shared with the task detail page).
+	const COLUMNS: ColumnDef[] = TASK_STATUSES.map((status) => ({
+		status,
+		label: taskStatusLabel(status)
+	}));
 
 	const PAGE_SIZE = 50;
 
@@ -72,10 +73,6 @@
 	// so drag and menu share one move path. Null while no drag is in flight;
 	// a plain let — nothing rendered reads it directly.
 	let dragSnapshots: Record<TaskStatus, Task[]> | null = null;
-
-	function labelOf(status: TaskStatus): string {
-		return COLUMNS.find((c) => c.status === status)?.label ?? status;
-	}
 
 	const allEmpty = $derived(COLUMNS.every((c) => cols[c.status].total === 0));
 
@@ -162,7 +159,7 @@
 		if (movingIds[task.id]) return;
 		// Moving a blocked task forward needs an explicit "yes" — never for
 		// Backlog or To do.
-		if (task.is_blocked && (to === 'in_progress' || to === 'done')) {
+		if (needsBlockedConfirm(task.is_blocked, to)) {
 			pendingMove = { task, from: task.status, to };
 		} else {
 			executeMove(task, task.status, to);
@@ -186,7 +183,7 @@
 
 		if (res.ok) {
 			Object.assign(task, res.data); // the server's word wins (is_blocked, updated_at, …)
-			liveMsg = `Moved "${task.title}" to ${labelOf(to)}.`;
+			liveMsg = `Moved "${task.title}" to ${taskStatusLabel(to)}.`;
 			// Done moves recompute statuses (blockers, rollups): refresh
 			// silently so badges and counts catch up without a skeleton flash.
 			if (from === 'done' || to === 'done') silentRefresh();
@@ -200,7 +197,7 @@
 			task.status = from;
 			pushSorted(src, task);
 			src.total += 1;
-			notice = moveError(res);
+			notice = moveErrorMessage(res);
 		}
 	}
 
@@ -212,18 +209,15 @@
 		}
 	}
 
-	function moveError(err: ApiErr): string {
-		if (err.status === 0) return "We couldn't reach the server. Check your connection and try again.";
-		if (err.status === 403) return 'You don\'t have permission to move tasks.';
-		if (err.status === 429) return 'Too many requests. Please wait a moment and try again.';
-		return 'Something went wrong moving the task. Please try again.';
-	}
-
 	function confirmPendingMove() {
 		const mv = pendingMove;
 		pendingMove = null;
 		if (mv) executeMove(mv.task, mv.from, mv.to);
 	}
+
+	// The shared blocked-move wording ($lib/task-move) — the detail page's
+	// status picker uses the same helper.
+	const confirmText = $derived(pendingMove ? blockedMoveConfirm(pendingMove.task.title, pendingMove.to) : null);
 
 	function handleDndConsider(e: CustomEvent<DndEvent<Task & Record<string, unknown>>>, status: TaskStatus) {
 		if (e.detail.info.trigger === TRIGGERS.DRAG_STARTED) {
@@ -388,13 +382,9 @@
      branches; `open` stays false until requestMove parks a blocked move. -->
 <ConfirmDialog
 	open={pendingMove !== null}
-	title="Move a blocked task?"
-	message={
-		pendingMove
-			? `"${pendingMove.task.title}" is waiting on tasks that aren't done yet. Move it to ${labelOf(pendingMove.to)} anyway?`
-			: ''
-	}
-	confirmLabel="Move anyway"
+	title={confirmText?.title ?? ''}
+	message={confirmText?.message ?? ''}
+	confirmLabel={confirmText?.confirmLabel}
 	onConfirm={confirmPendingMove}
 	onClose={() => {
 		pendingMove = null;

@@ -13,12 +13,15 @@
 		options,
 		disabled = false,
 		open = $bindable(false),
+		onchange,
 		...rest
 	}: {
 		value?: T;
 		options: { value: string; label: string }[];
 		disabled?: boolean;
 		open?: boolean;
+		/** User-initiated picks only — programmatic value changes do not fire it. */
+		onchange?: (value: T) => void;
 	} & Record<string, unknown> = $props();
 </script>
 
@@ -27,13 +30,27 @@
      keeps focus the whole time (descendant pattern). Child snippets keep every
      element in this component's scope so the styles below apply; the content
      is portaled to <body>, which also clears table-card's overflow clipping. -->
-<Select.Root type="single" {disabled} bind:open items={options} bind:value={value as never}>
+<Select.Root
+	type="single"
+	{disabled}
+	bind:open
+	items={options}
+	bind:value={value as never}
+	onValueChange={(v) => onchange?.(v as T)}
+>
 	<Select.Trigger {...rest}>
 		{#snippet child({ props })}
 			<button {...props} class="minerva-select-trigger">
 				<!-- Default rendering (no child snippet): the part resolves the
-				     selected label itself; the class flows through to its span. -->
-				<Select.Value class="minerva-select-value" />
+				     selected label itself; the class flows through to its span.
+				     Bits treats value '' as "nothing selected" and shows only the
+				     placeholder — so the empty-valued option's label IS the
+				     placeholder, otherwise an unassigned/no-milestone picker
+				     renders blank. -->
+				<Select.Value
+					class="minerva-select-value"
+					placeholder={options.find((o) => o.value === '')?.label ?? ''}
+				/>
 				<span class="chev"><Icon name="chevron" size={16} /></span>
 			</button>
 		{/snippet}

@@ -8,6 +8,7 @@
 	import FormAlert from '../ui/FormAlert.svelte';
 	import { apiRequest, type ApiErr } from '$lib/api';
 	import type { Milestone, PersonSummary, Task, TaskStatus } from '$lib/server/api';
+	import { titleValidationError, dateValidationError, taskWriteErrorMessage } from '$lib/task-form';
 
 	// Roadmap 4.6: the create-task form in a SidePanel. The server validates
 	// title (non-blank) and assignee (existing active account); everything else
@@ -20,8 +21,6 @@
 		open?: boolean;
 		onCreated: (task: Task) => void;
 	} = $props();
-
-	const TITLE_MAX = 200;
 
 	// Optional fields use '' for "none" and become null on submit.
 	let title = $state('');
@@ -113,22 +112,9 @@
 	});
 
 	function validate(): boolean {
-		titleError = null;
-		dateError = null;
-		let ok = true;
-		const t = title.trim();
-		if (t === '') {
-			titleError = 'Give the task a title.';
-			ok = false;
-		} else if (t.length > TITLE_MAX) {
-			titleError = `Keep the title under ${TITLE_MAX} characters.`;
-			ok = false;
-		}
-		if (targetDate !== '' && Number.isNaN(Date.parse(targetDate))) {
-			dateError = "That's not a valid date.";
-			ok = false;
-		}
-		return ok;
+		titleError = titleValidationError(title);
+		dateError = dateValidationError(targetDate);
+		return !titleError && !dateError;
 	}
 
 	async function submit() {
@@ -160,23 +146,11 @@
 	}
 
 	function createErrorMessage(err: ApiErr): string {
-		if (err.status === 0) return "We couldn't reach the server. Check your connection and try again.";
-		if (err.status === 400) {
-			// A stale milestone_id trips the FK, which the server reports with a
-			// raw constraint detail — swap in plain wording.
-			if (err.code === 'invalid_reference') return 'That milestone no longer exists.';
-			return err.message || 'Something went wrong adding the task. Please try again.';
-		}
-		if (err.status === 403) return "You don't have permission to add tasks.";
-		if (err.status === 404) return 'That person no longer exists.';
-		if (err.status === 409) return 'That person has been deactivated.';
-		if (err.status === 429) {
-			const mins = err.retryAfter ? Math.max(1, Math.ceil(err.retryAfter / 60)) : null;
-			return mins !== null
-				? `Too many attempts. Try again in ${mins} minute${mins > 1 ? 's' : ''}.`
-				: 'Too many requests. Please wait a moment and try again.';
-		}
-		return 'Something went wrong adding the task. Please try again.';
+		return taskWriteErrorMessage(err, {
+			notFound: 'That person no longer exists.',
+			permission: "You don't have permission to add tasks.",
+			generic: 'Something went wrong adding the task. Please try again.'
+		});
 	}
 
 	// Every close attempt (Escape, overlay click, the header button) funnels

@@ -219,6 +219,68 @@ route group; signed-out screens live in the `(auth)` route group
   move uses — when it would sort beyond the loaded tail of a column with
   more pages only the count bumps and Show more fetches it — announced via
   `aria-live`.
+- **Task detail** — `/tasks/{id}` (roadmap 4.2, step 1) is a read-only view
+  of one task. Like the board and the admin screens, the data is fetched in
+  the browser on mount through `apiRequest` (not a server load), and a plain
+  generation counter drops stale responses if the id changes mid-flight, so
+  client-side navigation between two tasks never shows the other one's
+  content. The state cascade is PageSkeleton / not-found ErrorState for both
+  a 404 and a malformed id (the path decoder's 400 — no retry, a "Back to
+  tasks" action) / ErrorState-with-retry for network and server errors. The
+  body is two flat panels: a Details `<dl>` — status (labels shared with the
+  board through `$lib/task-status`), assignee with "(deactivated)" appended,
+  milestone title (a second fetch of `GET /api/milestones/{id}`; it renders
+  as the neutral "Linked milestone" while unknown or when that fetch fails —
+  a failed read never fails the page), due date in `.fig` or "No due date",
+  a neutral Blocked badge row while blocked and not Done, and created/updated
+  stamps in `.fig` — and the Description as plain text (`white-space:
+  pre-wrap`, escaped by Svelte so it is never parsed as HTML) or "No
+  description". At ≥900px the panels are two columns (description main,
+  details a fixed 320px at right); below that they stack with the details
+  first — DOM order is the mobile order. Read-only sees exactly that and
+  nothing more — no Edit button, and the status/assignee rows render as plain
+  text instead of pickers (the server remains the enforcer). For edit roles
+  (Staff/Admin) an "Edit" secondary button in the PageHeader actions opens the
+  form: title (required, trimmed, client cap 200), description, milestone and
+  due date, with Save (primary) and Cancel in a clear action row; client
+  validation focuses the first invalid field before any request. The
+  milestone options fetch lazily on first edit entry (`GET
+  /api/milestones?limit=200` — known limitation: beyond 200 milestones, an
+  unlinked one is not selectable) and the current milestone stays selectable
+  even when it is not in the fetched page (merged with the step-1 title,
+  falling back to "Linked milestone"). `PUT /api/tasks/{id}` is a full
+  replacement — omitting a field clears it — and requires `status` while
+  carrying no assignee field, so immediately before the PUT the page re-fetches
+  `GET /api/tasks/{id}` and sends THAT response's status: saving the four form
+  fields cannot revert a concurrent status change (a small race window between
+  the fresh GET and the PUT remains), and a failed fresh fetch is an ordinary
+  save failure — nothing is sent. On success the task is replaced, edit mode
+  exits, `Saved.` is announced via `aria-live`, focus returns to the Edit
+  button, and a changed milestone's title is re-fetched; a failure lands as ONE
+  plain-language FormAlert with focus moved to it (the shared `$lib/task-form`
+  helper the add-task panel uses: 400 verbatim, a stale milestone "That
+  milestone no longer exists.", 429 in whole minutes, network, generic) and a
+  404 adds a "Back to tasks" link. While saving the fields and Cancel are
+  disabled and the page refuses in-app navigation; a dirty form vetoes Cancel
+  and in-app navigation (the `beforeNavigate` guard continues to the intended
+  destination after confirm) through the shared ConfirmDialog ("Discard your
+  changes?"), never shown when pristine or after a save — there is no
+  `beforeunload`. View mode carries two immediate-save pickers for edit roles:
+  the status Select runs the board's move routine (the shared `$lib/task-move`
+  helpers — optimistic `PATCH /api/tasks/{id}/status` with exact rollback, the
+  blocked-task ConfirmDialog in the board's exact wording, a 404 dropping to
+  the not-found state, `Moved to <column>.` announced and a re-fetch so
+  `is_blocked` and the stamps are fresh), and the assignee Select ("Unassigned"
+  plus the active people from `GET /api/people`, fetched lazily; the
+  deactivated current shown as "<name> (deactivated)") writes through the
+  dedicated `PUT`/`DELETE /api/tasks/{id}/assignee` — success announces
+  `Assigned to <name>.` / `Unassigned.`, and a 404/409 rolls the picker back,
+  refreshes the people list and shows one plain-language notice in the
+  Banner-style region under the header (`role="alert"`), not the form's
+  FormAlert; one status/assignee request is in flight at a time and both
+  pickers are disabled while pending. Board cards link here: the card
+  title is a plain anchor (`draggable={false}`), so a click navigates while
+  the Move menu and drag stay separate, and a drag never navigates.
 - **Error pages** — both error boundaries render the shared
   `states/RouteError`, which reads `page.status` and `page.error` from
   `$app/state`: 403 as AccessDenied (the page's own message), 404 with a
