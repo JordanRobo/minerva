@@ -42,8 +42,15 @@
 		{#snippet child({ props })}
 			<button {...props} class="minerva-select-trigger">
 				<!-- Default rendering (no child snippet): the part resolves the
-				     selected label itself; the class flows through to its span. -->
-				<Select.Value class="minerva-select-value" />
+				     selected label itself; the class flows through to its span.
+				     Bits treats value '' as "nothing selected" and shows only the
+				     placeholder — so the empty-valued option's label IS the
+				     placeholder, otherwise an unassigned/no-milestone picker
+				     renders blank. -->
+				<Select.Value
+					class="minerva-select-value"
+					placeholder={options.find((o) => o.value === '')?.label ?? ''}
+				/>
 				<span class="chev"><Icon name="chevron" size={16} /></span>
 			</button>
 		{/snippet}
