@@ -43,15 +43,15 @@ Constraints and boundaries:
 ## Brand Commitments
 
 - **Name and tagline:** Minerva — "Open source, goal/milestone-first project management for schools and non-profits."
-- **Voice (binding, from `docs/design/brand.json`):** warm, capable, unfussy — "a well-run staff room". Plain, direct sentences about getting the term's work done; no enterprise overhead or jargon, no corporate or bureaucratic phrasing, never flat task-list framing. Use: goal, milestone, term, progress, staff, volunteers, boards.
+- **Voice (binding):** warm, capable, unfussy — "a well-run staff room". Plain, direct sentences about getting the term's work done; no enterprise overhead or jargon, no corporate or bureaucratic phrasing, never flat task-list framing. Use: goal, milestone, term, progress, staff, volunteers, boards.
 - **Messaging pillars:** (1) open source for schools and non-profits — self-hosted, without the enterprise overhead; (2) goal/milestone-first rather than a flat task list; (3) keeps staff, volunteers and boards on the same page.
-- **Wordmark:** Fraunces wordmark with a terracotta dot over the i — the only colour in the wordmark. Strict usage rules (clear space, minimum sizes, one-colour black/white/ink versions, never retype/stretch/squash/rotate/outline/effects). Assets: `apps/web/static/wordmark*.svg`, `favicon.svg`; banners in `docs/assets/`.
-- The full incumbent visual world (palette, typography, layout rules) is recorded in `docs/design/` (`DESIGN.md`, `brand.json`, `system/`).
+- **Wordmark (updated 2026-11-30):** lowercase "minerva" in Newsreader (Medium, 72 pt optical size), path-based, with the v drawn as a green swoosh tick — the only colour in the wordmark (#2F7D5B on light grounds, #5FC192 on ink). The tick nods to computed status and progress toward goals, but is brand artwork, never a status signal. The favicon is the tick alone on an ink square. Strict usage rules (clear space, minimum sizes, one-colour black/white/ink versions, never retype/stretch/squash/rotate/outline/effects, never redraw or recolour the tick on its own). Assets: `apps/web/static/wordmark*.svg`, `favicon.svg`; banners in `docs/assets/`.
+- The full visual world (palette, typography, layout rules, wordmark usage) is recorded in `DESIGN.md` at the repo root.
 
 ## Evidence on Hand
 
 - The running product itself: full dev stack via Docker Compose at one origin; backend covered by a large Postgres-backed test suite.
-- Brand assets: wordmark set and favicon in `apps/web/static/`, banner SVGs in `docs/assets/`, brand seed and voice in `docs/design/brand.json`.
+- Brand assets: Newsreader + tick wordmark set and favicon in `apps/web/static/`, banner SVGs in `docs/assets/`, visual rules in `DESIGN.md`, voice and messaging in this file.
 - Scope record: `docs/roadmap.md` (checklist + decisions log D1–D22) is the source of truth for what is planned.
 - **Absent:** no customers, testimonials, case studies, press, benchmarks or usage statistics — pre-launch. Do not fabricate any of these.
 

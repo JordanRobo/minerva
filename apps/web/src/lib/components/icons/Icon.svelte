@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Monoline icons from docs/design/app-shell.html (viewBox 24, stroke
+	// Monoline icons from the old app-shell prototype (viewBox 24, stroke
 	// currentColor, width 1.7). No icon library — a single component keyed
 	// by name covers the shell and the UI/states components. The markup
 	// goes through {@html} because the TS types for <svg> don't accept
