@@ -93,7 +93,12 @@
 			{:else}
 				<li class="card">
 					<div class="card-top">
-						<span class="title">{task.title}</span>
+						<!-- The card's entry to its detail page (roadmap 4.2). A plain
+						     link — the Move menu stays a separate control, never nested.
+						     draggable={false}: without it the browser starts a native
+						     link-drag on press-and-move and steals the gesture from the
+						     dndzone's pointer drag. -->
+						<a class="title" href={`/tasks/${task.id}`} draggable={false}>{task.title}</a>
 						{#if onmove && moveTargets}
 							<!-- Bits UI DropdownMenu: the primitive owns open state, arrow/Enter
 							     keyboard handling and Escape focus return to the trigger. Items use

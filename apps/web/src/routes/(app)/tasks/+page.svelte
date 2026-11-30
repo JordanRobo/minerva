@@ -14,6 +14,7 @@
 	import { apiRequest, type ApiErr } from '$lib/api';
 	import type { Task, TaskPage, TaskStatus } from '$lib/server/api';
 	import { can } from '$lib/permissions';
+	import { TASK_STATUSES, taskStatusLabel } from '$lib/task-status';
 	import type { PageProps } from './$types';
 
 	// Roadmap 4.1 steps 2–4: the board. One request per column on mount (limit
@@ -23,12 +24,11 @@
 	// controls at all (the server still enforces the role).
 	type ColumnDef = { status: TaskStatus; label: string };
 
-	const COLUMNS: ColumnDef[] = [
-		{ status: 'backlog', label: 'Backlog' },
-		{ status: 'to_do', label: 'To do' },
-		{ status: 'in_progress', label: 'In progress' },
-		{ status: 'done', label: 'Done' }
-	];
+	// The labels live in $lib/task-status (shared with the task detail page).
+	const COLUMNS: ColumnDef[] = TASK_STATUSES.map((status) => ({
+		status,
+		label: taskStatusLabel(status)
+	}));
 
 	const PAGE_SIZE = 50;
 
@@ -72,10 +72,6 @@
 	// so drag and menu share one move path. Null while no drag is in flight;
 	// a plain let — nothing rendered reads it directly.
 	let dragSnapshots: Record<TaskStatus, Task[]> | null = null;
-
-	function labelOf(status: TaskStatus): string {
-		return COLUMNS.find((c) => c.status === status)?.label ?? status;
-	}
 
 	const allEmpty = $derived(COLUMNS.every((c) => cols[c.status].total === 0));
 
@@ -186,7 +182,7 @@
 
 		if (res.ok) {
 			Object.assign(task, res.data); // the server's word wins (is_blocked, updated_at, …)
-			liveMsg = `Moved "${task.title}" to ${labelOf(to)}.`;
+			liveMsg = `Moved "${task.title}" to ${taskStatusLabel(to)}.`;
 			// Done moves recompute statuses (blockers, rollups): refresh
 			// silently so badges and counts catch up without a skeleton flash.
 			if (from === 'done' || to === 'done') silentRefresh();
@@ -391,7 +387,7 @@
 	title="Move a blocked task?"
 	message={
 		pendingMove
-			? `"${pendingMove.task.title}" is waiting on tasks that aren't done yet. Move it to ${labelOf(pendingMove.to)} anyway?`
+			? `"${pendingMove.task.title}" is waiting on tasks that aren't done yet. Move it to ${taskStatusLabel(pendingMove.to)} anyway?`
 			: ''
 	}
 	confirmLabel="Move anyway"
