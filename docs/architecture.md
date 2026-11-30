@@ -219,6 +219,28 @@ route group; signed-out screens live in the `(auth)` route group
   move uses — when it would sort beyond the loaded tail of a column with
   more pages only the count bumps and Show more fetches it — announced via
   `aria-live`.
+- **Task detail** — `/tasks/{id}` (roadmap 4.2, step 1) is a read-only view
+  of one task. Like the board and the admin screens, the data is fetched in
+  the browser on mount through `apiRequest` (not a server load), and a plain
+  generation counter drops stale responses if the id changes mid-flight, so
+  client-side navigation between two tasks never shows the other one's
+  content. The state cascade is PageSkeleton / not-found ErrorState for both
+  a 404 and a malformed id (the path decoder's 400 — no retry, a "Back to
+  tasks" action) / ErrorState-with-retry for network and server errors. The
+  body is two flat panels: a Details `<dl>` — status (labels shared with the
+  board through `$lib/task-status`), assignee with "(deactivated)" appended,
+  milestone title (a second fetch of `GET /api/milestones/{id}`; it renders
+  as the neutral "Linked milestone" while unknown or when that fetch fails —
+  a failed read never fails the page), due date in `.fig` or "No due date",
+  a neutral Blocked badge row while blocked and not Done, and created/updated
+  stamps in `.fig` — and the Description as plain text (`white-space:
+  pre-wrap`, escaped by Svelte so it is never parsed as HTML) or "No
+  description". At ≥900px the panels are two columns (description main,
+  details a fixed 320px at right); below that they stack with the details
+  first — DOM order is the mobile order. Every signed-in role sees the same
+  page; the edit affordances land in step 2. Board cards link here: the card
+  title is a plain anchor (`draggable={false}`), so a click navigates while
+  the Move menu and drag stay separate, and a drag never navigates.
 - **Error pages** — both error boundaries render the shared
   `states/RouteError`, which reads `page.status` and `page.error` from
   `$app/state`: 403 as AccessDenied (the page's own message), 404 with a
