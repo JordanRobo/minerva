@@ -8,7 +8,8 @@ colors:
   slate: "#5a5f69"
   ink-line: "#1011141f"
   accent: "#101114"
-  terracotta-dot: "#c4502b"
+  brand-tick: "#2f7d5b"
+  brand-tick-dark: "#5fc192"
   status-on-track: "#1f7a4d"
   status-at-risk: "#d99a1b"
   status-off-track: "#ce2d2d"
@@ -127,11 +128,11 @@ Confirmed visual rejections: no blue anywhere in the system; no gradients, glass
 
 ## Colors
 
-A cool neutral ground carrying ink rules and exactly five saturated colours — four status signals, one reserved amber — plus the wordmark's terracotta dot.
+A cool neutral ground carrying ink rules and exactly five saturated colours — four status signals, one reserved amber — plus the wordmark's green tick.
 
 ### Primary
 - **Ink Block** (#101114): primary actions are a solid ink block with a paper label (label set at 18px — the accent never carries small text); also the focus outline colour. In dark mode it inverts to a paper block (#F2F3F4) with an ink label.
-- **Terracotta Dot** (#C4502B): the wordmark's dot only — a brand commitment, unchanged by the board world. Never an interface accent, never recoloured.
+- **Brand Tick** (#2F7D5B on light; #5FC192 on the ink header and in dark mode): the wordmark's tick only — brand artwork, never an interface accent and never a status signal. It sits close to On Track's green, so it must never appear beside status squares as if it were one, and is never recoloured.
 
 ### Secondary (the board's signal colours)
 - **On Track** (#1F7A4D): status square and tint for healthy items.
@@ -165,7 +166,7 @@ A cool neutral ground carrying ink rules and exactly five saturated colours — 
 **Body Font:** the same system sans — one workhorse face for all words
 **Label/Mono Font:** Spline Sans Mono (self-hosted via @fontsource; fallbacks `ui-monospace, SFMono-Regular, Menlo, monospace`), tabular figures, weights 400/500/600 only
 
-**Character:** A single sans does all the talking in plain, direct sentences; the mono is not a costume for prose but the board's figure face — counts, dates and stamps that must line up. Fraunces appears exactly once: as official brand artwork (the wordmark), never as interface type.
+**Character:** A single sans does all the talking in plain, direct sentences; the mono is not a costume for prose but the board's figure face — counts, dates and stamps that must line up. Newsreader appears exactly once: as official brand artwork (the wordmark), never as interface type.
 
 ### Hierarchy
 - **Headline** (600, 27px desktop / 21px mobile, line-height 1.15, -0.01em): page titles via the shared header; all headings h1–h6 are weight 600 with -0.01em tracking and balanced text wrap.
@@ -176,7 +177,7 @@ A cool neutral ground carrying ink rules and exactly five saturated colours — 
 ### Named Rules
 **The Tabular Figures Rule.** Every count, date and stamp is Spline Sans Mono with tabular figures — never proportional numerals in a sans face, and never mono used to dress up prose.
 
-**The Wordmark-Only Fraunces Rule.** Fraunces is official artwork, not an interface font: the brand wordmark ships as path-based SVG so it cannot drift, and the typeface itself is not loaded in the app. Font-detector warnings about overused serifs are false positives here — do not "fix" the wordmark into a UI face, and never use Fraunces for headings or body.
+**The Wordmark-Only Newsreader Rule.** Newsreader is official artwork, not an interface font: the brand wordmark ships as path-based SVG so it cannot drift, and the typeface itself is not loaded in the app. Font-detector warnings about overused serifs are false positives here — do not "fix" the wordmark into a UI face, and never use Newsreader for headings or body.
 
 ## Layout
 
@@ -242,7 +243,7 @@ A manually-set row keeps the amber tint: 13% alert-amber background over the pan
 Title (27px/600) over an optional one-line description in 13.5–14.5px slate, with actions top-right when the role allows them; wraps on narrow screens. Pages that have no permitted action render no action slot at all.
 
 ### Wordmark (signature)
-Official artwork from `/static` — path-based SVG ("Minerva" with the terracotta dot over the i), never retyped in CSS. The full mark renders at 21px in the header bar at every width and 28px on auth screens; the reversed (paper) variant shows on the ink header and in dark mode. Clear space and minimum sizes follow `docs/design/brand.json`; never stretch, rotate, outline or add effects.
+Official artwork from `/static` — path-based SVG (lowercase "minerva" in Newsreader Medium with the v drawn as a green swoosh tick), never retyped in CSS. The favicon is the tick alone on an ink square. The full mark renders at 21px in the header bar at every width and 28px on auth screens; the reversed (paper letters, light-green tick) variant shows on the ink header and in dark mode. Clear space is half the height of the lowercase n (about 31% of the logo height) on every side, scaling with the logo. Minimum size: wordmark 96 px on screen / 25 mm in print; the favicon file at 16–32 px. One-colour black, white and ink versions exist for single-colour print. Approved logo backgrounds are ground (#F2F3F4), white and ink (reversed artwork). Never stretch, rotate, outline or add effects.
 
 ## Do's and Don'ts
 
@@ -260,8 +261,8 @@ Official artwork from `/static` — path-based SVG ("Minerva" with the terracott
 - **Don't** introduce blue anywhere — no blue accent, link, status or focus colour (The No Blue Rule).
 - **Don't** set status text in the status hue; the words stay ink or slate and the square carries the colour.
 - **Don't** use amber for decoration, warnings, validation or anything other than manually-set rows (The Alert-Hold Rule).
-- **Don't** use Fraunces outside the wordmark — no serif display, headings or body in it (The Wordmark-Only Fraunces Rule); detector "overused font" warnings on it are false positives.
+- **Don't** use Newsreader outside the wordmark — no serif display, headings or body in it (The Wordmark-Only Newsreader Rule); detector "overused font" warnings on it are false positives.
 - **Don't** add gradients, glass, glow effects or hard offset shadows; the two-entry shadow vocabulary is closed.
 - **Don't** thicken rules beyond the 2px board spine, or add a second heavy line (The Spine Rule).
-- **Don't** recolor, stretch, rotate, outline or retype the wordmark; its only colour is the terracotta dot.
+- **Don't** recolor, stretch, rotate, outline or retype the wordmark, or redraw the tick on its own; its only colour is the green tick.
 - **Don't** build a manual dark-mode toggle or persist a theme choice — OS scheme only.

@@ -1,6 +1,6 @@
 /*
- * Generated from docs/design/brand.json (OpenDesign export, see docs/design/).
- * Do not edit by hand — regenerate the design export to change these values.
+ * The --minerva-* design tokens, edited by hand. DESIGN.md at the repo root
+ * describes the system these values implement.
  */
 
 :root {
@@ -12,8 +12,8 @@
 	--minerva-border: #1011141f; /* ink at 12% on the neutral ground */
 	/* Primary action is a solid ink block (paper label). */
 	--minerva-accent: #101114;
-	/* The wordmark's dot — brand commitment, unchanged by the world. */
-	--minerva-dot: #c4502b;
+	/* The wordmark's tick — brand artwork only, never a status signal. */
+	--minerva-brand-tick: #2f7d5b;
 
 	/* The board's signal colours. Status always renders as a solid square
 	   beside an ink label — never coloured text. Complete is ink itself:

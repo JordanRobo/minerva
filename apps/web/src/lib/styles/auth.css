@@ -1,6 +1,6 @@
 /* Shared styles for the bare auth screens (login, accept-invite,
    reset-password), imported by the (auth) layout — values from
-   docs/design/app-shell.html .auth-card, tokens only. Kept out of routes/
+   the old app-shell prototype .auth-card, tokens only. Kept out of routes/
    so it can't be served as a public asset. */
 
 h1 {

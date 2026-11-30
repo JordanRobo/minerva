@@ -10,7 +10,7 @@
 <textarea class="textarea" {rows} bind:value bind:this={ref} {...rest}></textarea>
 
 <style>
-	/* Mirrors Input's .input (docs/design/app-shell.html), tokens only. */
+	/* Mirrors Input's .input (the old app-shell prototype), tokens only. */
 	.textarea {
 		width: 100%;
 		min-height: var(--minerva-control-h);
