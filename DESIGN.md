@@ -205,7 +205,7 @@ Flat by tonal layering: the ground, panels and header bar are three distinct val
 
 Corners are gently rounded and role-assigned: 6px (`--minerva-radius`) for panels, cards, buttons, inputs and floating layers; 8px for interactive items inside menus (menu items, close buttons); 10px for the header user chip; full circles for avatars. The nav row's text tabs carry no radius — their active state is a 3px underline, not a shape. Status squares are deliberately sharp — solid 10×10px with no radius, the one hard-edged geometry in the system. Borders are 1px ink-tinted (12% ink on light, 14% paper on dark) throughout.
 
-The board's spine is the system's only thick line: a 2px solid ink rule under the rollup's column heads. Everything else — row dividers, panel edges, separators — is 1px.
+The board's spine is the system's only thick line: a 2px solid ink rule under the board's column heads — the dashboard rollup's and the task board's alike; on the task board's mobile layout the tab strip carries it. Everything else — row dividers, panel edges, separators — is 1px.
 
 ### Named Rules
 **The Spine Rule.** The one thick line in the system is the 2px solid ink rule under the board's small-caps column heads. Do not thicken other rules or add a second heavy line; hierarchy comes from the spine plus tonal steps.
@@ -232,6 +232,11 @@ The board's spine is the system's only thick line: a 2px solid ink rule under th
 
 ### Status Square & Label (signature)
 A solid 10×10px square in the status hue beside an ink small-caps label (11–12px/600, tracked, uppercase). On Track #1F7A4D, At Risk #D99A1B, Off Track #CE2D2D, Complete = ink (paper in dark). The square is `aria-hidden`; the words carry the meaning for assistive tech. Never recolour the label to match the square.
+
+**Task Board column heads (the same signature on /tasks).** Each column head carries the square beside its small-caps label in a ramp that reads as work committed: **Backlog** = the hollow square (1px ink-line outline — the one documented exception to "solid": nothing is committed yet), **To do** = slate, **In progress** = the On Track green, **Done** = the Complete ink. Green appears exactly once on the board, on the column where work is live; the words still carry the meaning and amber stays reserved for manual rows — the task ramp borrows no health hues beyond green and adds none.
+
+### Task Board Column
+A column card of the /tasks board: the small-caps head (status square + label + mono total) sits over the 2px spine; cards carry the title — underlined on hover, it is the card's only route to the detail page — the milestone tag (flag glyph + title in the meta row's muted slate sans, never mono, truncated before it wraps), the mono due date, the assignee and the neutral Blocked badge. A successful move answers with a one-shot Undo row in the notice slot — surface, hairline, one ghost action; the undo re-runs the move path and is itself undoable once. The ⋮ control on a card opens the Move menu: dots mean menu, and direction glyphs never double as the affordance for navigation. Cards are quiet at rest and answer under the pointer: the hairline tightens to full ink on hover (the Secondary-button treatment extended), the ⋮ rises to ink with it, and a movable card carries the grab cursor — the drag surface says so. The board's one authored moment is the landing: after a move or create the card takes a brief ink wash that fades back to paper while the column scrolls the shortest distance that brings it into view. Below 900px the column grid gives way to the tab strip, which carries the spine and each column's square; the panel's own column head is hidden there — the tab already wears the identity.
 
 ### Board Rollup Cell
 One cell per status per kind: a large tabular figure (34px/600 mono, 26px mobile) with an optional sub-count beneath in 11.5px slate mono ("1 by hand"). Cells share fixed columns so figures align vertically across the Goals and Milestones rows.

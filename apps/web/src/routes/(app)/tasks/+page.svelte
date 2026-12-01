@@ -12,7 +12,7 @@
 	import FormAlert from '$lib/components/ui/FormAlert.svelte';
 	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
 	import { apiRequest } from '$lib/api';
-	import type { Task, TaskPage, TaskStatus } from '$lib/server/api';
+	import type { MilestonePage, Task, TaskPage, TaskStatus } from '$lib/server/api';
 	import { can } from '$lib/permissions';
 	import { TASK_STATUSES, taskStatusLabel } from '$lib/task-status';
 	import { needsBlockedConfirm, blockedMoveConfirm, moveErrorMessage } from '$lib/task-move';
@@ -53,6 +53,12 @@
 	let loading = $state(true);
 	let loadError = $state(false);
 
+	// Milestone titles for the card tags: a task response carries milestone_id
+	// but not its title, so the board resolves it from the milestone list.
+	// shortcut: fetched once on mount, first 200 milestones; if a tag goes
+	// missing past those bounds, move the title into the task response (D17).
+	let msTitles = $state<Record<string, string>>({});
+
 	let { data }: PageProps = $props();
 	const canMove = $derived(can(data.user.role, 'edit'));
 
@@ -65,6 +71,9 @@
 	let movingIds = $state<Record<string, boolean>>({});
 	let notice = $state<string | null>(null);
 	let liveMsg = $state('');
+	// One-shot Undo for the last successful move (critique P3): the row lives
+	// in the notice area; a new move (or a failed one) replaces or clears it.
+	let undo = $state<{ task: Task; from: TaskStatus; to: TaskStatus } | null>(null);
 	let pendingMove = $state<{ task: Task; from: TaskStatus; to: TaskStatus } | null>(null);
 	// A plain counter (not $state): it only guards stale refresh batches.
 	let refreshGen = 0;
@@ -81,6 +90,7 @@
 	async function loadAll() {
 		loading = true;
 		loadError = false;
+		const msPromise = apiRequest<MilestonePage>('GET', '/api/milestones?limit=200&offset=0');
 		const results = await Promise.all(
 			COLUMNS.map((c) =>
 				apiRequest<TaskPage>('GET', `/api/tasks?status=${c.status}&limit=${PAGE_SIZE}&offset=0`)
@@ -96,6 +106,9 @@
 			}
 		});
 		loading = false;
+		// A failed milestone fetch only costs the card tags, never the board.
+		const msRes = await msPromise;
+		if (msRes.ok) for (const m of msRes.data.items) msTitles[m.id] = m.title;
 	}
 
 	async function showMore(status: TaskStatus) {
@@ -153,10 +166,32 @@
 		// pages, only the count changes — "Show more" fetches it.
 		if (last && col.tasks.length < col.total && byServerOrder(task, last) > 0) return;
 		pushSorted(col, task);
+		landCard(task.id);
+	}
+
+	// Make a just-moved/created card findable: an ink wash on the card and
+	// the shortest scroll that brings it into view (the one authored moment;
+	// reduced-motion drops the wash, the scroll stays).
+	let landedId = $state<string | null>(null);
+
+	function landCard(id: string) {
+		landedId = id;
+		// rAF: the card may have been pushed to the list on this very tick.
+		requestAnimationFrame(() => {
+			const sel = `[data-card="${id}"]`;
+			const el = window.matchMedia('(min-width: 900px)').matches
+				? document.querySelector(`.board-desktop ${sel}`)
+				: document.querySelector(`.board-mobile ${sel}`);
+			el?.scrollIntoView({ block: 'nearest' });
+		});
+		setTimeout(() => {
+			if (landedId === id) landedId = null;
+		}, 900);
 	}
 
 	function requestMove(task: Task, to: TaskStatus) {
 		if (movingIds[task.id]) return;
+		undo = null;
 		// Moving a blocked task forward needs an explicit "yes" — never for
 		// Backlog or To do.
 		if (needsBlockedConfirm(task.is_blocked, to)) {
@@ -184,6 +219,8 @@
 		if (res.ok) {
 			Object.assign(task, res.data); // the server's word wins (is_blocked, updated_at, …)
 			liveMsg = `Moved "${task.title}" to ${taskStatusLabel(to)}.`;
+			undo = { task, from, to };
+			landCard(task.id);
 			// Done moves recompute statuses (blockers, rollups): refresh
 			// silently so badges and counts catch up without a skeleton flash.
 			if (from === 'done' || to === 'done') silentRefresh();
@@ -213,6 +250,14 @@
 		const mv = pendingMove;
 		pendingMove = null;
 		if (mv) executeMove(mv.task, mv.from, mv.to);
+	}
+
+	// The Undo button re-runs the shared move path back to `from` — never
+	// requestMove, so an undo is never gated by the blocked confirm.
+	function undoMove() {
+		const u = undo;
+		undo = null;
+		if (u) executeMove(u.task, u.to, u.from);
 	}
 
 	// The shared blocked-move wording ($lib/task-move) — the detail page's
@@ -295,6 +340,13 @@
 	</div>
 {/if}
 
+{#if undo}
+	<div class="undo-row">
+		<span>Moved "{undo.task.title}" to {taskStatusLabel(undo.to)}.</span>
+		<Button variant="ghost" onclick={undoMove}>Undo</Button>
+	</div>
+{/if}
+
 {#if loading}
 	<PageSkeleton />
 {:else if loadError}
@@ -316,6 +368,7 @@
 				{#each COLUMNS as col (col.status)}
 					<BoardColumn
 						label={col.label}
+						status={col.status}
 						id={`board-col-${col.status}`}
 						tasks={cols[col.status].tasks}
 						total={cols[col.status].total}
@@ -325,6 +378,8 @@
 						moveTargets={COLUMNS.filter((c) => c.status !== col.status)}
 						onmove={canMove ? requestMove : undefined}
 						movingIds={movingIds}
+						milestones={msTitles}
+						highlightId={landedId}
 						dragEnabled={canMove}
 						ondndconsider={(e) => handleDndConsider(e, col.status)}
 						ondndfinalize={(e) => handleDndFinalize(e, col.status)}
@@ -345,6 +400,7 @@
 							<Tabs.Trigger value={col.status}>
 								{#snippet child({ props })}
 									<button {...props} class="tab">
+										<span class="sq" data-tone={col.status} aria-hidden="true"></span>
 										<span>{col.label}</span>
 										<span class="fig count">{cols[col.status].total}</span>
 									</button>
@@ -360,6 +416,7 @@
 						<div {...props} class="tab-panel">
 							<BoardColumn
 								label={col.label}
+								status={col.status}
 								id={`board-tab-${col.status}`}
 								tasks={cols[col.status].tasks}
 								total={cols[col.status].total}
@@ -369,6 +426,8 @@
 								moveTargets={COLUMNS.filter((c) => c.status !== col.status)}
 								onmove={canMove ? requestMove : undefined}
 								movingIds={movingIds}
+								milestones={msTitles}
+								highlightId={landedId}
 							/>
 						</div>
 					{/snippet}
@@ -397,6 +456,21 @@
 <style>
 	.notices {
 		margin-bottom: var(--minerva-space-4);
+	}
+
+	/* Undo row (critique P3): the notice slot for the last successful move —
+	   surface, hairline, muted text, one ghost action. */
+	.undo-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--minerva-space-3);
+		margin-bottom: var(--minerva-space-4);
+		padding: var(--minerva-space-2) var(--minerva-space-3);
+		font-size: 13.5px;
+		background: var(--minerva-surface);
+		border: var(--minerva-border-w) solid var(--minerva-border);
+		border-radius: var(--minerva-radius);
 	}
 
 	/* Both trees mounted, CSS switches at the shell's 900px breakpoint. */
@@ -455,7 +529,7 @@
 		display: flex;
 		align-items: stretch;
 		gap: var(--minerva-space-7);
-		border-bottom: var(--minerva-border-w) solid var(--minerva-border);
+		border-bottom: 2px solid var(--minerva-fg);
 		overflow-x: auto;
 	}
 
@@ -468,6 +542,16 @@
 		color: var(--minerva-fg-muted);
 		border-bottom: 3px solid transparent;
 		cursor: pointer;
+		/* Long labels stay on one line; the strip scrolls sideways instead. */
+		flex: 0 0 auto;
+		white-space: nowrap;
+	}
+
+	/* The tab already wears the column's identity (square, label, count), so
+	   the panel's head is a duplicate — hide it. The section keeps its name:
+	   aria-labelledby computes from display:none targets. */
+	.board-mobile :global(.col-head) {
+		display: none;
 	}
 
 	.tab[data-state='active'] {

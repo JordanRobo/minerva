@@ -15,6 +15,7 @@
 	// the page, which owns the drop handling.
 	let {
 		label,
+		status,
 		id,
 		tasks,
 		total,
@@ -24,11 +25,14 @@
 		moveTargets,
 		onmove,
 		movingIds = {},
+		milestones = {},
 		dragEnabled = false,
+		highlightId = null,
 		ondndconsider,
 		ondndfinalize
 	}: {
 		label: string;
+		status: TaskStatus;
 		id: string;
 		tasks: Task[];
 		total: number;
@@ -38,7 +42,13 @@
 		moveTargets?: { status: TaskStatus; label: string }[];
 		onmove?: (task: Task, to: TaskStatus) => void;
 		movingIds?: Record<string, boolean>;
+		/** Milestone id → title, resolved by the page; an id missing from
+		    the map renders no tag. */
+		milestones?: Record<string, string>;
 		dragEnabled?: boolean;
+		/** Card id to mark as just-landed: ink-washes once and is the scroll
+		    target after a successful move or create. */
+		highlightId?: string | null;
 		ondndconsider?: (e: CustomEvent<DndEvent<Task & Record<string, unknown>>>) => void;
 		ondndfinalize?: (e: CustomEvent<DndEvent<Task & Record<string, unknown>>>) => void;
 	} = $props();
@@ -77,7 +87,7 @@
 
 <section class="col" aria-labelledby={id}>
 	<h2 id={id} class="col-head">
-		<span>{label}</span>
+		<span class="label"><span class="sq" data-tone={status} aria-hidden="true"></span>{label}</span>
 		<span class="fig">{total}</span>
 	</h2>
 	{#if tasks.length === 0}
@@ -86,12 +96,18 @@
 	<!-- Always rendered: an empty column is still a drop target while dragging. -->
 	<ul class="cards" use:dndzone={dndOptions} onconsider={ondndconsider} onfinalize={ondndfinalize}>
 		{#each tasks as task (task.id)}
+			{@const msTitle = task.milestone_id ? milestones[task.milestone_id] : undefined}
 			{#if isShadow(task)}
 				<!-- The library's placeholder for the dragged card: it hides itself
 				     (visibility: hidden) but keeps a card's worth of geometry. -->
 				<li class="card drag-gap"></li>
 			{:else}
-				<li class="card">
+				<li
+					class="card"
+					class:draggable={dragEnabled}
+					class:landed={task.id === highlightId}
+					data-card={task.id}
+				>
 					<div class="card-top">
 						<!-- The card's entry to its detail page (roadmap 4.2). A plain
 						     link — the Move menu stays a separate control, never nested.
@@ -108,7 +124,9 @@
 								<DropdownMenu.Trigger disabled={!!movingIds[task.id]}>
 									{#snippet child({ props })}
 										<button {...props} class="move-btn" aria-label={`Move "${task.title}"`}>
-											<Icon name="move" size={16} />
+											<!-- Dots, not an arrow: the arrow read as "open" while it
+							     opens a menu. Dots say menu; the title owns navigation. -->
+											<Icon name="dots" size={16} />
 										</button>
 									{/snippet}
 								</DropdownMenu.Trigger>
@@ -132,8 +150,14 @@
 							</DropdownMenu.Root>
 						{/if}
 					</div>
-					{#if task.target_date || task.assignee}
+					{#if msTitle || task.target_date || task.assignee}
 						<div class="meta">
+							{#if msTitle}
+								<span class="ms">
+									<Icon name="milestone" size={12} />
+									<span class="ms-t">{msTitle}</span>
+								</span>
+							{/if}
 							{#if task.target_date}
 								<span class="fig due">{fmtDate(task.target_date)}</span>
 							{/if}
@@ -177,18 +201,27 @@
 		box-shadow: 0 1px 3px color-mix(in oklch, var(--minerva-fg) 6%, transparent);
 	}
 
+	/* The head carries the board's spine (2px solid ink, the system's one
+	   thick line) and the status square beside its small-caps label. */
 	.col-head {
 		display: flex;
-		align-items: baseline;
+		align-items: center;
 		justify-content: space-between;
 		gap: var(--minerva-space-2);
 		margin: 0;
 		padding: 10px var(--minerva-space-3);
-		border-bottom: var(--minerva-border-w) solid var(--minerva-border);
+		border-bottom: 2px solid var(--minerva-fg);
 		font-size: 12px;
 		letter-spacing: 0.08em;
 		text-transform: uppercase;
 		color: var(--minerva-fg-muted);
+	}
+
+	.col-head .label {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--minerva-space-2);
+		min-width: 0;
 	}
 
 	.col-head .fig {
@@ -239,6 +272,42 @@
 		border-radius: var(--minerva-radius);
 	}
 
+	/* The house hover contract extended from Secondary buttons: quiet at
+	   rest, the hairline tightens to full ink under the pointer and the dots
+	   come up with it — the card answers before you hunt for its controls. */
+	.card:hover {
+		border-color: var(--minerva-fg);
+	}
+
+	.card:hover .move-btn {
+		color: var(--minerva-fg);
+	}
+
+	/* The drag surface says so: grab on a movable card, grabbing mid-drag.
+	   Only ever applied where drag is live (desktop, edit roles). */
+	.draggable {
+		cursor: grab;
+		user-select: none;
+	}
+
+	.draggable:active {
+		cursor: grabbing;
+	}
+
+	/* One authored moment: an ink wash marks where a card landed in a
+	   server-sorted column after a move or create; the global reduced-motion
+	   rule drops it instantly. */
+	.landed {
+		animation: card-land 700ms ease-out;
+	}
+
+	@keyframes card-land {
+		from {
+			background: color-mix(in oklch, var(--minerva-fg) 12%, var(--minerva-bg));
+			border-color: var(--minerva-fg);
+		}
+	}
+
 	.card-top {
 		display: flex;
 		align-items: flex-start;
@@ -252,6 +321,12 @@
 		font-weight: 500;
 		line-height: 1.35;
 		overflow-wrap: anywhere;
+	}
+
+	/* The title is the card's only route to the detail page — say so on hover. */
+	.title:hover {
+		text-decoration: underline;
+		text-underline-offset: 2px;
 	}
 
 	/* The accessible move control: icon-only, named after the card. */
@@ -309,6 +384,23 @@
 
 	.due {
 		font-size: 12.5px;
+	}
+
+	/* Milestone context tag: slate sans (never mono for prose), inheriting the
+	   meta row's muted register; truncates instead of wrapping past the card. */
+	.ms {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		min-width: 0;
+		max-width: 100%;
+	}
+
+	.ms-t {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	/* Neutral on purpose: icon plus text, no status hue (4.1). */

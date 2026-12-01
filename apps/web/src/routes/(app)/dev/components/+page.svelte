@@ -442,14 +442,14 @@
 <section class="section">
 	<h2>BoardColumn — task board column</h2>
 	<p class="demo-note">
-		One column of the /tasks board (4.1): small-caps head with its total, cards in server order (due date in tabular mono, deactivated assignees marked), the neutral Blocked badge (icon plus text, never colour alone), and the Show more footer while pages remain. The second column is empty.
+		One column of the /tasks board (4.1): small-caps head with its status square and total, cards in server order (due date in tabular mono, deactivated assignees marked), the neutral Blocked badge (icon plus text, never colour alone), and the Show more footer while pages remain. The second column is empty.
 	</p>
 	<div class="boardcol-demo">
 		<div class="boardcol-slot">
-			<BoardColumn label="To do" id="gallery-board-col" tasks={GALLERY_TASKS} total={4} onshowmore={() => {}} />
+			<BoardColumn label="To do" status="to_do" id="gallery-board-col" tasks={GALLERY_TASKS} total={4} onshowmore={() => {}} />
 		</div>
 		<div class="boardcol-slot">
-			<BoardColumn label="Done" id="gallery-board-col-empty" tasks={[]} total={0} onshowmore={() => {}} />
+			<BoardColumn label="Done" status="done" id="gallery-board-col-empty" tasks={[]} total={0} onshowmore={() => {}} />
 		</div>
 	</div>
 </section>

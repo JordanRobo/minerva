@@ -33,6 +33,32 @@ h6 {
 	font-variant-numeric: tabular-nums;
 }
 
+/* The signature status square: solid 10×10, sharp corners, aria-hidden — the
+   label beside it carries the meaning. data-tone picks the hue from the
+   board's signal colours (DESIGN.md: Square-Beside-the-Label). */
+.sq {
+	width: 10px;
+	height: 10px;
+	flex: 0 0 auto;
+	background: var(--minerva-status-complete);
+}
+
+/* The task ramp reads as work committed: hollow (not started) → slate
+   (chosen) → green (happening) → ink (settled). */
+.sq[data-tone='backlog'] {
+	background: transparent;
+	box-sizing: border-box;
+	border: var(--minerva-border-w) solid var(--minerva-border);
+}
+
+.sq[data-tone='to_do'] {
+	background: var(--minerva-fg-muted);
+}
+
+.sq[data-tone='in_progress'] {
+	background: var(--minerva-status-on-track);
+}
+
 /* Browser surfaces themed from the palette, not left at defaults. */
 ::selection {
 	background: color-mix(in oklch, var(--minerva-fg) 22%, transparent);
