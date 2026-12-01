@@ -135,10 +135,55 @@ export interface Task {
 }
 
 /**
+ * `RelationType` (server/interface/src/task_relations.rs), serialized
+ * snake_case. The domain enum is `#[non_exhaustive]`, so unknown strings can
+ * appear at runtime — the panel groups them under "Other relations" instead
+ * of showing a raw code.
+ */
+export type TaskRelationType = 'blocks' | 'blocked_by' | 'relates_to';
+
+/**
+ * `GET /api/tasks/{id}/relations` item (server/interface/src/task_relations.rs):
+ * the relation as the path task sees it plus a summary of the other task.
+ */
+export interface TaskRelation {
+	id: string;
+	relation_type: TaskRelationType | (string & {});
+	related_task: { id: string; title: string; status: TaskStatus };
+	created_at: string;
+}
+
+/**
  * The D16 pagination envelope for `GET /api/tasks`.
  */
 export interface TaskPage {
 	items: Task[];
+	total: number;
+	limit: number;
+	offset: number;
+}
+
+/**
+ * `GET /api/tasks/{id}/comments` item (server/interface/src/task_comments.rs):
+ * a flat plain-text note; the author is a person summary or null once the
+ * author account has been deleted. `created_at` equals `updated_at` until the
+ * body is edited.
+ */
+export interface TaskComment {
+	id: string;
+	task_id: string;
+	author: PersonSummary | null;
+	body: string;
+	created_at: string;
+	updated_at: string;
+}
+
+/**
+ * The D16 pagination envelope for `GET /api/tasks/{id}/comments` (oldest
+ * first, unlike the entity lists).
+ */
+export interface CommentPage {
+	items: TaskComment[];
 	total: number;
 	limit: number;
 	offset: number;

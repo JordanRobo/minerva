@@ -281,6 +281,95 @@ route group; signed-out screens live in the `(auth)` route group
   pickers are disabled while pending. Board cards link here: the card
   title is a plain anchor (`draggable={false}`), so a click navigates while
   the Move menu and drag stay separate, and a drag never navigates.
+- **Task relations** — step 3 (roadmap 4.2) adds a Relations panel
+  (`src/lib/components/tasks/RelationPanel.svelte`) below the description
+  (main column at ≥900px, following the description when stacked below). Its
+  relations come from a SEPARATE browser fetch of
+  `GET /api/tasks/{id}/relations` with its own loading/error state and its own
+  generation counter — a failed relations read shows an in-panel "Couldn't load
+  the relations." with a Try again button and never fails the page (the same
+  containment principle as the milestone title), and navigating between two
+  tasks never shows the other's rows. The list groups rows under h3 headings
+  "Blocked by" / "Blocks" / "Related to" in that order (empty groups omitted),
+  appending an "Other relations" group for any unknown `#[non_exhaustive]` type
+  so a raw code never surfaces; each row links to `/tasks/{id}` with the
+  related task's neutral status label (via `$lib/task-status`), and a
+  "blocked by" row whose task is Done carries a muted "Done — no longer
+  blocking." note mirroring `Task::is_blocked` so the list and the Blocked badge
+  agree; empty state "No relations yet." (`TaskRelation` is a hand-written type
+  in `$lib/server/api.ts`). For edit roles the panel owns the writes: an
+  perspective-phrased relation-type Select ("This task blocks…" / "is blocked
+  by…" / "relates to…") plus a searchable task picker — the shared
+  `ui/Combobox` searching `GET /api/tasks?q=…&limit=20` (~250 ms debounce, a
+  generation counter, the current task excluded from the results, each row's
+  status label as its description, "No tasks match." when empty) — and an Add
+  button. Adding validates a type and a task client-side (focus the first
+  invalid field) then `POST /api/tasks/{id}/relations`; on success it re-fetches
+  the list, resets the form, announces `Relation added.` in the page's
+  `aria-live` region, and — through the page's `onrefresh` — re-reads THIS task
+  with `GET /api/tasks/{id}` so the Blocked badge, `is_blocked` and the stamps
+  reflect the server's fresh word (a not-Done "blocked by" raises the badge,
+  removing it or moving the blocker to Done elsewhere and re-fetching clears
+  it, and a "blocks" relation never changes this task's badge). Removing is one
+  `DELETE` that drops the row, announces and re-reads the task. One relation
+  request is in flight at a time, with the form and every remove control
+  disabled while pending. All failures land as ONE plain-language message
+  through a new `$lib/task-relations` helper — a FormAlert with focus for add
+  failures, the page's existing under-header `role="alert"` notice for remove
+  failures — covering `self_relation`, `relation_exists`,
+  `reverse_relation_exists`, the two 404 cases (the related task deleted
+  between pick and submit; THIS task deleted, which flips the page to its
+  not-found state), 429 in whole minutes, and network/generic. Read-only sees
+  the list only — the form and the remove controls are absent from the DOM
+  entirely (the server remains the enforcer). Note: the panel's reset `$effect`
+  keys on `taskId` alone (a second `canEdit` effect seeds the picker's default
+  list) so a search-result update never re-runs the reset and wipes the
+  half-filled form.
+- **Task comments** — step 4 (roadmap 4.2) closes the detail view with a
+  Comments panel (`src/lib/components/tasks/CommentPanel.svelte`) below the
+  relations panel (main column at ≥900px, following relations when stacked
+  below). The thread comes from a SEPARATE browser fetch of
+  `GET /api/tasks/{id}/comments` (the D16 envelope, oldest first) with its own
+  PageSkeleton-style loading and its own generation counter — a failed comments
+  read shows an in-panel "Couldn't load the comments." with a Try again button
+  and never fails the page (the same containment principle as the relations
+  panel and the milestone title), and navigating between two tasks never shows
+  the other's thread. "Show more" appends the next page, deduped by id. Each
+  row renders the author as a person summary (a `null` author — the user was
+  deleted — becomes "Former member", an inactive one gets " (deactivated)"
+  appended), the created stamp in `.fig`, and an "edited" marker with the
+  updated stamp only once `updated_at` differs from `created_at`; the body is
+  plain text in `pre-wrap`, escaped by Svelte and never rendered as HTML.
+  Empty thread: "No comments yet." For edit roles the panel owns the writes
+  through the flat 3.12 API: an add form (`ui/Textarea` via `Field`, "Add a
+  comment") validates trimmed-non-empty and at most 4000 **code points**
+  (`[...t].length`, so an emoji counts as one) client-side with focus kept in
+  the textarea, then `POST`; on success it appends the response only if the
+  thread was fully loaded (otherwise it just bumps the total and announces
+  "Comment added at the end of the thread. Show more to see it."), clears the
+  form, returns focus to the textarea, and announces in the page's `aria-live`
+  region. Commenting never touches the task, so the task is NOT re-fetched —
+  the Updated stamp is byte-identical after add/edit/delete. Edit own swaps one
+  row's body for a textarea (Save/Cancel), sends no request when the trimmed
+  text is unchanged, and on success replaces the row and returns focus to that
+  row's Edit control; a dirty Cancel goes through the shared ConfirmDialog.
+  Delete (author or Admin) confirms through the same dialog, then drops the
+  row and moves focus to the panel heading. The cosmetic `canEditComment`
+  (author only) and `canDeleteComment` (author or Admin) in `permissions.ts`
+  mirror `application::authz`; Read-only renders the thread with the form and
+  every control absent from the DOM (the server remains the enforcer). One
+  mutation is in flight at a time, disabling the form and all controls. An
+  unsent draft or unsaved edit extends the page's existing dirty-navigation
+  guard so in-app navigation vetoes through the same ConfirmDialog (no
+  beforeunload). Failures land as ONE plain-language message through a shared
+  `$lib/comment-form` helper — a FormAlert with focus for add/edit failures,
+  the page's under-header `role="alert"` notice for delete — covering the 403
+  edit/delete wordings, `comment_not_found` (drop the row, "That comment no
+  longer exists."), THIS task deleted (the page's not-found state), 429 in
+  whole minutes, and network/generic. The panel↔page dirty handshake is a
+  `ondirty` effect plus a `discardNonce` prop the page bumps on confirmed
+  discard, so the guard and the panel agree without the page reaching into
+  panel state.
 - **Error pages** — both error boundaries render the shared
   `states/RouteError`, which reads `page.status` and `page.error` from
   `$app/state`: 403 as AccessDenied (the page's own message), 404 with a
@@ -358,7 +447,11 @@ failure or a non-JSON body becomes `code: "network"` and it never throws.
   hint/error, wiring `aria-describedby`/`aria-invalid`), `ui/Select.svelte`
   (a Bits UI Select — one trigger button plus a portaled listbox for every
   picker in the app; the primitive owns open state, keyboard handling and
-  ARIA, and the trigger keeps focus the whole time) and `ui/FormAlert.svelte`
+  ARIA, and the trigger keeps focus the whole time), `ui/Combobox.svelte`
+  (a Bits UI Combobox — the server-driven searchable single-select: the page
+  owns the options and the search via `onsearch`, the wrapper never filters;
+  the primitive owns open state, keyboard handling and ARIA, and focus never
+  leaves the input) and `ui/FormAlert.svelte`
   (`role="alert"`, `tabindex="-1"` so a failed submit can move focus
   there). Error copy carries the semantic error colour
   (`--minerva-error-text` — the Off Track hue, lifted toward paper in dark

@@ -5,6 +5,7 @@
 	import Field from '$lib/components/ui/Field.svelte';
 	import FormAlert from '$lib/components/ui/FormAlert.svelte';
 	import Select from '$lib/components/ui/Select.svelte';
+	import Combobox from '$lib/components/ui/Combobox.svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import PageSkeleton from '$lib/components/ui/PageSkeleton.svelte';
 	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
@@ -49,6 +50,44 @@
 	let galleryRoleOpen = $state('admin');
 	let gallerySelectOpen = $state(true);
 	let galleryLong = $state('a');
+
+	// Combobox demos: the page owns the "search" like a real consumer —
+	// cbSearch stands in for a debounced server fetch (400 ms), so the
+	// loading row and the server-driven contract are demoable offline.
+	const GALLERY_TASK_PICKS = [
+		{ value: 'pick-schedule', label: 'Draft the term schedule', description: 'Due Fri · Ada Lovelace' },
+		{ value: 'pick-kits', label: 'Order the new lab kits', description: 'Due next week · Grace Hopper' },
+		{ value: 'pick-reading', label: 'Set up the reading corner', description: 'No due date' },
+		{
+			value: 'pick-hall',
+			label: 'Book the hall for the winter concert and confirm the sound crew',
+			description: 'A deliberately long label to show the truncation'
+		},
+		{ value: 'pick-reports', label: 'Print the progress reports' }
+	];
+	const GALLERY_PICKS_PLAIN = GALLERY_TASK_PICKS.map((o) => ({ value: o.value, label: o.label }));
+	let cbValue = $state('');
+	let cbQuery = $state('');
+	let cbOptions = $state(GALLERY_TASK_PICKS);
+	let cbLoading = $state(false);
+	let cbTimer: ReturnType<typeof setTimeout> | undefined;
+	let cbPlainValue = $state('');
+	let cbLoadingOpen = $state(true);
+	function cbSearch(q: string) {
+		cbLoading = true;
+		clearTimeout(cbTimer);
+		cbTimer = setTimeout(() => {
+			cbOptions = GALLERY_TASK_PICKS.filter((o) =>
+				o.label.toLowerCase().includes(q.toLowerCase())
+			);
+			cbLoading = false;
+		}, 400);
+	}
+	function cbSwap() {
+		// Drops the picked item from the list — the input must still show its
+		// label (resolvability survives an options swap under the selection).
+		cbOptions = GALLERY_TASK_PICKS.slice(0, 1);
+	}
 
 	const GALLERY_TASKS: Task[] = [
 		{
@@ -160,6 +199,52 @@
 		/>
 		<Select value="read_only" options={GALLERY_ROLES} aria-label="Gallery role, disabled" disabled />
 		<Select bind:value={galleryLong} options={GALLERY_LONG} aria-label="Gallery long labels" />
+	</div>
+</section>
+
+<section class="section">
+	<h2>Combobox</h2>
+	<p class="demo-note">
+		Bits UI Combobox: server-driven — the page owns the options and the search;
+		the component never filters. Typing opens the list and fires the search (this
+		demo fakes a 400 ms fetch, so the loading row is visible); picking writes the
+		label into the input, retyping clears the selection until a new pick; clicking
+		"Simulate server refresh" swaps the option list under the current selection —
+		the chosen label stays. Escape closes with focus staying on the input. The
+		second one is static (no search wired — typing keeps the same list) with long
+		labels; the third starts open while loading; the fourth is disabled. Type "zzz"
+		in the first to see the empty state.
+	</p>
+	<div class="select-demo">
+		<label for="gallery-combobox-task">Related task</label>
+		<Combobox
+			id="gallery-combobox-task"
+			bind:value={cbValue}
+			bind:query={cbQuery}
+			options={cbOptions}
+			loading={cbLoading}
+			onsearch={cbSearch}
+			placeholder="Search tasks…"
+			emptyText="No matching tasks."
+		/>
+		<p class="combo-readout">bound value: {cbValue || '(empty)'}</p>
+		<div>
+			<Button variant="secondary" onclick={cbSwap}>Simulate server refresh</Button>
+		</div>
+		<Combobox
+			aria-label="Related task, static options"
+			bind:value={cbPlainValue}
+			options={GALLERY_PICKS_PLAIN}
+			placeholder="No search wired; long labels truncate"
+		/>
+		<Combobox
+			aria-label="Related task, loading"
+			options={[]}
+			loading={true}
+			bind:open={cbLoadingOpen}
+			placeholder="Starts open, loading"
+		/>
+		<Combobox aria-label="Related task, disabled" options={[]} placeholder="Disabled" disabled />
 	</div>
 </section>
 
@@ -483,6 +568,12 @@
 		flex-direction: column;
 		gap: var(--minerva-space-3);
 		max-width: 360px;
+	}
+
+	.combo-readout {
+		margin: calc(var(--minerva-space-3) * -1) 0 0;
+		font-size: 13px;
+		color: var(--minerva-fg-muted);
 	}
 
 	.demo-note {

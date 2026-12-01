@@ -11,6 +11,8 @@
 	import Select from '$lib/components/ui/Select.svelte';
 	import FormAlert from '$lib/components/ui/FormAlert.svelte';
 	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+	import RelationPanel from '$lib/components/tasks/RelationPanel.svelte';
+	import CommentPanel from '$lib/components/tasks/CommentPanel.svelte';
 	import { apiRequest } from '$lib/api';
 	import type { Milestone, PersonSummary, Task, TaskStatus } from '$lib/server/api';
 	import { TASK_STATUSES, taskStatusLabel } from '$lib/task-status';
@@ -79,6 +81,11 @@
 	// An in-app navigation the dirty form vetoed; Discard continues it. A plain
 	// let — only confirmDiscard reads it, nothing rendered depends on it.
 	let pendingNav: string | null = null;
+	// The comments panel reports its unsent draft / unsaved edit here so the
+	// same guard vetoes navigation; the nonce tells it back when a vetoed
+	// navigation was discarded and its unsent work should drop.
+	let commentDirty = $state(false);
+	let commentDiscardNonce = $state(0);
 
 	const statusOptions = TASK_STATUSES.map((s) => ({ value: s, label: taskStatusLabel(s) }));
 
@@ -294,15 +301,16 @@
 		else exitEdit();
 	}
 
-	// In-app navigation away from a dirty form is vetoed and parked; Discard
-	// continues it. While saving, navigation is refused outright. No
-	// beforeunload on purpose — a full reload just drops the draft.
+	// In-app navigation away from a dirty form (or the comments panel's unsent
+	// draft / unsaved edit) is vetoed and parked; Discard continues it. While
+	// saving, navigation is refused outright. No beforeunload on purpose — a
+	// full reload just drops the draft.
 	beforeNavigate((nav) => {
 		if (saving) {
 			nav.cancel();
 			return;
 		}
-		if (!editing || !dirty) return;
+		if ((!editing || !dirty) && !commentDirty) return;
 		nav.cancel();
 		pendingNav = nav.to ? nav.to.url.toString() : null;
 		discardOpen = true;
@@ -311,6 +319,7 @@
 	function confirmDiscard() {
 		const dest = pendingNav;
 		exitEdit();
+		commentDiscardNonce += 1; // drops the comments panel's unsent work too
 		if (dest) void goto(dest);
 	}
 
@@ -361,6 +370,31 @@
 			task = fresh.data;
 			syncPickers();
 		}
+	}
+
+	// The Relations panel re-reads the task after every successful add/remove
+	// (the Blocked badge, is_blocked and the stamps must be the server's fresh
+	// word). Resolves false when the task is gone and the page has switched to
+	// its not-found state.
+	async function refreshTaskNow(): Promise<boolean> {
+		const t = task;
+		if (!t) return false;
+		const res = await apiRequest<Task>('GET', `/api/tasks/${t.id}`);
+		if (res.ok) {
+			if (task?.id === t.id) {
+				task = res.data;
+				syncPickers();
+			}
+			return true;
+		}
+		if (res.status === 404) {
+			task = null;
+			loading = false;
+			notFound = true;
+			exitEdit();
+			return false;
+		}
+		return true;
 	}
 
 	function confirmStatusMove() {
@@ -620,6 +654,33 @@
 				<p class="none">No description</p>
 			{/if}
 		</section>
+
+		<!-- DOM order is the mobile layout: it follows the description; at
+		     900px the grid areas drop it under the description column. -->
+		<div class="relations">
+			<RelationPanel
+				taskId={task.id}
+				{canEdit}
+				onannounce={(m) => (liveMsg = m)}
+				onnotice={(m) => (notice = m)}
+				onrefresh={refreshTaskNow}
+			/>
+		</div>
+
+		<!-- DOM order is the mobile layout: it follows the relations; at 900px
+		     the grid areas drop it under the relations, in the main column. -->
+		<div class="comments">
+			<CommentPanel
+				taskId={task.id}
+				user={data.user}
+				{canEdit}
+				onannounce={(m) => (liveMsg = m)}
+				onnotice={(m) => (notice = m)}
+				onrefresh={refreshTaskNow}
+				ondirty={(d) => (commentDirty = d)}
+				discardNonce={commentDiscardNonce}
+			/>
+		</div>
 	</div>
 
 	{#if editing}
@@ -684,11 +745,22 @@
 		   viewport (the board's min-width: 0 lesson). */
 		.detail {
 			grid-template-columns: minmax(0, 1fr) 320px;
-			grid-template-areas: 'description details';
+			grid-template-areas:
+				'description details'
+				'relations details'
+				'comments details';
 		}
 
 		.description-panel {
 			grid-area: description;
+		}
+
+		.relations {
+			grid-area: relations;
+		}
+
+		.comments {
+			grid-area: comments;
 		}
 
 		.details {
