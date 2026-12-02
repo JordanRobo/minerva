@@ -15,26 +15,31 @@
 	import LinkedTasksPanel from '$lib/components/milestones/LinkedTasksPanel.svelte';
 	import LinkedGoalsPanel from '$lib/components/milestones/LinkedGoalsPanel.svelte';
 	import { apiRequest } from '$lib/api';
-	import type { Milestone, PersonSummary } from '$lib/server/api';
+	import type { GoalPage, Milestone, PersonSummary } from '$lib/server/api';
 	import { statusLabel } from '$lib/status';
 	import { fmtDate, fmtStamp, personLabel } from '$lib/format';
 	import { dateValidationError } from '$lib/task-form';
 	import {
 		milestoneTitleValidationError,
 		milestoneSaveErrorMessage,
-		milestoneOwnerErrorMessage
+		milestoneOwnerErrorMessage,
+		milestoneDeleteErrorMessage
 	} from '$lib/milestone-form';
 	import { can } from '$lib/permissions';
 	import type { PageProps } from './$types';
 
 	// Roadmap 4.3 step 2: the milestone detail page; roadmap 4.7 step 2 adds
 	// editing for edit roles — title / description / target date through PUT,
-	// and the owner as an immediate-save picker on its dedicated routes (D17).
-	// The task detail page is the pattern: browser fetch with a generation
-	// counter, panels that fail only inside themselves, dirty-form navigation
-	// veto. Read-only users get exactly the 4.3 page — no can(), nothing in the
-	// DOM. There is no status field anywhere: the server computes it (D19);
-	// the manual override arrives with roadmap 4.4.
+	// and the owner as an immediate-save picker on its dedicated routes (D17);
+	// step 3 adds delete: a ConfirmDialog at the foot of the Details panel
+	// over DELETE /api/milestones/{id}. Verified behaviour (migrations + live):
+	// tasks.milestone_id is SET NULL (tasks survive unlinked), goal links and
+	// progress history cascade, and the server recomputes the linked goals'
+	// rollups after the delete. The task detail page is the pattern: browser
+	// fetch with a generation counter, panels that fail only inside themselves,
+	// dirty-form navigation veto. Read-only users get exactly the 4.3 page — no
+	// can(), nothing in the DOM. There is no status field anywhere: the server
+	// computes it (D19); the manual override arrives with roadmap 4.4.
 	let { data, params }: PageProps = $props();
 	const canEdit = $derived(can(data.user.role, 'edit'));
 
@@ -81,6 +86,13 @@
 	// re-reads silently.
 	let goalsNonce = $state(0);
 
+	// --- delete (ConfirmDialog at the Details foot) ---
+	let deleteOpen = $state(false);
+	let deleting = $state(false);
+	let deleteError = $state<string | null>(null);
+	// null = not read yet (or the read failed) -> wording without the number.
+	let deleteGoalCount = $state<number | null>(null);
+
 	const ownerOptions = $derived.by(() => {
 		const opts = [
 			{ value: '', label: 'No owner' },
@@ -101,6 +113,20 @@
 				formDescription !== (milestone.description ?? '') ||
 				formTargetDate !== (milestone.target_date ?? ''))
 	);
+
+	// Consequences taken from the verified FK behaviour (see the header):
+	// tasks survive unlinked, goal links cascade, progress history cascades.
+	const deleteMessage = $derived.by(() => {
+		const n = milestone?.task_counts.total ?? 0;
+		const parts: string[] = [];
+		if (n > 0)
+			parts.push(`${n} task${n === 1 ? '' : 's'} will stay but no longer belong to a milestone.`);
+		if (deleteGoalCount === null) parts.push('It will be unlinked from any goals.');
+		else if (deleteGoalCount > 0)
+			parts.push(`It will be unlinked from ${deleteGoalCount} goal${deleteGoalCount === 1 ? '' : 's'}.`);
+		parts.push("Its progress history is deleted too. This can't be undone.");
+		return parts.join(' ');
+	});
 
 	$effect(() => {
 		load(params.id);
@@ -303,6 +329,39 @@
 			notice = milestoneOwnerErrorMessage(res);
 		}
 	}
+
+	// --- delete ---
+
+	function openDelete() {
+		if (!milestone || deleting) return;
+		deleteError = null;
+		deleteGoalCount = null;
+		deleteOpen = true;
+		// The goal count for the wording is read fresh on open; a failed read
+		// leaves the no-number sentence in place.
+		void apiRequest<GoalPage>('GET', `/api/milestones/${milestone.id}/goals?limit=1`).then((res) => {
+			if (res.ok) deleteGoalCount = res.data.total;
+		});
+	}
+
+	async function confirmDelete() {
+		const m = milestone;
+		if (!m || deleting) return;
+		deleting = true;
+		deleteError = null;
+		const res = await apiRequest<void>('DELETE', `/api/milestones/${m.id}`);
+		deleting = false;
+		if (res.ok) {
+			deleteOpen = false;
+			await goto('/milestones', { state: { milestoneFlash: `Deleted "${m.title}".` } });
+		} else if (res.status === 404) {
+			// Already gone (deleted elsewhere): same landing, honest wording.
+			deleteOpen = false;
+			await goto('/milestones', { state: { milestoneFlash: 'That milestone no longer exists.' } });
+		} else {
+			deleteError = milestoneDeleteErrorMessage(res);
+		}
+	}
 </script>
 
 {#snippet backToMilestones()}
@@ -446,6 +505,17 @@
 					<dd class="fig">{fmtStamp(milestone.updated_at)}</dd>
 				</div>
 			</dl>
+			{#if canEdit && !editing}
+				<!-- Deliberately at the panel foot, far from Edit/Save. Hidden
+				     while editing: a dirty form would veto the post-delete
+				     navigation, and a half-edited milestone should not be
+				     deleted mid-edit anyway. -->
+				<div class="delete-zone">
+					<Button id="milestone-delete-btn" variant="secondary" disabled={deleting} onclick={openDelete}>
+						Delete milestone
+					</Button>
+				</div>
+			{/if}
 		</aside>
 
 		<section class="panel description-panel" aria-labelledby="milestone-description-heading">
@@ -518,6 +588,23 @@
 	onClose={() => {
 		discardOpen = false;
 		pendingNav = null;
+	}}
+/>
+
+<!-- Delete confirm: consequences stated from the verified FK behaviour; the
+     dialog refuses close while the DELETE is in flight and shows failures in
+     its error slot. -->
+<ConfirmDialog
+	open={deleteOpen}
+	title="Delete this milestone?"
+	message={deleteMessage}
+	confirmLabel="Delete"
+	busy={deleting}
+	error={deleteError}
+	onConfirm={confirmDelete}
+	onClose={() => {
+		deleteOpen = false;
+		deleteError = null;
 	}}
 />
 
@@ -679,5 +766,13 @@
 
 	.notices {
 		margin-bottom: var(--minerva-space-4);
+	}
+
+	/* Panel-footer separator so the destructive action sits apart from the
+	   detail rows and from Edit/Save (a full-width hairline divider). */
+	.delete-zone {
+		margin-top: var(--minerva-space-5);
+		padding-top: var(--minerva-space-4);
+		border-top: var(--minerva-border-w) solid var(--minerva-border);
 	}
 </style>

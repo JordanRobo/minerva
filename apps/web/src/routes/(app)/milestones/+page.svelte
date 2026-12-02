@@ -1,5 +1,6 @@
 <script lang="ts">
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
+	import Banner from '$lib/components/ui/Banner.svelte';
 	import Field from '$lib/components/ui/Field.svelte';
 	import Select from '$lib/components/ui/Select.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
@@ -11,6 +12,7 @@
 	import AddMilestonePanel from '$lib/components/milestones/AddMilestonePanel.svelte';
 	import { apiRequest } from '$lib/api';
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import type { Milestone, MilestonePage } from '$lib/server/api';
 	import { STATUSES, statusLabel } from '$lib/status';
 	import { fmtDate, personLabel } from '$lib/format';
@@ -44,6 +46,15 @@
 	let moreBusy = $state(false);
 	let moreError = $state<string | null>(null);
 	let liveMsg = $state('');
+
+	// One-shot notice handed over by the detail page after a delete (goto's
+	// state option). Read at mount and dropped from history, so neither a
+	// reload nor a later visit re-shows it.
+	const flash: string | null =
+		typeof (page.state as { milestoneFlash?: unknown }).milestoneFlash === 'string'
+			? (page.state as { milestoneFlash: string }).milestoneFlash
+			: null;
+	if (flash !== null) history.replaceState({ ...history.state, milestoneFlash: undefined }, '');
 
 	let rawQuery = $state('');
 	let statusFilter = $state(''); // '' = All statuses
@@ -142,6 +153,10 @@
 {#snippet addMilestone()}
 	<Button variant="primary" onclick={() => (panelOpen = true)}>Add milestone</Button>
 {/snippet}
+
+{#if flash}
+	<Banner dismissible>{flash}</Banner>
+{/if}
 
 <PageHeader
 	title="Milestones"

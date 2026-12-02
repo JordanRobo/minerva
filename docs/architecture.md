@@ -485,7 +485,21 @@ route group; signed-out screens live in the `(auth)` route group
   the under-header `role="alert"` region (`milestoneOwnerErrorMessage`); a
   milestone-gone 404 falls through to the page's not-found state. One owner
   request in flight at a time. No status-override control lives here — that
-  ships with 4.4.
+  ships with 4.4. **Deleting** (roadmap 4.7 step 3) is a secondary "Delete
+  milestone" button at the foot of the Details panel under a hairline divider
+  (edit roles, view mode only — never adjacent to Edit/Save), opening the
+  shared ConfirmDialog with the FK-verified consequences — `tasks.milestone_id`
+  is SET NULL (tasks survive unlinked), goal links and progress history
+  cascade, and the server recomputes the linked goals after the delete: the
+  dialog says "<n> tasks will stay…", "unlinked from <g> goals" (goal count
+  from a fresh `GET /api/milestones/{id}/goals?limit=1` on open; a failed read
+  drops the number), "Its progress history is deleted too. This can't be
+  undone." It refuses close while the DELETE is in flight, failures land in its
+  error slot (`milestoneDeleteErrorMessage`); on 204 the app `goto`s
+  `/milestones` with a one-shot flash Banner (`Deleted "<title>".`, handed over
+  through goto's `state` option and dropped from `history.state` at mount so
+  reloads stay quiet), and a 404 takes the same landing with "That milestone
+  no longer exists."
 - **Error pages** — both error boundaries render the shared
   `states/RouteError`, which reads `page.status` and `page.error` from
   `$app/state`: 403 as AccessDenied (the page's own message), 404 with a
