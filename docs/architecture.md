@@ -410,10 +410,36 @@ route group; signed-out screens live in the `(auth)` route group
   tint and a "computed <Label>" note, a "{total} goals" `.fig` count with an
   `aria-live` announcement, deduped "Show more" with in-place retry, and the
   same error/empty states ("No goals yet." / "No goals match." + Clear
-  filters, the 4.3 fix-forward rule). Goal rows anchor to `/goals/{id}` (the
-  detail page lands with the next step of 4.4); there is no progress column
+  filters, the 4.3 fix-forward rule). Goal rows anchor to `/goals/{id}` (see
+  Goal detail); there is no progress column
   (D21 — goals carry no percentage) and no "Add goal" action yet (the write
   path lands with the last step of 4.4).
+- **Goal detail** — roadmap 4.4 step 2 (`(app)/goals/[id]/+page.svelte`), the
+  milestone detail's shape without any write path: read-only for every
+  signed-in role (no `can()` import). The goal is fetched in the browser
+  (`GET /api/goals/{id}`) behind a generation counter with the same cascade —
+  `PageSkeleton`, a not-found `ErrorState` for both a 404 and a malformed id
+  (the path decoder's 400 — no retry, a "← Goals" action),
+  `ErrorState`-with-retry otherwise, the 4.3 fix-forward rule. Two columns at
+  ≥900px (description + milestones main, details a fixed 320px aside via
+  `grid-template-areas`), DOM order stacked details-first below. The Details
+  `<dl>` reports Status (`ui/StatusMark`; for manual goals also `ui/HoldMark`,
+  the 13% pen-blue row tint and the sentence "Set by hand. The computed status
+  is <Label>."), Target date (`fmtDate`), Owner (`personLabel`) and the
+  created/updated stamps (`fmtStamp`, `.fig`) — and no progress row (D21). The
+  main column holds the description as plain text (`pre-wrap`, escaped) or "No
+  description", then `goals/LinkedMilestonesPanel.svelte` over
+  `GET /api/goals/{id}/milestones?limit=50` — its own fetch, its own
+  loading/error/empty states and a generation counter keyed on the goal id
+  alone, so a failed read shows an in-panel "Couldn't load the milestones."
+  with Try again and never fails the page; count-bearing h2, rows reusing the
+  milestones list's table pattern (milestone title anchoring to
+  `/milestones/{id}` with `ui/HoldMark` before it when manual, `ui/StatusMark`
+  plus "computed <Label>" on manual rows, figures-only progress, target date,
+  owner with its deactivated mark), deduped "Show more", empty "No milestones
+  linked yet." — no link, unlink or edit controls yet (the linking step), and
+  no `refreshNonce` (nothing on the page mutates, so the rollup cannot go
+  stale mid-visit).
 - **Milestone detail** — roadmap 4.3 step 2 (`(app)/milestones/[id]/+page.svelte`),
   editable since 4.7 step 2 for edit roles (`can(role, 'edit')`); Read-only sees
   exactly the read-only page — no Edit button, no pickers, nothing editable in
@@ -437,9 +463,9 @@ route group; signed-out screens live in the `(auth)` route group
   neutral `$lib/task-status` label, due date, assignee, the neutral Blocked badge
   while blocked and not Done, "Show more" deduped by id) and
   `milestones/LinkedGoalsPanel.svelte` over `GET /api/milestones/{id}/goals?limit=50`
-  (goal titles deliberately plain text until the goal pages land with 4.4;
-  `ui/StatusMark` with `ui/HoldMark` and "computed <Label>" for manual goals;
-  the owner). LinkedGoalsPanel also takes a `refreshNonce` prop compared
+  (goal titles anchor to `/goals/{id}` since roadmap 4.4 step 2 delivered the
+  goal pages; `ui/StatusMark` with `ui/HoldMark` and "computed <Label>" for
+  manual goals; the owner). LinkedGoalsPanel also takes a `refreshNonce` prop compared
   against a plain seen value (the CommentPanel `discardNonce` pattern): a
   successful milestone save bumps it and the panel silently re-reads the goals
   rollup (rows stay on screen, no skeleton flash, stale responses dropped by

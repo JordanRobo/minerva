@@ -10,9 +10,8 @@
 
 	// Roadmap 4.3 step 2: the milestone detail page's linked-goals panel — the
 	// same containment pattern as the linked-tasks panel (its own fetch, its
-	// own states; a failed read never fails the page). Goal titles are PLAIN
-	// TEXT, not links: the goal pages land with roadmap 4.4, which will turn
-	// each title into one.
+	// own states; a failed read never fails the page). Goal titles are links
+	// to /goals/{id} since roadmap 4.4 step 2 delivered the goal pages.
 	const PAGE_SIZE = 50;
 
 	let {
@@ -118,7 +117,7 @@
 				<li class="goal-row">
 					<span class="goal-title">
 						{#if g.status_source === 'manual'}<HoldMark />{/if}
-						{g.title}
+						<a href="/goals/{g.id}">{g.title}</a>
 					</span>
 					<span class="goal-status">
 						<StatusMark status={g.status} />
@@ -195,7 +194,6 @@
 		min-width: 0;
 	}
 
-	/* Plain text on purpose: the goal pages arrive with roadmap 4.4. */
 	.goal-title {
 		display: inline-flex;
 		align-items: center;
@@ -206,6 +204,10 @@
 		white-space: nowrap;
 		font-size: 14.5px;
 		font-weight: 500;
+	}
+
+	.goal-title a:hover {
+		text-decoration: underline;
 	}
 
 	.goal-status {
