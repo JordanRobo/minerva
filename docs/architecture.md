@@ -399,9 +399,10 @@ route group; signed-out screens live in the `(auth)` route group
   ones, `EmptyState` "No milestones yet." when unfiltered (wearing the Add
   milestone action for edit roles, see "Creating a milestone") and "No
   milestones match." with a "Clear filters" action otherwise.
-- **Milestone detail** — roadmap 4.3 step 2 (`(app)/milestones/[id]/+page.svelte`)
-  is a read-only page, identical for every signed-in role (no `can()` import).
-  The milestone is fetched in the browser (`GET /api/milestones/{id}`) behind a
+- **Milestone detail** — roadmap 4.3 step 2 (`(app)/milestones/[id]/+page.svelte`),
+  editable since 4.7 step 2 for edit roles (`can(role, 'edit')`); Read-only sees
+  exactly the read-only page — no Edit button, no pickers, nothing editable in
+  the DOM. The milestone is fetched in the browser (`GET /api/milestones/{id}`) behind a
   generation counter, with the task detail's cascade: `PageSkeleton`, a not-found
   `ErrorState` for both a 404 and a malformed id (the path decoder's 400 — no
   retry, a "← Milestones" action), and `ErrorState`-with-retry for network and
@@ -410,9 +411,12 @@ route group; signed-out screens live in the `(auth)` route group
   for manual milestones also `ui/HoldMark`, the 13% alert-amber row tint and the
   sentence "Set by hand. The computed status is <Label>."), Progress ("{done} of
   {total} tasks done - {percent}%" in `.fig` or "No tasks yet"), Target date,
-  Owner and the created/updated stamps (`.fig`, `$lib/format.ts` `fmtStamp`).
-  The main column holds the description as plain text (`pre-wrap`, escaped) or
-  "No description", then two panels that each fetch separately so a failed panel
+  Owner and the created/updated stamps (`.fig`, `$lib/format.ts` `fmtStamp`);
+  for edit roles the Owner row is an immediate-save `ui/Select` instead of
+  text, and the Target date row becomes a date input in edit mode (see
+  "Editing a milestone"). The main column holds the description as plain text
+  (`pre-wrap`, escaped) or "No description", then two panels that each fetch
+  separately so a failed panel
   read never fails the page: `milestones/LinkedTasksPanel.svelte` over
   `GET /api/tasks?milestone_id={id}&limit=50` (title anchor to `/tasks/{id}`,
   neutral `$lib/task-status` label, due date, assignee, the neutral Blocked badge
@@ -420,8 +424,13 @@ route group; signed-out screens live in the `(auth)` route group
   `milestones/LinkedGoalsPanel.svelte` over `GET /api/milestones/{id}/goals?limit=50`
   (goal titles deliberately plain text until the goal pages land with 4.4;
   `ui/StatusMark` with `ui/HoldMark` and "computed <Label>" for manual goals;
-  the owner). On task detail in view mode the milestone row links here (see
-  "Task detail").
+  the owner). LinkedGoalsPanel also takes a `refreshNonce` prop compared
+  against a plain seen value (the CommentPanel `discardNonce` pattern): a
+  successful milestone save bumps it and the panel silently re-reads the goals
+  rollup (rows stay on screen, no skeleton flash, stale responses dropped by
+  the panel's own generation counter), while its reset effect still keys on
+  the milestone id alone. On task detail in view mode the milestone row links
+  here (see "Task detail").
 - **Creating a milestone** — roadmap 4.7 step 1: a primary "Add milestone"
   button in the `/milestones` PageHeader actions and the same action on the
   unfiltered empty state, shown only to edit roles (`can(role, 'edit')`),
@@ -444,6 +453,39 @@ route group; signed-out screens live in the `(auth)` route group
   and the panel refuses every close, and a dirty form vetoes closing through
   the shared ConfirmDialog (form resets on any close). On success the panel
   closes and the app `goto`s `/milestones/{new id}`.
+- **Editing a milestone** — roadmap 4.7 step 2: a secondary "Edit" in the
+  detail page's PageHeader actions (edit roles only) opens a form over the
+  shared `Field`/`Input`/`Textarea` parts — title, description, target date —
+  with Save and Cancel in an action row, reusing the create panel's validation
+  and caps (`$lib/milestone-form.ts`). Save is a **direct `PUT
+  /api/milestones/{id}` with no fresh GET beforehand**: unlike the task
+  detail's full-replacement PUT (which carries fields the edit form doesn't
+  show), `MilestoneRequest` carries exactly the three fields this form edits
+  and the handler's `..existing` spread preserves only server-managed state
+  (`status_override`, `owner_id`, `created_at`), so there is no stale client
+  field for a fresh read to protect; blank description/date go out as `null`
+  (omitted means cleared), the automatic status is never sent (D19) and the
+  owner is never part of this PUT. Success replaces the milestone from the
+  recomputed response — a target-date change can flip the StatusMark, the
+  computed sentence, the percent and the page title — re-syncs the response's
+  `owner` into the picker (the server-side spread carries a concurrent owner
+  change through), announces "Saved." in the `aria-live` region and returns
+  focus to the Edit button; failure is one FormAlert with focus through
+  `milestoneSaveErrorMessage` (404 adds a "Back to milestones" link). While
+  saving the fields, Cancel and the owner picker are disabled and
+  `beforeNavigate` refuses in-app navigation; a dirty form vetoes Cancel and
+  navigation through the shared ConfirmDialog ("Discard your changes?"),
+  Discard continuing the vetoed destination. The Owner row in view mode is an
+  immediate-save `ui/Select` for edit roles — "No owner" plus the lazily
+  fetched `GET /api/people`, a deactivated current owner merged in as
+  "<name> (deactivated)" and clearable — writing through `PUT`/`DELETE
+  /api/milestones/{id}/owner`; success announces in the `aria-live` region,
+  and a 404 `user_not_found` or 409 `user_deactivated` rolls the picker back
+  exactly, refreshes the people list and shows one plain-language notice in
+  the under-header `role="alert"` region (`milestoneOwnerErrorMessage`); a
+  milestone-gone 404 falls through to the page's not-found state. One owner
+  request in flight at a time. No status-override control lives here — that
+  ships with 4.4.
 - **Error pages** — both error boundaries render the shared
   `states/RouteError`, which reads `page.status` and `page.error` from
   `$app/state`: 403 as AccessDenied (the page's own message), 404 with a

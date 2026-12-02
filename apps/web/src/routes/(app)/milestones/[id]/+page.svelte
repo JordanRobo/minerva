@@ -1,25 +1,42 @@
 <script lang="ts">
+	import { beforeNavigate, goto } from '$app/navigation';
+	import { tick } from 'svelte';
 	import PageHeader from '$lib/components/ui/PageHeader.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import PageSkeleton from '$lib/components/ui/PageSkeleton.svelte';
 	import ErrorState from '$lib/components/states/ErrorState.svelte';
 	import StatusMark from '$lib/components/ui/StatusMark.svelte';
 	import HoldMark from '$lib/components/ui/HoldMark.svelte';
+	import Field from '$lib/components/ui/Field.svelte';
+	import Input from '$lib/components/ui/Input.svelte';
+	import Select from '$lib/components/ui/Select.svelte';
+	import FormAlert from '$lib/components/ui/FormAlert.svelte';
+	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
 	import LinkedTasksPanel from '$lib/components/milestones/LinkedTasksPanel.svelte';
 	import LinkedGoalsPanel from '$lib/components/milestones/LinkedGoalsPanel.svelte';
 	import { apiRequest } from '$lib/api';
-	import type { Milestone } from '$lib/server/api';
+	import type { Milestone, PersonSummary } from '$lib/server/api';
 	import { statusLabel } from '$lib/status';
 	import { fmtDate, fmtStamp, personLabel } from '$lib/format';
+	import { dateValidationError } from '$lib/task-form';
+	import {
+		milestoneTitleValidationError,
+		milestoneSaveErrorMessage,
+		milestoneOwnerErrorMessage
+	} from '$lib/milestone-form';
+	import { can } from '$lib/permissions';
 	import type { PageProps } from './$types';
 
-	// Roadmap 4.3 step 2: the read-only milestone detail page. Fetched in the
-	// browser (the task detail's pattern) with a generation counter so
-	// navigating between two milestones never shows the other's content. The
-	// linked tasks and goals live in their own panels with their own fetches,
-	// so a failed panel read never fails the page. Identical for every role —
-	// no can(), nothing to gate.
-	let { params }: PageProps = $props();
+	// Roadmap 4.3 step 2: the milestone detail page; roadmap 4.7 step 2 adds
+	// editing for edit roles — title / description / target date through PUT,
+	// and the owner as an immediate-save picker on its dedicated routes (D17).
+	// The task detail page is the pattern: browser fetch with a generation
+	// counter, panels that fail only inside themselves, dirty-form navigation
+	// veto. Read-only users get exactly the 4.3 page — no can(), nothing in the
+	// DOM. There is no status field anywhere: the server computes it (D19);
+	// the manual override arrives with roadmap 4.4.
+	let { data, params }: PageProps = $props();
+	const canEdit = $derived(can(data.user.role, 'edit'));
 
 	let loading = $state(true);
 	let notFound = $state(false);
@@ -30,11 +47,78 @@
 	// changes mid-flight (the task detail's generation-counter idea).
 	let gen = 0;
 
+	// --- Edit mode: title, description, target date (PUT) ---
+	let editing = $state(false);
+	let formTitle = $state('');
+	let formDescription = $state('');
+	let formTargetDate = $state(''); // '' = no target date
+	let titleError = $state<string | null>(null);
+	let dateError = $state<string | null>(null);
+	let saveError = $state<string | null>(null);
+	let saveError404 = $state(false);
+	let saving = $state(false);
+	let alertEl: HTMLDivElement | null = $state(null);
+
+	// --- Owner picker (immediate save on its own endpoints) ---
+	let ownerValue = $state(''); // '' = no owner
+	let pickerPending = $state(false); // one owner request in flight at a time
+	let notice = $state<string | null>(null); // under-header failure region
+	let liveMsg = $state('');
+	let discardOpen = $state(false);
+	// An in-app navigation the dirty form vetoed; Discard continues it. A plain
+	// let — only confirmDiscard reads it, nothing rendered depends on it.
+	let pendingNav: string | null = null;
+
+	// People for the owner picker (active only), fetched on mount for edit
+	// roles — the picker is usable in view mode, before any edit.
+	let people = $state<PersonSummary[]>([]);
+	let peopleLoaded = $state(false);
+	let peopleBusy = $state(false);
+	let peopleError = $state<string | null>(null);
+
+	// Bumped after a successful save: a target-date change can move this
+	// milestone's status and therefore its goals' rollups, so the goals panel
+	// re-reads silently.
+	let goalsNonce = $state(0);
+
+	const ownerOptions = $derived.by(() => {
+		const opts = [
+			{ value: '', label: 'No owner' },
+			...people.map((p) => ({ value: p.id, label: p.display_name }))
+		];
+		// A deactivated current owner is not in /api/people — keep it shown
+		// (and clearable) under its deactivated label.
+		const cur = milestone?.owner;
+		if (cur && !opts.some((o) => o.value === cur.id)) {
+			opts.push({ value: cur.id, label: personLabel(cur) });
+		}
+		return opts;
+	});
+
+	const dirty = $derived(
+		!!milestone &&
+			(formTitle.trim() !== milestone.title ||
+				formDescription !== (milestone.description ?? '') ||
+				formTargetDate !== (milestone.target_date ?? ''))
+	);
+
 	$effect(() => {
 		load(params.id);
 	});
 
+	// The owner picker is usable in view mode, so its data loads on mount.
+	// All four flags guard: a failed fetch must not re-trigger forever (the
+	// AddTaskPanel pattern).
+	$effect(() => {
+		if (canEdit && !peopleLoaded && !peopleBusy && !peopleError) loadPeople();
+	});
+
+	function syncOwner() {
+		ownerValue = milestone?.owner?.id ?? '';
+	}
+
 	async function load(id: string) {
+		exitEdit(); // a new id (or retry) discards any in-flight edit, no confirm
 		const g = ++gen;
 		loading = true;
 		notFound = false;
@@ -46,6 +130,7 @@
 
 		if (res.ok) {
 			milestone = res.data;
+			syncOwner();
 			loading = false;
 		} else if (res.status === 404 || res.status === 400) {
 			// A malformed id is a 400 from the path decoder; both read as "no
@@ -57,13 +142,192 @@
 			loading = false;
 		}
 	}
+
+	async function loadPeople() {
+		if (peopleLoaded || peopleBusy) return;
+		peopleBusy = true;
+		peopleError = null;
+		const res = await apiRequest<PersonSummary[]>('GET', '/api/people');
+		peopleBusy = false;
+		if (res.ok) {
+			people = res.data;
+			peopleLoaded = true;
+		} else {
+			peopleError = "Couldn't load the people list.";
+		}
+	}
+
+	async function refreshPeople() {
+		peopleBusy = true;
+		const res = await apiRequest<PersonSummary[]>('GET', '/api/people');
+		peopleBusy = false;
+		if (res.ok) {
+			people = res.data;
+			peopleLoaded = true;
+			peopleError = null;
+		}
+	}
+
+	// --- edit mode ---
+
+	function enterEdit() {
+		if (!milestone || editing) return;
+		formTitle = milestone.title;
+		formDescription = milestone.description ?? '';
+		formTargetDate = milestone.target_date ?? '';
+		titleError = null;
+		dateError = null;
+		saveError = null;
+		saveError404 = false;
+		notice = null;
+		editing = true;
+		void tick().then(() => document.getElementById('milestone-title')?.focus());
+	}
+
+	function exitEdit() {
+		editing = false;
+		titleError = null;
+		dateError = null;
+		saveError = null;
+		saveError404 = false;
+		discardOpen = false;
+		pendingNav = null;
+	}
+
+	async function save() {
+		if (saving || !milestone) return;
+		saveError = null;
+		saveError404 = false;
+		titleError = milestoneTitleValidationError(formTitle);
+		dateError = dateValidationError(formTargetDate);
+		if (titleError) {
+			document.getElementById('milestone-title')?.focus();
+			return;
+		}
+		if (dateError) {
+			document.getElementById('milestone-target')?.focus();
+			return;
+		}
+		saving = true;
+		// No fresh GET before the PUT (unlike the task detail): MilestoneRequest
+		// carries exactly the three fields this form edits — status is computed
+		// by the server (D19), the owner has its own routes (D17), and omitted
+		// description/target_date read as null (cleared) — so a stale page
+		// cannot revert through this form anything it did not display as
+		// editable. The response is the row after the server recomputed status.
+		const res = await apiRequest<Milestone>('PUT', `/api/milestones/${milestone.id}`, {
+			title: formTitle.trim(),
+			description: formDescription.trim() === '' ? null : formDescription,
+			target_date: formTargetDate === '' ? null : formTargetDate
+		});
+		saving = false;
+		if (res.ok) {
+			milestone = res.data;
+			// The PUT response carries the owner as it stands NOW (the spread
+			// carries it through): re-sync so a concurrent owner change made
+			// after page load cannot leave the picker showing a stale value.
+			syncOwner();
+			exitEdit();
+			notice = null;
+			liveMsg = 'Saved.';
+			goalsNonce += 1; // the rollups may have moved with the status
+			await tick();
+			document.getElementById('milestone-edit-btn')?.focus();
+		} else {
+			saveError404 = res.status === 404;
+			saveError = milestoneSaveErrorMessage(res);
+			await tick();
+			alertEl?.focus();
+		}
+	}
+
+	function cancelEdit() {
+		if (dirty) discardOpen = true;
+		else exitEdit();
+	}
+
+	// In-app navigation away from a dirty form is vetoed and parked; Discard
+	// continues it. While saving, navigation is refused outright. No
+	// beforeunload on purpose — a full reload just drops the draft.
+	beforeNavigate((nav) => {
+		if (saving) {
+			nav.cancel();
+			return;
+		}
+		if (!editing || !dirty) return;
+		nav.cancel();
+		pendingNav = nav.to ? nav.to.url.toString() : null;
+		discardOpen = true;
+	});
+
+	function confirmDiscard() {
+		const dest = pendingNav;
+		exitEdit();
+		if (dest) void goto(dest);
+	}
+
+	// --- owner picker: PUT / DELETE, exact rollback on failure ---
+
+	async function onOwnerPick(v: string) {
+		const m = milestone;
+		if (!m || pickerPending || saving) return;
+		if (v === (m.owner?.id ?? '')) return;
+		pickerPending = true;
+		notice = null;
+		// ownerValue is already v (the pick set it); roll back on failure.
+
+		const res =
+			v === ''
+				? await apiRequest<Milestone>('DELETE', `/api/milestones/${m.id}/owner`)
+				: await apiRequest<Milestone>('PUT', `/api/milestones/${m.id}/owner`, {
+						owner_id: v
+					});
+		pickerPending = false;
+
+		if (res.ok) {
+			milestone = res.data;
+			syncOwner();
+			liveMsg = v === '' ? 'Owner cleared.' : `Owner set to ${res.data.owner?.display_name ?? 'that person'}.`;
+		} else if (res.status === 404 && res.code !== 'user_not_found') {
+			// The milestone itself is gone.
+			ownerValue = m.owner?.id ?? '';
+			milestone = null;
+			loading = false;
+			notFound = true;
+			exitEdit();
+		} else {
+			ownerValue = m.owner?.id ?? ''; // exact rollback
+			// The picked person vanished or was deactivated underneath us —
+			// refresh the list so the stale option disappears.
+			if (res.status === 404 || res.status === 409) void refreshPeople();
+			notice = milestoneOwnerErrorMessage(res);
+		}
+	}
 </script>
 
 {#snippet backToMilestones()}
 	<Button variant="ghost" href="/milestones">← Milestones</Button>
 {/snippet}
 
-<PageHeader title={milestone ? milestone.title : 'Milestone'} secondary={backToMilestones} />
+{#snippet editAction()}
+	<Button id="milestone-edit-btn" variant="secondary" onclick={enterEdit}>Edit</Button>
+{/snippet}
+
+<PageHeader
+	title={milestone ? milestone.title : 'Milestone'}
+	secondary={backToMilestones}
+	actions={canEdit && !editing ? editAction : undefined}
+/>
+
+<!-- Successes announce here; picker failures get the visible notice below (its
+     role=alert already announces). -->
+<div class="vh" aria-live="polite">{liveMsg}</div>
+
+{#if notice}
+	<div class="notices">
+		<FormAlert>{notice}</FormAlert>
+	</div>
+{/if}
 
 {#if loading}
 	<PageSkeleton />
@@ -126,7 +390,20 @@
 				<div class="row">
 					<dt>Target date</dt>
 					<dd>
-						{#if milestone.target_date}
+						{#if editing}
+							<Input
+								id="milestone-target"
+								type="date"
+								bind:value={formTargetDate}
+								disabled={saving}
+								aria-label="Target date"
+								aria-invalid={dateError ? true : undefined}
+								aria-describedby={dateError ? 'milestone-target-error' : undefined}
+							/>
+							{#if dateError}
+								<p class="row-error" id="milestone-target-error">{dateError}</p>
+							{/if}
+						{:else if milestone.target_date}
 							<span class="fig">{fmtDate(milestone.target_date)}</span>
 						{:else}
 							<span class="none">No target date</span>
@@ -136,7 +413,24 @@
 				<div class="row">
 					<dt>Owner</dt>
 					<dd>
-						{#if milestone.owner}
+						{#if canEdit}
+							{#if peopleBusy && !peopleLoaded}
+								<p class="pickers-note">Loading people…</p>
+							{:else if peopleError && !peopleLoaded}
+								<div class="pickers-error">
+									<FormAlert>{peopleError}</FormAlert>
+									<Button variant="secondary" onclick={loadPeople}>Try again</Button>
+								</div>
+							{:else}
+								<Select
+									id="milestone-owner"
+									bind:value={ownerValue}
+									options={ownerOptions}
+									disabled={pickerPending || saving}
+									onchange={onOwnerPick}
+								/>
+							{/if}
+						{:else if milestone.owner}
 							{personLabel(milestone.owner)}
 						{:else}
 							<span class="none">No owner</span>
@@ -155,8 +449,27 @@
 		</aside>
 
 		<section class="panel description-panel" aria-labelledby="milestone-description-heading">
-			<h2 id="milestone-description-heading">Description</h2>
-			{#if milestone.description}
+			<h2 id="milestone-description-heading">{editing ? 'Edit milestone' : 'Description'}</h2>
+			{#if editing}
+				<div class="edit-form">
+					<Field
+						id="milestone-title"
+						label="Title"
+						bind:value={formTitle}
+						error={titleError ?? undefined}
+						disabled={saving}
+					/>
+					<Field
+						id="milestone-description"
+						label="Description"
+						input="textarea"
+						rows={4}
+						bind:value={formDescription}
+						placeholder="Optional details."
+						disabled={saving}
+					/>
+				</div>
+			{:else if milestone.description}
 				<!-- Plain text with line breaks kept; Svelte escapes it, so it is
 				     never rendered as HTML. -->
 				<p class="description">{milestone.description}</p>
@@ -170,10 +483,43 @@
 		</div>
 
 		<div class="linked-goals">
-			<LinkedGoalsPanel milestoneId={milestone.id} />
+			<LinkedGoalsPanel milestoneId={milestone.id} refreshNonce={goalsNonce} />
 		</div>
 	</div>
+
+	{#if editing}
+		<div class="edit-actions">
+			{#if saveError}
+				<div class="save-error">
+					<FormAlert bind:ref={alertEl}>{saveError}</FormAlert>
+					{#if saveError404}
+						<Button variant="ghost" href="/milestones">Back to milestones</Button>
+					{/if}
+				</div>
+			{/if}
+			<div class="edit-buttons">
+				<Button variant="secondary" disabled={saving} onclick={cancelEdit}>Cancel</Button>
+				<!-- Also while an owner request is in flight: the PUT carries the
+				     fields, not the owner, but a half-landed pick is a confusing
+				     thing to save next to (the task detail's rule). -->
+				<Button variant="primary" disabled={saving || pickerPending} onclick={save}>Save</Button>
+			</div>
+		</div>
+	{/if}
 {/if}
+
+<!-- Discard confirm: dirty Cancel and a vetoed in-app navigation share it. -->
+<ConfirmDialog
+	open={discardOpen}
+	title="Discard your changes?"
+	message="What you've changed will be lost."
+	confirmLabel="Discard"
+	onConfirm={confirmDiscard}
+	onClose={() => {
+		discardOpen = false;
+		pendingNav = null;
+	}}
+/>
 
 <style>
 	.detail {
@@ -279,5 +625,59 @@
 		margin: 6px 0 0;
 		font-size: 13.5px;
 		color: var(--minerva-fg-muted);
+	}
+
+	/* Picker loading/retry states in the details rows (the AddTaskPanel
+	   pattern, tokens only). */
+	.pickers-note {
+		margin: 0;
+		font-size: 14px;
+		color: var(--minerva-fg-muted);
+	}
+
+	.pickers-error {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: var(--minerva-space-3);
+	}
+
+	.row-error {
+		margin: 6px 0 0;
+		font-size: 13px;
+		color: var(--minerva-error-text);
+	}
+
+	.edit-form {
+		display: grid;
+		gap: var(--minerva-space-4);
+		margin-top: var(--minerva-space-3);
+	}
+
+	/* The clear action row under the panels while editing. */
+	.edit-actions {
+		display: flex;
+		align-items: center;
+		justify-content: flex-end;
+		flex-wrap: wrap;
+		gap: var(--minerva-space-3);
+		margin-top: var(--minerva-space-4);
+	}
+
+	.save-error {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: var(--minerva-space-3);
+		margin-right: auto;
+	}
+
+	.edit-buttons {
+		display: flex;
+		gap: 10px;
+	}
+
+	.notices {
+		margin-bottom: var(--minerva-space-4);
 	}
 </style>

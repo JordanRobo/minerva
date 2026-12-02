@@ -15,7 +15,11 @@
 	// each title into one.
 	const PAGE_SIZE = 50;
 
-	let { milestoneId, ...rest }: { milestoneId: string } & Record<string, unknown> = $props();
+	let {
+		milestoneId,
+		refreshNonce = 0,
+		...rest
+	}: { milestoneId: string; refreshNonce?: number } & Record<string, unknown> = $props();
 
 	let items = $state<Goal[]>([]);
 	let total = $state(0);
@@ -36,10 +40,16 @@
 		load(milestoneId);
 	});
 
-	async function load(id: string) {
+	// Silent refetch (roadmap 4.7 step 2): after a milestone save re-reads the
+	// rollup without the loading flash; rows stay on screen and a failure
+	// keeps them (the save itself worked — stale beats gone). The gen counter
+	// drops it if a reset or another fetch overtook it.
+	async function load(id: string, silent = false) {
 		const g = ++gen;
-		loading = true;
-		failed = false;
+		if (!silent) {
+			loading = true;
+			failed = false;
+		}
 		const res = await apiRequest<GoalPage>(
 			'GET',
 			`/api/milestones/${encodeURIComponent(id)}/goals?limit=${PAGE_SIZE}&offset=0`
@@ -49,11 +59,22 @@
 		if (res.ok) {
 			items = res.data.items;
 			total = res.data.total;
-		} else {
+		} else if (!silent) {
 			items = [];
 			failed = true;
 		}
 	}
+
+	// The nonce effect compares against a plain seen value (the CommentPanel
+	// discardNonce pattern): the reset effect above keys on milestoneId alone,
+	// so a nonce bump refetches without re-running the id reset.
+	let seenNonce = 0;
+	$effect(() => {
+		const n = refreshNonce;
+		if (n === seenNonce) return;
+		seenNonce = n;
+		load(milestoneId, true);
+	});
 
 	async function showMore() {
 		if (moreBusy || items.length >= total) return;
