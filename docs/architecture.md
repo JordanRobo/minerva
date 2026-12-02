@@ -396,7 +396,8 @@ route group; signed-out screens live in the `(auth)` route group
   "Show more" appends the next page deduped by id only while items < total, with
   its in-place "Couldn't load more." retry keeping loaded rows. States:
   `ErrorState` with retry on first-load failure, an in-region retry on later
-  ones, `EmptyState` "No milestones yet." (no action) when unfiltered and "No
+  ones, `EmptyState` "No milestones yet." when unfiltered (wearing the Add
+  milestone action for edit roles, see "Creating a milestone") and "No
   milestones match." with a "Clear filters" action otherwise.
 - **Milestone detail** — roadmap 4.3 step 2 (`(app)/milestones/[id]/+page.svelte`)
   is a read-only page, identical for every signed-in role (no `can()` import).
@@ -421,6 +422,28 @@ route group; signed-out screens live in the `(auth)` route group
   `ui/StatusMark` with `ui/HoldMark` and "computed <Label>" for manual goals;
   the owner). On task detail in view mode the milestone row links here (see
   "Task detail").
+- **Creating a milestone** — roadmap 4.7 step 1: a primary "Add milestone"
+  button in the `/milestones` PageHeader actions and the same action on the
+  unfiltered empty state, shown only to edit roles (`can(role, 'edit')`),
+  opens `milestones/AddMilestonePanel.svelte` — the shared `ui/SidePanel`
+  modelled on `board/AddTaskPanel` — with title (required, trimmed, client cap
+  200 mirroring the shared task-form rule; the server checks non-blank only),
+  description (`ui/Textarea`), an optional target date (hint "Leave blank if
+  there's no deadline.") and an owner Select ("No owner" plus the active people
+  from `GET /api/people`, fetched lazily with an in-panel loading/retry
+  state). There is no status field: the server computes status (D19) and the
+  create response is re-read after the recompute, so a past target date
+  arrives Off Track. Submit runs client validation first (focus to the first
+  invalid field; Enter in the title submits), then one `POST /api/milestones`
+  (`owner_id` sent only when picked); failures land as ONE plain-language
+  FormAlert with focus — the server's 400 wording verbatim, `user_not_found`
+  → "That person no longer exists.", `user_deactivated` → "That person has
+  been deactivated.", 429 in whole minutes, network and generic, through
+  `$lib/milestone-form.ts` reusing the generic mapping in
+  `$lib/task-form.ts` — while submitting the fields and Cancel are disabled
+  and the panel refuses every close, and a dirty form vetoes closing through
+  the shared ConfirmDialog (form resets on any close). On success the panel
+  closes and the app `goto`s `/milestones/{new id}`.
 - **Error pages** — both error boundaries render the shared
   `states/RouteError`, which reads `page.status` and `page.error` from
   `$app/state`: 403 as AccessDenied (the page's own message), 404 with a

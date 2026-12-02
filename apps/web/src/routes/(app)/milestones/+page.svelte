@@ -8,15 +8,20 @@
 	import ErrorState from '$lib/components/states/ErrorState.svelte';
 	import StatusMark from '$lib/components/ui/StatusMark.svelte';
 	import HoldMark from '$lib/components/ui/HoldMark.svelte';
+	import AddMilestonePanel from '$lib/components/milestones/AddMilestonePanel.svelte';
 	import { apiRequest } from '$lib/api';
+	import { goto } from '$app/navigation';
 	import type { Milestone, MilestonePage } from '$lib/server/api';
 	import { STATUSES, statusLabel } from '$lib/status';
 	import { fmtDate, personLabel } from '$lib/format';
+	import { can } from '$lib/permissions';
+	import type { PageProps } from './$types';
 
 	// Roadmap 4.3 step 1: the read-only milestone list. Fetched in the browser
 	// (the board / detail / admin pattern), filterable by search and effective
-	// status, D16-paginated with "Show more". Identical for every role — no
-	// can(), no controls to gate.
+	// status, D16-paginated with "Show more". The list itself is identical for
+	// every role; 4.7 adds the create path, gated on can(role, 'edit') — the
+	// server still enforces the role.
 	const PAGE_SIZE = 50;
 	const SEARCH_CAP = 100;
 	const DEBOUNCE_MS = 250;
@@ -128,9 +133,21 @@
 		rawQuery = '';
 		statusFilter = '';
 	}
+
+	let { data }: PageProps = $props();
+	const canEdit = $derived(can(data.user.role, 'edit'));
+	let panelOpen = $state(false);
 </script>
 
-<PageHeader title="Milestones" description="The steps that get each goal done." />
+{#snippet addMilestone()}
+	<Button variant="primary" onclick={() => (panelOpen = true)}>Add milestone</Button>
+{/snippet}
+
+<PageHeader
+	title="Milestones"
+	description="The steps that get each goal done."
+	actions={canEdit ? addMilestone : undefined}
+/>
 
 <!-- Result counts announce here after every load. -->
 <div class="vh" aria-live="polite">{liveMsg}</div>
@@ -164,7 +181,10 @@
 			<EmptyState
 				icon="milestone"
 				title="No milestones yet."
-				message="Milestones will appear here once someone creates one."
+				message={canEdit
+					? 'Add your first milestone to get started.'
+					: 'Milestones will appear here once someone creates one.'}
+				actions={canEdit ? addMilestone : undefined}
 			/>
 		{:else if items.length === 0}
 			<EmptyState
@@ -259,6 +279,10 @@
 			{/if}
 		{/if}
 	</section>
+{/if}
+
+{#if canEdit}
+	<AddMilestonePanel bind:open={panelOpen} onCreated={(m) => goto(`/milestones/${m.id}`)} />
 {/if}
 
 <style>

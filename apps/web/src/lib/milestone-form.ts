@@ -1,0 +1,21 @@
+import type { ApiErr } from '$lib/api';
+import { TITLE_MAX, taskWriteErrorMessage } from '$lib/task-form';
+
+// The milestone create panel's wording, kept beside the shared task-form rules
+// it mirrors: the same client title cap (the server checks non-blank only) and
+// the generic 400/404/409/429/network/generic mapping with milestone nouns.
+
+export function milestoneTitleValidationError(title: string): string | null {
+	const t = title.trim();
+	if (t === '') return 'Give the milestone a title.';
+	if (t.length > TITLE_MAX) return `Keep the title under ${TITLE_MAX} characters.`;
+	return null;
+}
+
+export function milestoneCreateErrorMessage(err: ApiErr): string {
+	return taskWriteErrorMessage(err, {
+		notFound: 'That person no longer exists.',
+		permission: "You don't have permission to add milestones.",
+		generic: 'Something went wrong adding the milestone. Please try again.'
+	});
+}
