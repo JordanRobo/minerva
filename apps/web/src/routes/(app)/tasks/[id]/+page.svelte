@@ -578,7 +578,12 @@
 								/>
 							{/if}
 						{:else if task.milestone_id}
-							{milestoneTitle ?? 'Linked milestone'}
+							<!-- View mode only: the row leads to the milestone page (4.3).
+							     The neutral fallback stays the link text while the title
+							     is unknown. -->
+							<a class="milestone-link" href="/milestones/{task.milestone_id}"
+								>{milestoneTitle ?? 'Linked milestone'}</a
+							>
 						{:else}
 							<span class="none">No milestone</span>
 						{/if}
@@ -790,6 +795,20 @@
 	.description {
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
+	}
+
+	/* Underlined even at rest: in a details row this is a link in running
+	   text, and the underline is what says so (the relations panel's
+	   treatment). */
+	.milestone-link {
+		text-decoration: underline;
+		text-decoration-color: color-mix(in oklch, var(--minerva-fg) 40%, transparent);
+		text-underline-offset: 3px;
+		overflow-wrap: anywhere;
+	}
+
+	.milestone-link:hover {
+		text-decoration-color: var(--minerva-fg);
 	}
 
 	.none {

@@ -1,38 +1,38 @@
 ---
 name: Minerva
-description: "The Gate Board — a status-board interface for goal/milestone-first project management: cool neutral ground, ink rules, four signal colours, tabular mono figures."
+description: "The Big Read — a school reading-race thermometer set like a risograph fundraiser poster: sage paper, one green that is brand and progress, round status dots, pen-blue hand marks, tabular mono figures."
 colors:
-  ground: "#f2f3f4"
-  panel: "#ffffff"
-  ink: "#101114"
-  slate: "#5a5f69"
-  ink-line: "#1011141f"
-  accent: "#101114"
+  ground: "#e9ece5"
+  panel: "#fbfcf9"
+  ink: "#161a17"
+  slate: "#55605a"
+  ink-line: "#161a1722"
+  accent: "#2f7d5b"
+  accent-hover: "#276b4e"
   brand-tick: "#2f7d5b"
+  status-on-track: "#2f7d5b"
+  status-at-risk: "#c1841a"
+  status-off-track: "#c0392b"
+  status-complete: "#161a17"
+  manual-pen: "#2c5aa0"
+  error-text: "#c0392b"
+  ground-dark: "#12160f"
+  panel-dark: "#1a201a"
+  ink-line-dark: "#e9ece526"
+  accent-dark: "#4fae83"
   brand-tick-dark: "#5fc192"
-  status-on-track: "#1f7a4d"
-  status-at-risk: "#d99a1b"
-  status-off-track: "#ce2d2d"
-  status-complete: "#101114"
-  alert-amber: "#ffb020"
-  error-text: "#ce2d2d"
-  rail-bg: "#101114"
-  rail-fg: "#f2f3f4"
-  rail-fg-muted: "#a7a9ae"
-  rail-line: "#f2f3f426"
-  ground-dark: "#131417"
-  panel-dark: "#1b1d21"
-  ink-line-dark: "#f2f3f424"
-  rail-bg-dark: "#0c0d0f"
+  status-at-risk-dark: "#e0a83c"
+  status-off-track-dark: "#e0654f"
+  manual-pen-dark: "#7ea6e8"
 typography:
   display:
-    fontFamily: "system-ui, -apple-system, 'Segoe UI', sans-serif"
-    fontWeight: 600
-    letterSpacing: "-0.01em"
+    fontFamily: "'Bricolage Grotesque', system-ui, -apple-system, 'Segoe UI', sans-serif"
+    fontWeight: 700
+    letterSpacing: "-0.015em"
   body:
     fontFamily: "system-ui, -apple-system, 'Segoe UI', sans-serif"
     fontSize: "16px"
-    lineHeight: 1.65
+    lineHeight: 1.6
     fontWeight: 400
   figures:
     fontFamily: "'Spline Sans Mono', ui-monospace, SFMono-Regular, Menlo, monospace"
@@ -44,9 +44,9 @@ typography:
     fontWeight: 600
     letterSpacing: "0.1em"
 rounded:
-  panel: "6px"
+  panel: "10px"
   item: "8px"
-  chip: "10px"
+  pill: "999px"
   circle: "50%"
 spacing:
   "1": "4px"
@@ -65,7 +65,7 @@ components:
     padding: "9px 20px"
     height: "44px"
   button-primary-hover:
-    backgroundColor: "color-mix(in oklch, #101114 88%, black)"
+    backgroundColor: "color-mix(in oklch, #2f7d5b 88%, black)"
   button-secondary:
     backgroundColor: "transparent"
     textColor: "{colors.ink}"
@@ -88,186 +88,200 @@ components:
     backgroundColor: "transparent"
     textColor: "{colors.slate}"
     activeTextColor: "{colors.ink}"
-    activeUnderline: "3px solid {colors.ink}"
-  status-square-on-track:
+    activeUnderline: "hand-drawn marker stroke in {colors.brand-tick}"
+  status-dot-on-track:
     backgroundColor: "{colors.status-on-track}"
+    rounded: "{rounded.pill}"
     size: "10px"
-  status-square-at-risk:
+  status-dot-at-risk:
     backgroundColor: "{colors.status-at-risk}"
+    rounded: "{rounded.pill}"
     size: "10px"
-  status-square-off-track:
+  status-dot-off-track:
     backgroundColor: "{colors.status-off-track}"
+    rounded: "{rounded.pill}"
     size: "10px"
-  status-square-complete:
+  status-dot-complete:
     backgroundColor: "{colors.status-complete}"
+    rounded: "{rounded.pill}"
     size: "10px"
-  status-square-alert:
-    backgroundColor: "{colors.alert-amber}"
-    size: "10px"
+  thermometer-fill:
+    backgroundColor: "{colors.status-on-track}"
+    rounded: "{rounded.pill}"
+    height: "12px"
+  thermometer-fill-slim:
+    backgroundColor: "{colors.status-on-track}"
+    rounded: "{rounded.pill}"
+    height: "7px"
+  hand-mark:
+    backgroundColor: "{colors.manual-pen}"
+    size: "20px"
 ---
 
 # Design System: Minerva
 
 ## Overview
 
-**Creative North Star: "The Gate Board"**
+**Creative North Star: "The Big Read"**
 
-Minerva's interface is a status board, not a dashboard of charts and tables. The term's health is a ranking you watch, not a list you search: cool neutral ground (#F2F3F4) carrying white panels under ink rules, four signal colours for the four statuses, and one reserved amber that holds on rows a person set by hand. Everything numeric — counts, dates, stamps — is set in tabular monospace so columns line up like a departure board; everything verbal is the workhorse system sans. The posture is warm, capable and unfussy: a well-run staff room, with no enterprise overhead in the pixels either.
+Minerva's interface is a reading-race thermometer by the office door, printed like a risograph fundraiser poster. The term's progress is one fill the whole staff watches climb — not a KPI dashboard, not a stat-card row. Sage-tinted paper (#E9ECE5) carries near-white panels (#FBFCF9) under green-black ink (#161A17); one green (#2F7D5B — the wordmark's own tick) is simultaneously the brand and the progress; at-risk ochre and off-track riso red flag trouble; Complete settles into ink itself. Wherever a real percentage exists it renders as a rounded fill bar, and status reads as a filled round dot beside an ink label — legible from across the room.
 
-The Gate Board world lends type, palette, density and its signature moves (the solid status square, the 2px spine, the alert-hold row) — it does not lend layout or controls. The shell is header-plus-nav: an always-ink 56px header bar (wordmark left, account control right) at every width, with the primary navigation as a 48px surface row of text tabs beneath it on desktop and a bottom tab bar below 900px.
+The world is riso print, so its rejections follow from the medium: no gradients, no glass, no gloss, no hard offset shadows — ink sits flat on paper, one colour per pass. And one hue is reserved absolutely: pen-blue (#2C5AA0) is the hand-set mark, the colour a person signs a chart with. It appears nowhere else in the system, and it is never a status hue.
 
-Confirmed visual rejections: no blue anywhere in the system; no gradients, glass or other surface effects; no serif display type; no coloured status text (status is always a solid square beside an ink label); no KPI stat-card rows over chart-and-table compositions.
+The chrome sits on the poster's own stock: the header bar and nav row are paper, not ink — the old ink rail is retired. The one hand-made mark on the chrome is the active tab's green marker underline, drawn as a wobbly masked stroke, not a hard rule.
 
 **Key Characteristics:**
-- Cool neutral ground under ink rules; white panels; one always-ink header bar in both colour modes
-- Status renders as a solid 10px colour square beside an ink small-caps label — never coloured text
-- Tabular mono figures (Spline Sans Mono) on every count, date and stamp
-- One reserved amber (#FFB020) for manually-set rows only — the alert hold
-- Complete is set in ink itself (paper in dark mode); settled reads neutral-final
-- Flat panels with 1px ink-tinted borders; the system's one thick line is the 2px spine under the board's column heads
+- Sage paper ground, near-white panels, green-black ink; flat riso colour, no effects
+- One green carries brand and progress — the wordmark tick, the primary block, the On Track dot, the healthy fill
+- Status renders as a filled 10px round dot beside an ink small-caps label — never coloured text
+- Progress is a rounded fill bar (the thermometer) driven by real counts, tinted by effective status
+- A hand-set status is marked in pen-blue — a hand-drawn stroke plus a faint row wash; the hue exists nowhere else
+- Bricolage Grotesque display headings, system sans body, Spline Sans Mono tabular figures on every count, date and stamp
+- Fully-round dots, chips and fills; 10px panel radii; every rule a 1px hairline
 
 ## Colors
 
-A cool neutral ground carrying ink rules and exactly five saturated colours — four status signals, one reserved amber — plus the wordmark's green tick.
+Sage paper under green-black ink with exactly four signal hues, one reserved pen hue, and one green doing double duty as brand and progress.
 
 ### Primary
-- **Ink Block** (#101114): primary actions are a solid ink block with a paper label (label set at 18px — the accent never carries small text); also the focus outline colour. In dark mode it inverts to a paper block (#F2F3F4) with an ink label.
-- **Brand Tick** (#2F7D5B on light; #5FC192 on the ink header and in dark mode): the wordmark's tick only — brand artwork, never an interface accent and never a status signal. It sits close to On Track's green, so it must never appear beside status squares as if it were one, and is never recoloured.
+- **Riso Green** (#2F7D5B; dark mode #4FAE83, hover #276B4E / #5CBF92): the primary action is a solid green block with a paper label; the wordmark's tick; the On Track dot; the healthy thermometer fill. Brand and progress are literally one token (`--minerva-accent` and `--minerva-brand-tick` share the value on light; the dark tick lifts further, to #5FC192). The label on the block is panel surface — white on green in light mode, near-black on green in dark mode. This same green is the active-tab marker underline and the avatar's tint.
+- **Focus and selection stay green**: the focus ring is a 2px Riso Green outline; text selection is a 26% green wash. No fourth accent exists.
 
 ### Secondary (the board's signal colours)
-- **On Track** (#1F7A4D): status square and tint for healthy items.
-- **At Risk** (#D99A1B): status square and tint for items behind schedule.
-- **Off Track** (#CE2D2D): status square and tint for items past target or failing; also the hue of semantic error copy (see below).
-- **Complete** (= ink #101114; paper in dark mode): set in ink itself — settled reads neutral-final. The world has no blue, so Complete never gets one.
+- **On Track** (= Riso Green #2F7D5B; dark #4FAE83): the healthy dot and default fill.
+- **At Risk Ochre** (#C1841A; dark #E0A83C): muted riso ochre, not a bright amber — a poster's second pass.
+- **Off Track Riso Red** (#C0392B; dark #E0654F): status square-turned-dot and fill tint; also the hue of semantic error copy (see below).
+- **Complete** (= ink #161A17; paper #E9ECE5 in dark mode): settled reads neutral-final; the world spends no colour on finished work.
 
 ### Tertiary
-- **Alert Amber** (#FFB020): reserved exclusively for rows a person set by hand (manual status overrides) — the alert hold. Never for decoration, warnings or errors.
+- **Pen Blue** (#2C5AA0; dark #7EA6E8): the hand-set mark exclusively — the HoldMark stroke, the manually-set row wash, the "N by hand" note. It means exactly one thing: a person set this by hand. It is never a status hue, never an accent, never decoration.
 
 ### Neutral
-- **Ground** (#F2F3F4): page canvas; cool neutral, not warm. Dark mode: #131417.
-- **Panel** (#FFFFFF): boards, cards and panels. Dark mode: #1B1D21.
-- **Ink** (#101114): body text, headings, rules, the Complete square; dark surfaces. In dark mode foreground becomes paper #F2F3F4.
-- **Slate** (#5A5F69): secondary text, small-caps column heads and metadata. Dark mode: #9CA1AB.
-- **Ink line** (ink at 12% on light, `#1011141f`; paper at 14% on dark, `#f2f3f424`): all rules and dividers — 1px.
-- **Ink rail** (#101114 with paper text #F2F3F4, muted #A7A9AE, hairlines paper at 15% `#f2f3f426`): the header bar at every width — the navigation's chrome; dark in both modes. Dark mode: #0C0D0F, so it stays darker than the page.
+- **Paper Ground** (#E9ECE5): page canvas — sage-tinted, warm-neutral riso stock. Dark mode: deep green-slate #12160F.
+- **Panel** (#FBFCF9): boards, cards, tables and the header bar — the poster's highlight white. Dark mode: #1A201A.
+- **Ink** (#161A17): body text, headings, rules, the Complete dot. In dark mode the foreground is chalk #E9ECE5.
+- **Slate** (#55605A): secondary text, small-caps heads and metadata. Dark mode: #9FA9A0.
+- **Ink line** (ink at ~13% on paper, `#161A1722`; paper at ~15% on dark, `#E9ECE526`): every rule and divider — all of them 1px.
 
-**Error copy.** Semantic error text is the Off Track hue — pure #CE2D2D in light mode, lifted to 55% red / 45% foreground in dark mode so small text clears 4.5:1 on the near-black ground. Status squares keep the pure hue in both modes.
+**Error copy.** Semantic error text is the Off Track hue — pure #C0392B in light mode, lifted toward foreground in dark mode (`color-mix(in oklch, … 65%, fg)`) so small text clears 4.5:1 on the dark ground. Status dots and fills keep the pure hue in both modes.
 
 ### Named Rules
-**The No Blue Rule.** The world has no blue. There is no blue accent, link, status or focus colour; Complete is ink itself. Do not introduce one.
+**The One Green Rule.** Brand and progress are the same green. The tick colour appears on the wordmark, the primary block, the On Track dot and the healthy fill — and nowhere as a third meaning. The wordmark's artwork is never recoloured, and the tick never appears beside status dots as if it were one.
 
-**The Square-Beside-the-Label Rule.** A status always renders as a solid 10px colour square beside an ink small-caps label — never as coloured text. The square carries the hue; the words stay ink (or slate).
+**The Hand-Set Rule.** Pen-blue means exactly one thing: a person set this by hand. It renders as the hand-drawn HoldMark stroke over a faint pen-blue wash on the row (10–13% over the panel), with the computed status still shown alongside in mono ("computed On Track"). The hue appears in no other context — never as accent, warning, link or decoration.
 
-**The Alert-Hold Rule.** Amber #FFB020 means exactly one thing: a person set this by hand. It appears on manually-set rows (amber square plus a 13% amber row tint) and nowhere else — never as decoration, warning or error colour.
+**The Round-Dot Rule.** Status is a filled 10px round dot beside an ink small-caps label — never coloured text, never a sharp square. The dot carries the hue; the words stay ink (or slate); the dot is `aria-hidden` and the words carry the meaning.
 
 ## Typography
 
-**Display Font:** system sans (`system-ui, -apple-system, "Segoe UI", sans-serif`)
-**Body Font:** the same system sans — one workhorse face for all words
+**Display Font:** Bricolage Grotesque (self-hosted variable file, weights 200–800; fallbacks `system-ui, -apple-system, "Segoe UI", sans-serif`)
+**Body Font:** system sans (`system-ui, -apple-system, "Segoe UI", sans-serif`) — one workhorse face for all words
 **Label/Mono Font:** Spline Sans Mono (self-hosted via @fontsource; fallbacks `ui-monospace, SFMono-Regular, Menlo, monospace`), tabular figures, weights 400/500/600 only
 
-**Character:** A single sans does all the talking in plain, direct sentences; the mono is not a costume for prose but the board's figure face — counts, dates and stamps that must line up. Newsreader appears exactly once: as official brand artwork (the wordmark), never as interface type.
+**Character:** Bricolage Grotesque is the poster voice — warm, slightly quirky, set tight and heavy on every heading and poster title; the system sans does the plain work of prose; the mono is not a costume but the ledger face — counts, dates and stamps that must line up. Newsreader appears exactly once: as official brand artwork (the wordmark SVG), never loaded as an interface font.
 
 ### Hierarchy
-- **Headline** (600, 27px desktop / 21px mobile, line-height 1.15, -0.01em): page titles via the shared header; all headings h1–h6 are weight 600 with -0.01em tracking and balanced text wrap.
-- **Board figure** (Spline Sans Mono 600, 34px desktop / 26px mobile, line-height 1, tabular): the large rollup counts. Every count, date and stamp uses this face — the `.fig` utility applies `font-variant-numeric: tabular-nums`.
-- **Body** (400, 16px, line-height 1.65): prose, descriptions, row titles (row titles at 14.5px/500).
-- **Label** (600, 10.5–12px, uppercase, tracked 0.08–0.14em, slate): small-caps column heads, kind tags, group labels and the board foot stamp.
+- **Headline** (Bricolage Grotesque 700, 27px desktop / 21px mobile, line-height 1.15, -0.01em): page titles via the shared PageHeader; all headings h1–h6 are Bricolage 700 with -0.015em tracking and balanced wrap (base layer).
+- **Poster figure** (Spline Sans Mono 500, 22px, line-height 1, tabular): the thermometer totals on the dashboard. Headline bar titles take Bricolage 700 17px.
+- **Body** (400, 16px, line-height 1.6): prose, descriptions, row titles (row titles at 14.5px/500).
+- **Label** (600, 10.5–12px, uppercase, tracked 0.08–0.14em, slate): column heads, kind tags, legend items, the board foot stamp.
 
 ### Named Rules
-**The Tabular Figures Rule.** Every count, date and stamp is Spline Sans Mono with tabular figures — never proportional numerals in a sans face, and never mono used to dress up prose.
+**The Tabular Figures Rule.** Every count, date and stamp is Spline Sans Mono with tabular figures (the `.fig` utility) — never proportional numerals in a sans face, and never mono used to dress up prose. Milestone tags and other word-content stay in the slate sans.
 
 **The Wordmark-Only Newsreader Rule.** Newsreader is official artwork, not an interface font: the brand wordmark ships as path-based SVG so it cannot drift, and the typeface itself is not loaded in the app. Font-detector warnings about overused serifs are false positives here — do not "fix" the wordmark into a UI face, and never use Newsreader for headings or body.
 
 ## Layout
 
-One breakpoint: 900px. The shell is a column that alone scrolls its content (the shell is 100dvh with overflow hidden): a 56px ink header bar at every width, and beneath it — above 900px — a 48px surface nav row of text tabs; below 900px the same bar acts as the top bar and a 64px bottom tab bar (plus safe-area inset) takes over navigation. The content column is capped at 1200px, centred, padded 24px on desktop and 16px on mobile.
+One breakpoint: 900px. The shell is a column that alone scrolls its content (100dvh, overflow hidden): a 56px paper header bar at every width, and beneath it — above 900px — a 48px paper nav row of text tabs over a 1px bottom rule; below 900px the header keeps its place and a 64px bottom tab bar (plus safe-area inset) takes over navigation. The content column is capped at 1200px (`--minerva-shell-page-max`), centred, padded 24px on desktop and 16px on mobile.
 
-The board composes in fixed columns: the rollup grid is a 132px kind-label column plus four equal status columns; the manually-set list is 96px (date) / fluid (title) / 248px (status). Below 900px the rollup drops its label column (the kind label spans a row above four aligned columns, and the status heads stack square-over-label centred), and manual rows stack date-and-status over the title. Wide content scrolls sideways inside its own box; the page never grows sideways.
+The dashboard board is one surface panel stacked in reading order: the headline distance bar, the four-dot legend, the two segmented thermometers, the manually-set list, and a mono today-stamp foot. The task board composes in four columns of `minmax(240px, 1fr)` and fills the shell's height at ≥900px (each column scrolls under its sticky head); below 900px it gives way to a Bits UI tab strip. Tables are semantic with visually hidden headers and stack into labelled cards below 900px. Wide content scrolls sideways inside its own box (`.h-scroll`); the page never grows sideways.
 
 Spacing runs on a 4px base grid (scale steps 4/8/12/16/20/24/32/48); controls are 44px tall.
 
 ### Named Rules
-**The Ink-Rail Rule.** The header bar — the navigation's chrome — is ink in both colour modes; the page's light/dark state is a property of the content, never of the chrome. Dark mode follows the OS (`prefers-color-scheme`) with no manual toggle and no storage; do not add one.
+**The Poster-Stock Chrome Rule.** The header and nav sit on the page's own stock — paper in light, deep green-slate in dark — and follow the colour scheme like everything else. There is no always-ink chrome. Dark mode follows the OS (`prefers-color-scheme` via the `.dark` class) unless the account menu pins it: its Appearance segmented control (System / Light / Dark) persists `minerva-theme` to localStorage, the pre-paint script in `app.html` applies the stored choice before first paint, and System restores live OS-following.
 
 ## Elevation & Depth
 
-Flat by tonal layering: the ground, panels and header bar are three distinct values in each mode (dark mode's header bar #0C0D0F sits darker than its ground #131417, which sits darker than its panels #1B1D21), and 1px ink-tinted borders do most of the separation. Shadows appear only twice: a hairline lift under resting panels, and a soft shadow for floating layers (popovers, the mobile sheet). No hard offset shadows, no ambient glows, no effects on brand marks.
+Flat by tonal layering: ground, panel and ink are three distinct values in each mode, and 1px ink-tinted hairlines do most of the separation. The riso medium forbids effects — shadows appear exactly twice: a hairline lift under resting panels, and a soft shadow for floating layers (popovers, menus, the mobile sheet). No hard offset shadows, no ambient glows, no gradients or gloss on anything.
 
 ### Shadow Vocabulary
-- **Panel lift** (`box-shadow: 0 1px 3px color-mix(in oklch, var(--minerva-fg) 6%, transparent)`): resting board panels — a hint of separation from the ground, nothing more.
+- **Panel lift** (`box-shadow: 0 1px 3px color-mix(in oklch, var(--minerva-fg) 6%, transparent)`): resting board panels, column cards and tables — a hint of separation from the ground, nothing more.
 - **Floating layer** (`box-shadow: 0 12px 32px color-mix(in oklch, var(--minerva-fg) 14%, transparent)`): popover menus and the mobile bottom sheet only.
 
 ### Named Rules
-**The Flat-By-Default Rule.** Surfaces are flat at rest; the two shadows above are the entire shadow vocabulary. Depth that needs to be louder is drawn as a rule (see the Spine), not a shadow.
+**The Flat-By-Default Rule.** Surfaces are flat at rest; the two shadows above are the entire shadow vocabulary. Depth that needs to be louder comes from a fill climbing, not from a drop shadow.
 
 ## Shapes
 
-Corners are gently rounded and role-assigned: 6px (`--minerva-radius`) for panels, cards, buttons, inputs and floating layers; 8px for interactive items inside menus (menu items, close buttons); 10px for the header user chip; full circles for avatars. The nav row's text tabs carry no radius — their active state is a 3px underline, not a shape. Status squares are deliberately sharp — solid 10×10px with no radius, the one hard-edged geometry in the system. Borders are 1px ink-tinted (12% ink on light, 14% paper on dark) throughout.
-
-The board's spine is the system's only thick line: a 2px solid ink rule under the board's column heads — the dashboard rollup's and the task board's alike; on the task board's mobile layout the tab strip carries it. Everything else — row dividers, panel edges, separators — is 1px.
+The poster's geometry is round: fully-round dots, chips and fills (`--minerva-radius-pill`, 999px), circular avatars, 10px radii (`--minerva-radius`) on panels, cards, buttons, inputs and floating layers, 8px on interactive items inside menus. The old gate-board square is retired — the status mark softened into the thermometer's own round geometry, and no sharp status shape returns. Borders are 1px ink-tinted (13% ink on paper, 15% paper on dark) throughout; every rule in the system is a hairline — the old 2px spine is gone, replaced under the column heads by the same 1px rule as everywhere else. Browser surfaces (selection, scrollbars) are themed from the palette, never left at defaults.
 
 ### Named Rules
-**The Spine Rule.** The one thick line in the system is the 2px solid ink rule under the board's small-caps column heads. Do not thicken other rules or add a second heavy line; hierarchy comes from the spine plus tonal steps.
+**The Hairline-Only Rule.** One weight of line exists: the 1px ink-tinted hairline. Hierarchy comes from fills, tonal steps and the round dots, never from a thickened rule.
 
 ## Components
 
 ### Buttons
-- **Shape:** 6px radius, 44px min-height, built on Bits UI's headless Button (the house rule for all interactive primitives).
-- **Primary:** solid ink block with a paper label set at 18px (padding 9px 20px); inverts to a paper block with an ink label in dark mode. Hover darkens the block to 88% accent mixed with black; active presses down 1px.
-- **Secondary:** transparent with a 1px ink-tinted border, ink text at 14.5px/500; hover tightens the border to full ink. The default variant.
+- **Shape:** gently rounded (10px, `--minerva-radius`), 44px min-height, built on Bits UI's headless Button (the house rule for all interactive primitives).
+- **Primary:** solid Riso Green block with a paper label set at 18px (padding 9px 20px); in dark mode the green lifts and the label becomes the dark ground. Hover darkens the block (88% accent mixed with black); active presses down 1px.
+- **Secondary:** transparent with a 1px ink-tinted border, ink text at 14.5px/500; hover tightens the border to full ink. The default variant — and the house hover contract the board's cards extend.
 - **Ghost:** borderless, 8px 10px padding; hover tints the background 6% foreground.
-- **Focus / Disabled:** 2px solid accent outline with 2px offset (paper in dark mode); disabled drops opacity to 0.55 and removes pointer events.
+- **Focus / Disabled:** 2px solid green outline with 2px offset; disabled drops opacity to 0.55 and removes pointer events.
 
 ### Inputs / Fields
-- **Style:** panel background, 1px ink-tinted border, 6px radius, 44px min-height, 15px text; placeholder in slate.
-- **Focus:** 2px accent outline plus the border moving to full accent — a ring, not a glow.
+- **Style:** panel background, 1px ink-tinted border, 10px radius, 44px min-height, 15px text; placeholder in slate.
+- **Focus:** 2px green outline plus the border moving to green — a ring, not a glow.
 - **Invalid:** `aria-invalid` moves the border to the accent (error *copy* uses the error-text colour; see Colors).
 
 ### Navigation
-- **Header bar (all widths):** ink in both modes; wordmark left, account control right. On desktop the user chip (30px avatar, name at 13px/500, role in small caps) opens a popover menu — a Bits UI Popover with disclosure semantics (aria-expanded on the trigger, not role="menu"), Escape/outside-click closing and focus return to the trigger; below 900px the chip gives way to an avatar button.
-- **Nav row (desktop, ≥900px):** a 48px surface strip under the bar with a 1px bottom rule; text-only tabs at 14px in slate — hover moves to ink, active holds ink at weight 600 plus a 3px ink underline. Two nav landmarks ("Primary" and "Admin"); the single Admin entry appears for admins only, set off by extra air rather than a label.
-- **Mobile (<900px):** a 64px bottom tab bar on the panel surface (icon over a 10.5px label, plus an Admin tab for admins; active is ink at 600 with the icon in the accent); the avatar button opens a bottom sheet (Bits UI Dialog) with account details, admin entry and sign out.
-- **Focus:** header controls take a 2px paper outline (the base accent ring would be ink on ink there); nav tabs and everything else take the standard 2px accent ring.
+- **Header bar (all widths):** paper stock in both modes; wordmark left, account control right. On desktop the user chip (30px circular avatar tinted 14% green with green initials, name at 13px/500, role in small caps) opens a Bits UI Popover with disclosure semantics (aria-expanded on the trigger, Escape/outside-click closing, focus return); below 900px the chip gives way to an avatar button opening the bottom sheet.
+- **Nav row (desktop, ≥900px):** a 48px paper strip with a 1px bottom rule; text-only tabs at 14px in slate — hover moves to ink; the active tab holds ink at weight 600 and wears the hand-drawn marker underline in the brand green (`.hand-underline`, a masked wobbly stroke whose colour tracks a token). Two nav landmarks ("Primary" and "Admin"); the single Admin entry appears for admins only, set off by extra air rather than a label.
+- **Mobile (<900px):** a 64px bottom tab bar on the panel surface (icon over a 10.5px label, plus an Admin tab for admins; active is ink at 600 with the icon in green); the avatar button opens a bottom sheet (Bits UI Dialog) with account details, admin entry and sign out.
 
-### Status Square & Label (signature)
-A solid 10×10px square in the status hue beside an ink small-caps label (11–12px/600, tracked, uppercase). On Track #1F7A4D, At Risk #D99A1B, Off Track #CE2D2D, Complete = ink (paper in dark). The square is `aria-hidden`; the words carry the meaning for assistive tech. Never recolour the label to match the square.
+### Status Dot & Label (signature)
+A filled 10px round dot in the status hue beside an ink small-caps label (11–12px/600, tracked, uppercase). On Track green, At Risk ochre, Off Track riso red, Complete = ink (paper in dark). The dot is `aria-hidden`; the words carry the meaning for assistive tech. Never recolour the label to match the dot.
 
-**Task Board column heads (the same signature on /tasks).** Each column head carries the square beside its small-caps label in a ramp that reads as work committed: **Backlog** = the hollow square (1px ink-line outline — the one documented exception to "solid": nothing is committed yet), **To do** = slate, **In progress** = the On Track green, **Done** = the Complete ink. Green appears exactly once on the board, on the column where work is live; the words still carry the meaning and amber stays reserved for manual rows — the task ramp borrows no health hues beyond green and adds none.
+**Task Board column heads (the same signature on /tasks).** Each column head carries the dot beside its small-caps label and mono total in a ramp that reads as work filling: **Backlog** = the hollow dot (1px ink-line ring — the one documented exception to "filled": nothing has gone in yet), **To do** = slate, **In progress** = the On Track green, **Done** = the Complete ink. Green appears exactly once on the board, on the column where work is live; the words still carry the meaning and pen-blue stays reserved for hand-set rows — the task ramp borrows no health hues beyond green and adds none.
+
+### Thermometer Fill (signature)
+The product's signature move: a fully-round track with a bar driven by `--pct` and tinted by `--fill` (`base.css` `.fill` / `.fill-bar`). The fill takes the effective status hue — on-track keeps the default green, at-risk ochre, off-track red, complete settles to ink. Three heights: 16px for the dashboard headline and composition bars, 12px standard, 7px slim (`.fill--slim`) for table rows. The bar animates its width over 0.3s ease-out; a real percent always has words beside it (`.prog` pairs the slim fill with a "3 of 10 tasks — 30%" mono line, the bar `aria-hidden`; a lone bar carries `role="img"` with a full aria-label). Fills are driven by real counts only — milestone percents from task counts, the headline goal bar by elapsed share of its start→target window — never decorative.
+
+### Dashboard Big Read (signature screen)
+The dashboard panel opens on the term's next dated commitment as one wide fill climbing toward its date flag (the soonest dated, unsettled item headlines; completed work is settled, never climbing), the four status dots as a legend, then one segmented composition thermometer per entity type — each segment's width the true share of that type's real status counts (min segment 6px, 2px panel seams between), the total as a 22px mono figure with an optional pen-marked "N by hand". Below: the manually-set list — pen-marked rows on a 10% pen-blue wash with the computed status in mono — and today's stamp in mono small caps at the panel foot. Milestone list and detail rows carry the same language at 7px slim fills.
+
+### Hand-Set Row (signature)
+A manually-set row keeps the pen-blue hold: a faint wash (10–13% manual over the panel), the HoldMark's hand-drawn 20px pen stroke before the title, and the status as its normal dot-and-label with the automatic status alongside in small mono ("computed On Track"). The row is how a reader sees that a person touched this — computed progress looks like progress (green/ochre/red/ink), human touches look like human touches (pen).
 
 ### Task Board Column
-A column card of the /tasks board: the small-caps head (status square + label + mono total) sits over the 2px spine; cards carry the title — underlined on hover, it is the card's only route to the detail page — the milestone tag (flag glyph + title in the meta row's muted slate sans, never mono, truncated before it wraps), the mono due date, the assignee and the neutral Blocked badge. A successful move answers with a one-shot Undo row in the notice slot — surface, hairline, one ghost action; the undo re-runs the move path and is itself undoable once. The ⋮ control on a card opens the Move menu: dots mean menu, and direction glyphs never double as the affordance for navigation. Cards are quiet at rest and answer under the pointer: the hairline tightens to full ink on hover (the Secondary-button treatment extended), the ⋮ rises to ink with it, and a movable card carries the grab cursor — the drag surface says so. The board's one authored moment is the landing: after a move or create the card takes a brief ink wash that fades back to paper while the column scrolls the shortest distance that brings it into view. Below 900px the column grid gives way to the tab strip, which carries the spine and each column's square; the panel's own column head is hidden there — the tab already wears the identity.
-
-### Board Rollup Cell
-One cell per status per kind: a large tabular figure (34px/600 mono, 26px mobile) with an optional sub-count beneath in 11.5px slate mono ("1 by hand"). Cells share fixed columns so figures align vertically across the Goals and Milestones rows.
-
-### Alert-Hold Row (signature)
-A manually-set row keeps the amber tint: 13% alert-amber background over the panel, an amber square before the kind tag (Goal/Milestone in small caps), the title at 14.5px/500, and the status as its normal square-and-label with the automatic status alongside in small mono ("computed On Track"). The row is how a reader sees that a person touched this — the hold does not fade or change with the underlying status.
+A rounded 10px column card of the /tasks board: the small-caps head (round dot + label + mono total) sits over the 1px hairline; cards on the ground tint inside the panel carry the title — underlined on hover, it is the card's only route to the detail page — the milestone tag (flag glyph + title in the meta row's muted slate sans, never mono, truncated before it wraps), the mono due date, the assignee and the neutral Blocked badge. A successful move answers with a one-shot Undo row in the notice slot — surface, hairline, one ghost action; the undo re-runs the move path and is itself undoable once. The ⋮ control on a card opens the Move menu: dots mean menu; direction glyphs never double as the affordance for navigation. Cards are quiet at rest and answer under the pointer: the hairline tightens to full ink on hover (the Secondary-button treatment extended), the ⋮ rises to ink with it, and a movable card carries the grab cursor — the drag surface says so. The board's one authored moment is the landing: after a move or create the card takes a 700ms ink wash that fades back while the column scrolls the shortest distance that brings it into view; reduced-motion drops it. Below 900px the column grid gives way to a tab strip wearing the round dots and the active tab's hand-marker underline; the panel's own column head is hidden there — the tab already wears the identity.
 
 ### Page Header
-Title (27px/600) over an optional one-line description in 13.5–14.5px slate, with actions top-right when the role allows them; wraps on narrow screens. Pages that have no permitted action render no action slot at all.
+Bricolage title (27px/700 desktop, 21px mobile) over an optional one-line description in 13.5–14.5px slate, with actions top-right when the role allows them; wraps on narrow screens. Pages that have no permitted action render no action slot at all.
 
 ### Wordmark (signature)
-Official artwork from `/static` — path-based SVG (lowercase "minerva" in Newsreader Medium with the v drawn as a green swoosh tick), never retyped in CSS. The favicon is the tick alone on an ink square. The full mark renders at 21px in the header bar at every width and 28px on auth screens; the reversed (paper letters, light-green tick) variant shows on the ink header and in dark mode. Clear space is half the height of the lowercase n (about 31% of the logo height) on every side, scaling with the logo. Minimum size: wordmark 96 px on screen / 25 mm in print; the favicon file at 16–32 px. One-colour black, white and ink versions exist for single-colour print. Approved logo backgrounds are ground (#F2F3F4), white and ink (reversed artwork). Never stretch, rotate, outline or add effects.
+Official artwork from `/static` — path-based SVG (lowercase "minerva" in Newsreader with the v drawn as a green swoosh tick), never retyped in CSS. The favicon is the tick alone. The mark renders at 21px in the header bar at every width and 28px on auth screens; the artwork now sits on paper stock and follows dark mode by swapping to its reversed variant (`html.dark`). Clear space is half the height of the lowercase n on every side, scaling with the logo; minimum size 96px on screen. Never stretch, rotate, outline or add effects.
 
 ## Do's and Don'ts
 
 ### Do:
 - **Do** take every colour from the `--minerva-*` tokens (light + `.dark`); stylesheets hold tokens only — no raw colours in component CSS.
-- **Do** render status as a solid 10px square beside an ink small-caps label, per The Square-Beside-the-Label Rule.
-- **Do** set every count, date and stamp in Spline Sans Mono with tabular figures (the `.fig` utility).
-- **Do** keep the primary action a solid ink block with a paper label at 18px+, inverting to paper/ink in dark mode.
-- **Do** use amber #FFB020 only on rows a person set by hand — square plus 13% row tint, with the computed status shown alongside.
-- **Do** keep the header bar ink in both colour modes and follow `prefers-color-scheme` (no toggle, no storage).
+- **Do** render status as a filled 10px round dot beside an ink small-caps label, per The Round-Dot Rule.
+- **Do** render any real percentage as a rounded fill bar tinted by effective status, always with its numbers in words (a `.prog` line or an aria-label), per the thermometer language.
+- **Do** set every count, date and stamp in Spline Sans Mono with tabular figures (the `.fig` utility), and keep prose (milestone tags, names) in the slate sans.
+- **Do** keep the primary action a solid Riso Green block with a paper label at 18px+, inverting per the dark tokens.
+- **Do** use pen-blue (#2C5AA0 / #7EA6E8) only on rows a person set by hand — HoldMark stroke plus faint row wash, with the computed status shown alongside.
+- **Do** mark the active tab with the hand-drawn green marker underline (`.hand-underline`, colour via `--hu-color`), never a hard ink bar.
+- **Do** keep chrome on the poster's stock and follow `prefers-color-scheme` (no toggle, no storage).
 - **Do** use Bits UI for any new interactive primitive and style it on the tokens; keep wrapper component props stable.
-- **Do** honour `prefers-reduced-motion` — the base layer already kills all animation and transition under it.
+- **Do** honour `prefers-reduced-motion` — the base layer already kills all animation and transition under it, including the card-landing wash and the fill-width transition.
 
 ### Don't:
-- **Don't** introduce blue anywhere — no blue accent, link, status or focus colour (The No Blue Rule).
-- **Don't** set status text in the status hue; the words stay ink or slate and the square carries the colour.
-- **Don't** use amber for decoration, warnings, validation or anything other than manually-set rows (The Alert-Hold Rule).
-- **Don't** use Newsreader outside the wordmark — no serif display, headings or body in it (The Wordmark-Only Newsreader Rule); detector "overused font" warnings on it are false positives.
-- **Don't** add gradients, glass, glow effects or hard offset shadows; the two-entry shadow vocabulary is closed.
-- **Don't** thicken rules beyond the 2px board spine, or add a second heavy line (The Spine Rule).
-- **Don't** recolor, stretch, rotate, outline or retype the wordmark, or redraw the tick on its own; its only colour is the green tick.
+- **Don't** set status text in the status hue; the words stay ink or slate and the dot carries the colour.
+- **Don't** use pen-blue for anything other than the hand-set mark — never as accent, link, warning or decoration (The Hand-Set Rule).
+- **Don't** reintroduce sharp status squares or the old 2px ink spine; dots are round and every rule is a 1px hairline.
+- **Don't** use gradients, glass, gloss, glows or hard offset shadows; the two-entry shadow vocabulary is closed and ink sits flat.
+- **Don't** drive a fill bar from anything but real data (task counts, elapsed window share); a decorative progress bar breaks the one promise the world makes.
+- **Don't** use Newsreader outside the wordmark — no serif display, headings or body in it (The Wordmark-Only Newsreader Rule); detector "overused font" warnings on the wordmark are false positives.
+- **Don't** recolour, stretch, rotate, outline or retype the wordmark, or redraw the tick on its own; its only colour is the green tick.
 - **Don't** build a manual dark-mode toggle or persist a theme choice — OS scheme only.

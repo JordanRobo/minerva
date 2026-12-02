@@ -22,8 +22,8 @@ h4,
 h5,
 h6 {
 	font-family: var(--minerva-font-display);
-	font-weight: 600;
-	letter-spacing: -0.01em;
+	font-weight: 700;
+	letter-spacing: -0.015em;
 	text-wrap: balance;
 }
 
@@ -33,17 +33,18 @@ h6 {
 	font-variant-numeric: tabular-nums;
 }
 
-/* The signature status square: solid 10×10, sharp corners, aria-hidden — the
-   label beside it carries the meaning. data-tone picks the hue from the
-   board's signal colours (DESIGN.md: Square-Beside-the-Label). */
+/* The signature status dot: a filled riso round beside an ink label — the
+   softening of the old gate-board square into the thermometer's own geometry.
+   aria-hidden; the label carries the meaning. data-tone picks the hue. */
 .sq {
 	width: 10px;
 	height: 10px;
 	flex: 0 0 auto;
+	border-radius: var(--minerva-radius-pill);
 	background: var(--minerva-status-complete);
 }
 
-/* The task ramp reads as work committed: hollow (not started) → slate
+/* The task ramp reads as work filling: hollow (not started) → slate
    (chosen) → green (happening) → ink (settled). */
 .sq[data-tone='backlog'] {
 	background: transparent;
@@ -59,9 +60,81 @@ h6 {
 	background: var(--minerva-status-on-track);
 }
 
+/* The thermometer fill — the product's signature move. A track with a bar
+   driven by --pct, tinted by --fill. Real progress data, never decorative. */
+.fill {
+	position: relative;
+	height: 12px;
+	border-radius: var(--minerva-radius-pill);
+	background: color-mix(in oklch, var(--minerva-fg) 9%, transparent);
+	overflow: hidden;
+}
+
+.fill > .fill-bar {
+	position: absolute;
+	inset: 0 auto 0 0;
+	width: var(--pct, 0%);
+	border-radius: inherit;
+	background: var(--fill, var(--minerva-status-on-track));
+	transition: width var(--minerva-motion-slow) var(--minerva-motion-ease-out);
+}
+
+.fill--slim {
+	height: 7px;
+}
+
+/* The fill takes the effective status hue; on-track keeps the default green
+   and complete settles to ink. */
+.fill[data-status='at_risk'] {
+	--fill: var(--minerva-status-at-risk);
+}
+
+.fill[data-status='off_track'] {
+	--fill: var(--minerva-status-off-track);
+}
+
+.fill[data-status='complete'] {
+	--fill: var(--minerva-status-complete);
+}
+
+/* A count over its bar: the slim fill above a tabular figure line. */
+.prog {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+	min-width: 140px;
+}
+
+.prog .txt {
+	font-size: 12.5px;
+	color: var(--minerva-fg-muted);
+	white-space: nowrap;
+}
+
+/* A hand-drawn marker underline — the one hand-made mark. Drawn as a masked
+   stroke so its colour tracks a token (green for the active tab, pen-blue for
+   a hand-set value) and follows dark mode. Requires position: relative. */
+.hand-underline {
+	position: relative;
+}
+
+.hand-underline::after {
+	content: '';
+	position: absolute;
+	left: -1px;
+	right: -1px;
+	bottom: -3px;
+	height: 0.34em;
+	background: var(--hu-color, var(--minerva-manual));
+	-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 8' preserveAspectRatio='none'%3E%3Cpath d='M2 5.5 C 24 2.5, 46 6.8, 68 3.8 S 108 5.6, 118 2.8' fill='none' stroke='black' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E")
+		no-repeat center / 100% 100%;
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 8' preserveAspectRatio='none'%3E%3Cpath d='M2 5.5 C 24 2.5, 46 6.8, 68 3.8 S 108 5.6, 118 2.8' fill='none' stroke='black' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E")
+		no-repeat center / 100% 100%;
+}
+
 /* Browser surfaces themed from the palette, not left at defaults. */
 ::selection {
-	background: color-mix(in oklch, var(--minerva-fg) 22%, transparent);
+	background: color-mix(in oklch, var(--minerva-accent) 26%, transparent);
 }
 
 * {

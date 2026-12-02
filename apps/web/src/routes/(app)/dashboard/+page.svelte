@@ -4,6 +4,7 @@
 	import EmptyState from '$lib/components/states/EmptyState.svelte';
 	import ErrorState from '$lib/components/states/ErrorState.svelte';
 	import PageSkeleton from '$lib/components/ui/PageSkeleton.svelte';
+	import HoldMark from '$lib/components/ui/HoldMark.svelte';
 	import { apiRequest } from '$lib/api';
 
 	// Wire shapes of GET /api/dashboard/summary (roadmap 3.15, D22).
@@ -32,6 +33,21 @@
 		milestones: KindSummary;
 		manually_set: ManuallySetItem[];
 	}
+	// GET /api/dashboard/timeline (D22) — only what the headline distance bar
+	// reads. Milestones carry a real percent_complete; goals fill by elapsed
+	// share of their start→target window.
+	interface TimelineItem {
+		id: string;
+		title: string;
+		start_date: string | null;
+		target_date: string | null;
+		status: StatusKey;
+		percent_complete?: number;
+	}
+	interface DashboardTimeline {
+		goals: TimelineItem[];
+		milestones: TimelineItem[];
+	}
 
 	const STATUS_ORDER: StatusKey[] = ['on_track', 'at_risk', 'off_track', 'complete'];
 	const STATUS_LABEL: Record<StatusKey, string> = {
@@ -42,13 +58,43 @@
 	};
 
 	let summary = $state<DashboardSummary | null>(null);
+	let timeline = $state<DashboardTimeline | null>(null);
 	let failed = $state(false);
 
 	async function load() {
 		failed = false;
-		const res = await apiRequest<DashboardSummary>('GET', '/api/dashboard/summary');
+		const [res, tl] = await Promise.all([
+			apiRequest<DashboardSummary>('GET', '/api/dashboard/summary'),
+			apiRequest<DashboardTimeline>('GET', '/api/dashboard/timeline')
+		]);
 		if (res.ok) summary = res.data;
 		else failed = true;
+		// A failed timeline read only costs the headline bar, never the page.
+		timeline = tl.ok ? tl.data : null;
+	}
+
+	// The headline distance: the soonest dated, unsettled goal climbs toward its
+	// date (falling back to a milestone, whose percent is real task progress);
+	// completed work is settled, not climbing, so it never headlines.
+	const headline = $derived(
+		(() => {
+			if (!timeline) return null;
+			const pick = (items: TimelineItem[]) =>
+				items
+					.filter((i) => i.target_date && i.status !== 'complete')
+					.sort((a, b) => (a.target_date! < b.target_date! ? -1 : 1))[0] ?? null;
+			return pick(timeline.goals) ?? pick(timeline.milestones);
+		})()
+	);
+
+	function headlinePct(item: TimelineItem): number {
+		if (item.percent_complete !== undefined) return item.percent_complete;
+		if (!item.target_date) return 0;
+		const target = Date.parse(`${item.target_date}T00:00:00Z`);
+		if (!item.start_date) return 0;
+		const start = Date.parse(`${item.start_date}T00:00:00Z`);
+		if (target <= start) return 100;
+		return Math.min(100, Math.max(0, Math.round(((Date.now() - start) / (target - start)) * 100)));
 	}
 
 	onMount(load);
@@ -61,6 +107,20 @@
 				]
 			: []
 	);
+
+	// The Big Read: each entity type is one thermometer, segmented by the real
+	// status counts. Width is a true share of that type's total.
+	function segments(kind: KindSummary) {
+		const total = STATUS_ORDER.reduce((n, k) => n + kind.by_status[k].count, 0);
+		return STATUS_ORDER.map((key) => {
+			const c = kind.by_status[key];
+			return { key, label: STATUS_LABEL[key], n: c.count, manual: c.manual, w: total ? (c.count / total) * 100 : 0 };
+		}).filter((s) => s.n > 0);
+	}
+
+	function barLabel(label: string, kind: KindSummary) {
+		return `${label}: ` + STATUS_ORDER.map((k) => `${kind.by_status[k].count} ${STATUS_LABEL[k]}`).join(', ');
+	}
 
 	const nothingToTrack = $derived(
 		summary !== null && summary.goals.total === 0 && summary.milestones.total === 0
@@ -112,25 +172,51 @@
 	/>
 {:else}
 	<section class="board" aria-label="Status board">
-		<div class="rollup">
-			<div class="rhead">
-				<span class="rlabel rhead-corner" aria-hidden="true"></span>
-				{#each STATUS_ORDER as key (key)}
-					<span class="stat-k"><i class="sq sq-{key}" aria-hidden="true"></i>{STATUS_LABEL[key]}</span>
-				{/each}
+		{#if headline}
+			<!-- The Big Read: the term's next dated commitment as one wide fill
+			     climbing toward its date flag. Milestone fills are real task
+			     percent; goal fills are the elapsed share of the window. -->
+			<div class="headline">
+				<div class="head-top">
+					<span class="kind">{'percent_complete' in headline ? 'Milestone' : 'Goal'}</span>
+					<span class="htitle">{headline.title}</span>
+					<span class="hdate fig">{fmtDate(headline.target_date)}</span>
+				</div>
+				<div
+					class="fill"
+					data-status={headline.status}
+					style="--pct: {headlinePct(headline)}%"
+					role="img"
+					aria-label={`${headline.title}: ${headlinePct(headline)}% of the way to ${fmtDate(headline.target_date)}.`}
+				>
+					<span class="fill-bar"></span>
+				</div>
 			</div>
+		{/if}
+		<ul class="legend">
+			{#each STATUS_ORDER as key (key)}
+				<li class="lg"><i class="dot dot-{key}" aria-hidden="true"></i>{STATUS_LABEL[key]}</li>
+			{/each}
+		</ul>
+
+		<div class="thermos">
 			{#each kindRows as row (row.label)}
-				<div class="rrow">
-					<span class="rlabel">{row.label}</span>
-					{#each STATUS_ORDER as key (key)}
-						{@const c = row.data.by_status[key]}
-						<span class="cell">
-							<span class="fig big">{c.count}</span>
-							{#if c.manual > 0}
-								<span class="sub fig">{c.manual} by hand</span>
+				{@const segs = segments(row.data)}
+				<div class="thermo">
+					<div class="thermo-top">
+						<span class="rlabel">{row.label}</span>
+						<span class="thermo-total">
+							<span class="fig">{row.data.total}</span>
+							{#if row.data.manual > 0}
+								<span class="thermo-man"><HoldMark /> {row.data.manual} by hand</span>
 							{/if}
 						</span>
-					{/each}
+					</div>
+					<div class="thermo-bar" role="img" aria-label={barLabel(row.label, row.data)}>
+						{#each segs as s (s.key)}
+							<span class="seg seg-{s.key}" style="width: {s.w}%"></span>
+						{/each}
+					</div>
 				</div>
 			{/each}
 		</div>
@@ -146,7 +232,7 @@
 					<li class="mrow">
 						<span class="fig date">{fmtDate(item.target_date)}</span>
 						<span class="title">
-							<i class="sq sq-alert" aria-hidden="true"></i>
+							<HoldMark />
 							<span class="kind">{item.kind === 'goal' ? 'Goal' : 'Milestone'}</span>
 							{item.title}
 						</span>
@@ -170,8 +256,9 @@
 {/if}
 
 <style>
-	/* The board: one surface panel, fixed columns, tabular figures. The thick
-	   ink rule under the status heads is the board's spine. */
+	/* The board: one surface panel holding the term's thermometers — each
+	   entity type a segmented fill over its real status counts, on the poster's
+	   own stock with a riso-green rule instead of the old ink spine. */
 	.board {
 		background: var(--minerva-surface);
 		border: var(--minerva-border-w) solid var(--minerva-border);
@@ -180,98 +267,174 @@
 		overflow: hidden;
 	}
 
-	.rollup {
-		padding-top: 8px;
+	/* The headline distance bar — the product's signature. */
+	.headline {
+		padding: 20px 24px 2px;
 	}
 
-	.rhead,
-	.rrow {
-		display: grid;
-		grid-template-columns: 132px repeat(4, minmax(0, 1fr));
-		align-items: center;
-	}
-
-	.rhead {
-		padding: 16px 0 12px;
-		border-bottom: 2px solid var(--minerva-fg);
-	}
-
-	.stat-k {
+	.head-top {
 		display: flex;
-		align-items: center;
-		gap: 8px;
-		padding: 0 16px;
-		font-size: 11px;
+		align-items: baseline;
+		gap: var(--minerva-space-3);
+		margin-bottom: var(--minerva-space-3);
+		min-width: 0;
+	}
+
+	.kind {
+		flex: 0 0 auto;
+		font-size: 10.5px;
 		font-weight: 600;
 		letter-spacing: 0.12em;
 		text-transform: uppercase;
 		color: var(--minerva-fg-muted);
 	}
 
-	.sq {
-		width: 10px;
-		height: 10px;
-		flex: none;
-		display: inline-block;
+	.htitle {
+		flex: 1;
+		min-width: 0;
+		font-family: var(--minerva-font-display);
+		font-size: 17px;
+		font-weight: 700;
+		letter-spacing: -0.01em;
 	}
 
-	.sq-on_track {
-		background: var(--minerva-status-on-track);
+	.hdate {
+		flex: 0 0 auto;
+		font-size: 13px;
+		color: var(--minerva-fg-muted);
 	}
 
-	.sq-at_risk {
-		background: var(--minerva-status-at-risk);
+	.headline .fill {
+		height: 16px;
 	}
 
-	.sq-off_track {
-		background: var(--minerva-status-off-track);
+	.legend {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px 18px;
+		list-style: none;
+		margin: 0;
+		padding: 16px 24px 4px;
 	}
 
-	.sq-complete {
-		background: var(--minerva-status-complete);
-	}
-
-	.sq-alert {
-		background: var(--minerva-alert);
-	}
-
-	.rrow {
-		padding: 14px 0;
-		border-bottom: 1px solid var(--minerva-border);
-	}
-
-	.rlabel {
-		padding-left: 24px;
-		font-size: 12px;
+	.lg {
+		display: flex;
+		align-items: center;
+		gap: 7px;
+		font-size: 11px;
 		font-weight: 600;
-		letter-spacing: 0.08em;
+		letter-spacing: 0.1em;
 		text-transform: uppercase;
 		color: var(--minerva-fg-muted);
 	}
 
-	.cell {
-		display: flex;
-		flex-direction: column;
-		gap: 3px;
-		padding: 0 16px;
-		min-width: 0;
+	.dot {
+		width: 10px;
+		height: 10px;
+		flex: none;
+		border-radius: var(--minerva-radius-pill);
 	}
 
-	.big {
-		font-size: 34px;
-		font-weight: 600;
+	.dot-on_track {
+		background: var(--minerva-status-on-track);
+	}
+
+	.dot-at_risk {
+		background: var(--minerva-status-at-risk);
+	}
+
+	.dot-off_track {
+		background: var(--minerva-status-off-track);
+	}
+
+	.dot-complete {
+		background: var(--minerva-status-complete);
+	}
+
+	.thermos {
+		display: flex;
+		flex-direction: column;
+		gap: 18px;
+		padding: 16px 24px 22px;
+	}
+
+	.thermo-top {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 12px;
+		margin-bottom: 8px;
+	}
+
+	.rlabel {
+		font-family: var(--minerva-font-display);
+		font-size: 15px;
+		font-weight: 700;
+		letter-spacing: 0;
+		color: var(--minerva-fg);
+	}
+
+	.thermo-total {
+		display: flex;
+		align-items: baseline;
+		gap: 10px;
+	}
+
+	.thermo-total .fig {
+		font-size: 22px;
+		font-weight: 500;
 		line-height: 1;
 	}
 
-	.sub {
+	.thermo-man {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
 		font-size: 11.5px;
 		color: var(--minerva-fg-muted);
+		white-space: nowrap;
+	}
+
+	/* The thermometer: a rounded track filled by status-coloured segments whose
+	   widths are the true share of that type's items. */
+	.thermo-bar {
+		display: flex;
+		height: 16px;
+		border-radius: var(--minerva-radius-pill);
+		background: color-mix(in oklch, var(--minerva-fg) 8%, transparent);
+		overflow: hidden;
+	}
+
+	.seg {
+		height: 100%;
+		min-width: 6px;
+	}
+
+	.seg + .seg {
+		box-shadow: inset 2px 0 0 var(--minerva-surface);
+	}
+
+	.seg-on_track {
+		background: var(--minerva-status-on-track);
+	}
+
+	.seg-at_risk {
+		background: var(--minerva-status-at-risk);
+	}
+
+	.seg-off_track {
+		background: var(--minerva-status-off-track);
+	}
+
+	.seg-complete {
+		background: var(--minerva-status-complete);
 	}
 
 	.mcols {
 		display: grid;
 		grid-template-columns: 96px minmax(0, 1fr) 248px;
 		padding: 10px 24px;
+		border-top: 1px solid var(--minerva-border);
 		border-bottom: 1px solid var(--minerva-border);
 		font-size: 10.5px;
 		font-weight: 600;
@@ -286,8 +449,8 @@
 		align-items: center;
 		padding: 12px 24px;
 		border-bottom: 1px solid var(--minerva-border);
-		/* The alert hold: a row a person set by hand keeps the amber tint. */
-		background: color-mix(in oklch, var(--minerva-alert) 13%, transparent);
+		/* A row a person set by hand keeps the pen-blue wash of the manual mark. */
+		background: color-mix(in oklch, var(--minerva-manual) 13%, transparent);
 	}
 
 	.mrow:last-child {
@@ -327,6 +490,29 @@
 		text-transform: uppercase;
 	}
 
+	.st .sq {
+		width: 10px;
+		height: 10px;
+		flex: none;
+		border-radius: var(--minerva-radius-pill);
+	}
+
+	.st .sq-on_track {
+		background: var(--minerva-status-on-track);
+	}
+
+	.st .sq-at_risk {
+		background: var(--minerva-status-at-risk);
+	}
+
+	.st .sq-off_track {
+		background: var(--minerva-status-off-track);
+	}
+
+	.st .sq-complete {
+		background: var(--minerva-status-complete);
+	}
+
 	.st .auto {
 		margin-left: auto;
 		font-family: var(--minerva-font-figures);
@@ -359,38 +545,14 @@
 		color: var(--minerva-fg-muted);
 	}
 
-	/* Narrow screens: the kind label spans its row above four aligned
-	   columns; manually-set rows stack date/status over the title. */
+	/* Narrow screens: the legend wraps, thermometers stay full-width, and the
+	   manually-set rows stack date/status over the title. */
 	@media (max-width: 899.98px) {
-		.rhead,
-		.rrow {
-			grid-template-columns: repeat(4, minmax(0, 1fr));
-		}
-
-		.rhead-corner {
-			display: none;
-		}
-
-		/* Stacked square-over-label gives the heads the full column width —
-		   "COMPLETE" is one long word and clips otherwise at phone widths. */
-		.stat-k {
-			flex-direction: column;
-			gap: 5px;
-			padding: 0 8px;
-			text-align: center;
-			font-size: 10.5px;
-			letter-spacing: 0.08em;
-			overflow-wrap: anywhere;
-		}
-
-		.rrow .rlabel {
-			grid-column: 1 / -1;
+		.headline,
+		.legend,
+		.thermos {
 			padding-left: 16px;
-			margin-bottom: 6px;
-		}
-
-		.big {
-			font-size: 26px;
+			padding-right: 16px;
 		}
 
 		.mcols {

@@ -105,7 +105,9 @@ route group; signed-out screens live in the `(auth)` route group
 - **Components** — shared components in `apps/web/src/lib/components/`:
   `ui/` (Button, Field, Input, PasswordInput, Select, Textarea, FormAlert,
   ConfirmDialog, LinkDialog, SidePanel, PageHeader, Banner, Skeleton,
-  PageSkeleton),
+  PageSkeleton, StatusMark — the Status Square & Label signature (a solid
+  10×10 square in the status hue beside an ink small-caps label, never
+  coloured text), HoldMark — the Alert-Hold amber "set by hand" square),
   `states/` (StateCard, EmptyState, ErrorState, AccessDenied, RouteError),
   `board/` (BoardColumn — one task-board column: its cards, their Move
   menus and the drag zone; AddTaskPanel — the create-task form in a
@@ -229,9 +231,10 @@ route group; signed-out screens live in the `(auth)` route group
   tasks" action) / ErrorState-with-retry for network and server errors. The
   body is two flat panels: a Details `<dl>` — status (labels shared with the
   board through `$lib/task-status`), assignee with "(deactivated)" appended,
-  milestone title (a second fetch of `GET /api/milestones/{id}`; it renders
-  as the neutral "Linked milestone" while unknown or when that fetch fails —
-  a failed read never fails the page), due date in `.fig` or "No due date",
+  milestone title — an anchor to `/milestones/{id}` in view mode (a second
+  fetch of `GET /api/milestones/{id}`; the link keeps the neutral "Linked
+  milestone" text while the title is unknown or when that fetch fails — a
+  failed read never fails the page), due date in `.fig` or "No due date",
   a neutral Blocked badge row while blocked and not Done, and created/updated
   stamps in `.fig` — and the Description as plain text (`white-space:
   pre-wrap`, escaped by Svelte so it is never parsed as HTML) or "No
@@ -370,6 +373,54 @@ route group; signed-out screens live in the `(auth)` route group
   `ondirty` effect plus a `discardNonce` prop the page bumps on confirmed
   discard, so the guard and the panel agree without the page reaching into
   panel state.
+- **Milestone list** — roadmap 4.3 step 1 (`(app)/milestones/+page.svelte`) is a
+  read-only list, identical for every signed-in role (no `can()` import). Data
+  comes from a browser `GET /api/milestones?limit=50&offset=&status=&q=` through
+  `apiRequest` (no server load) guarded by a generation counter, so a stale
+  response is dropped when a newer one has landed. The filter bar stays mounted
+  across reloads: a search `ui/Input` ("Search milestones", trimmed, client cap
+  100, ~250 ms debounce) and a status `ui/Select` ("All statuses" plus the four,
+  matching the EFFECTIVE status); a filter change resets to the first page. Only
+  the very first load shows `PageSkeleton` — later reloads swap the results
+  region under `aria-busy` so the search input never loses focus. Results are a
+  semantic table (`scope="col"`, `td[data-label]`) stacking into labelled cards
+  below 900px, the People-screen pattern: Milestone (plain anchor to
+  `/milestones/{id}`, the detail page below; `ui/HoldMark` precedes the title when
+  `status_source` is manual), Status (`ui/StatusMark`, plus "computed <Label>"
+  in small slate mono when manual), Progress ("{done} of {total} tasks —
+  {percent}%" in `.fig`, "No tasks yet" at zero, figures only and no progress
+  bar), Target date (`.fig` or "No target date") and Owner (person label,
+  " (deactivated)" appended when inactive, "No owner" when null). Manual rows
+  carry the 13% alert-amber row tint. A "{total} milestones" `.fig` count line
+  and a visually hidden `aria-live="polite"` announcement follow each load;
+  "Show more" appends the next page deduped by id only while items < total, with
+  its in-place "Couldn't load more." retry keeping loaded rows. States:
+  `ErrorState` with retry on first-load failure, an in-region retry on later
+  ones, `EmptyState` "No milestones yet." (no action) when unfiltered and "No
+  milestones match." with a "Clear filters" action otherwise.
+- **Milestone detail** — roadmap 4.3 step 2 (`(app)/milestones/[id]/+page.svelte`)
+  is a read-only page, identical for every signed-in role (no `can()` import).
+  The milestone is fetched in the browser (`GET /api/milestones/{id}`) behind a
+  generation counter, with the task detail's cascade: `PageSkeleton`, a not-found
+  `ErrorState` for both a 404 and a malformed id (the path decoder's 400 — no
+  retry, a "← Milestones" action), and `ErrorState`-with-retry for network and
+  server errors. Two columns at ≥900px (details a fixed 320px aside), DOM order
+  stacked details-first below. The Details `<dl>` reports Status (`ui/StatusMark`;
+  for manual milestones also `ui/HoldMark`, the 13% alert-amber row tint and the
+  sentence "Set by hand. The computed status is <Label>."), Progress ("{done} of
+  {total} tasks done - {percent}%" in `.fig` or "No tasks yet"), Target date,
+  Owner and the created/updated stamps (`.fig`, `$lib/format.ts` `fmtStamp`).
+  The main column holds the description as plain text (`pre-wrap`, escaped) or
+  "No description", then two panels that each fetch separately so a failed panel
+  read never fails the page: `milestones/LinkedTasksPanel.svelte` over
+  `GET /api/tasks?milestone_id={id}&limit=50` (title anchor to `/tasks/{id}`,
+  neutral `$lib/task-status` label, due date, assignee, the neutral Blocked badge
+  while blocked and not Done, "Show more" deduped by id) and
+  `milestones/LinkedGoalsPanel.svelte` over `GET /api/milestones/{id}/goals?limit=50`
+  (goal titles deliberately plain text until the goal pages land with 4.4;
+  `ui/StatusMark` with `ui/HoldMark` and "computed <Label>" for manual goals;
+  the owner). On task detail in view mode the milestone row links here (see
+  "Task detail").
 - **Error pages** — both error boundaries render the shared
   `states/RouteError`, which reads `page.status` and `page.error` from
   `$app/state`: 403 as AccessDenied (the page's own message), 404 with a

@@ -15,6 +15,8 @@
 	import ErrorState from '$lib/components/states/ErrorState.svelte';
 	import AccessDenied from '$lib/components/states/AccessDenied.svelte';
 	import BoardColumn from '$lib/components/board/BoardColumn.svelte';
+	import StatusMark from '$lib/components/ui/StatusMark.svelte';
+	import HoldMark from '$lib/components/ui/HoldMark.svelte';
 	import type { Task } from '$lib/server/api';
 	import { can } from '$lib/permissions';
 	import type { PageProps } from './$types';
@@ -170,6 +172,27 @@
 		<Button variant="primary" disabled>Disabled</Button>
 		<Button variant="secondary" href="/goals">As a link</Button>
 		<Button variant="ghost" href="/goals" disabled>Disabled link</Button>
+	</div>
+</section>
+
+<section class="section">
+	<h2>StatusMark &amp; HoldMark</h2>
+	<p class="demo-note">
+		The design system's signature (Dot-Beside-the-Label): a solid 10×10 riso round in the status hue — On Track green, At Risk ochre, Off
+		Track red, Complete in ink itself (paper in dark mode) — beside an ink small-caps label; the words are never coloured. The HoldMark is the
+		hand-set mark: a pen-blue pen stroke meaning a person set this by hand (screen readers get "Set by hand"). Check both against light and dark.
+	</p>
+	<div class="row">
+		<StatusMark status="on_track" />
+		<StatusMark status="at_risk" />
+		<StatusMark status="off_track" />
+		<StatusMark status="complete" />
+	</div>
+	<div class="row held-row">
+		<span><HoldMark /> <StatusMark status="on_track" /></span>
+		<span><HoldMark /> <StatusMark status="at_risk" /></span>
+		<span><HoldMark /> <StatusMark status="off_track" /></span>
+		<span><HoldMark /> <StatusMark status="complete" /></span>
 	</div>
 </section>
 
@@ -668,5 +691,16 @@
 	.boardcol-slot {
 		width: 300px;
 		max-width: 100%;
+	}
+
+	/* The with-hold variants sit on their own line under the plain marks. */
+	.held-row {
+		margin-top: var(--minerva-space-3);
+	}
+
+	.held-row > span {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--minerva-space-2);
 	}
 </style>
