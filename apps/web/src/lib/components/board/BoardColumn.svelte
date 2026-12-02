@@ -201,8 +201,8 @@
 		box-shadow: 0 1px 3px color-mix(in oklch, var(--minerva-fg) 6%, transparent);
 	}
 
-	/* The head carries the board's spine (2px solid ink, the system's one
-	   thick line) and the status square beside its small-caps label. */
+	/* The head carries the status dot beside its small-caps label; the rule
+	   under it is the poster's hairline, not the old ink spine. */
 	.col-head {
 		display: flex;
 		align-items: center;
@@ -210,7 +210,7 @@
 		gap: var(--minerva-space-2);
 		margin: 0;
 		padding: 10px var(--minerva-space-3);
-		border-bottom: 2px solid var(--minerva-fg);
+		border-bottom: var(--minerva-border-w) solid var(--minerva-border);
 		font-size: 12px;
 		letter-spacing: 0.08em;
 		text-transform: uppercase;

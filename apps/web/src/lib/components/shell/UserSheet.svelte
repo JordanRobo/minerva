@@ -2,6 +2,7 @@
 	import { Dialog, Separator } from 'bits-ui';
 	import Icon from '$lib/components/icons/Icon.svelte';
 	import { adminEntry, roleLabel } from '$lib/nav';
+	import ThemeToggle from './ThemeToggle.svelte';
 	import type { CurrentUser } from '$lib/server/api';
 
 	// Mobile bottom sheet on Bits UI Dialog (D18): the primitive brings the
@@ -84,6 +85,7 @@
 						</Separator.Root>
 					{/if}
 
+					<ThemeToggle />
 					<button class="um-item" type="button" onclick={onSignOut}>
 						<Icon name="signout" />Sign out
 					</button>

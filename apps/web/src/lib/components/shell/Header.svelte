@@ -4,6 +4,7 @@
 	import { roleLabel } from '$lib/nav';
 	import type { CurrentUser } from '$lib/server/api';
 	import Wordmark from './Wordmark.svelte';
+	import ThemeToggle from './ThemeToggle.svelte';
 
 	// The ink header bar at every width: the wordmark on the left, the
 	// account control on the right — the user chip (a Bits UI Popover) on
@@ -26,7 +27,7 @@
 </script>
 
 <header class="header">
-	<Wordmark ink />
+	<Wordmark />
 
 	<!-- Desktop user menu: a Bits UI Popover (D18), deliberately not a
 	     DropdownMenu — the panel holds one action, so it keeps disclosure
@@ -62,6 +63,7 @@
 									<div {...props} class="rule"></div>
 								{/snippet}
 							</Separator.Root>
+							<ThemeToggle />
 							<button class="um-item" type="button" onclick={onSignOut}>
 								<Icon name="signout" />Sign out
 							</button>
@@ -83,8 +85,9 @@
 </header>
 
 <style>
-	/* The ink header bar: dark in both modes, so the page's light/dark state
-	   is a property of the content, never of the chrome. */
+	/* The header now sits on the poster's own stock (paper in light, deep
+	   green-slate in dark) rather than an ink rail — the wordmark uses its
+	   light artwork and follows dark mode on its own. */
 	.header {
 		flex: 0 0 auto;
 		height: var(--minerva-shell-header-h);
@@ -92,8 +95,8 @@
 		align-items: center;
 		gap: var(--minerva-space-4);
 		padding: 0 var(--minerva-space-6);
-		background: var(--minerva-rail-bg);
-		color: var(--minerva-rail-fg);
+		background: var(--minerva-surface);
+		color: var(--minerva-fg);
 	}
 
 	.chip-wrap {
@@ -106,12 +109,12 @@
 		align-items: center;
 		gap: 10px;
 		padding: 4px 8px;
-		border-radius: 10px;
+		border-radius: var(--minerva-radius-pill);
 		text-align: left;
 	}
 
 	.userchip:hover {
-		background: color-mix(in oklch, var(--minerva-rail-fg) 10%, transparent);
+		background: color-mix(in oklch, var(--minerva-fg) 6%, transparent);
 	}
 
 	.avatar {
@@ -121,11 +124,11 @@
 		border-radius: 50%;
 		display: grid;
 		place-items: center;
-		border: var(--minerva-border-w) solid var(--minerva-rail-border);
-		background: color-mix(in oklch, var(--minerva-rail-fg) 10%, transparent);
+		border: var(--minerva-border-w) solid var(--minerva-border);
+		background: color-mix(in oklch, var(--minerva-accent) 14%, transparent);
 		font-size: 11px;
 		font-weight: 600;
-		color: var(--minerva-rail-fg);
+		color: var(--minerva-accent);
 	}
 
 	.uchip-text {
@@ -137,7 +140,7 @@
 		font-size: 13px;
 		font-weight: 500;
 		line-height: 1.25;
-		color: var(--minerva-rail-fg);
+		color: var(--minerva-fg);
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -149,7 +152,7 @@
 		line-height: 1.25;
 		letter-spacing: 0.14em;
 		text-transform: uppercase;
-		color: var(--minerva-rail-fg-muted);
+		color: var(--minerva-fg-muted);
 	}
 
 	/* Placed by Bits UI floating-ui (side="bottom" align="end"); the wrapper
@@ -229,15 +232,8 @@
 		border-radius: 50%;
 	}
 
-	/* The base focus ring is the accent — ink on light, which would be
-	   invisible on the ink bar; paper reads in both modes. */
-	.userchip:focus-visible,
-	.avatar-btn:focus-visible {
-		outline-color: var(--minerva-rail-fg);
-	}
-
 	.avatar-btn:hover {
-		background: color-mix(in oklch, var(--minerva-rail-fg) 10%, transparent);
+		background: color-mix(in oklch, var(--minerva-fg) 6%, transparent);
 	}
 
 	@media (max-width: 899.98px) {

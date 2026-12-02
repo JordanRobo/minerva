@@ -399,7 +399,7 @@
 						{#each COLUMNS as col (col.status)}
 							<Tabs.Trigger value={col.status}>
 								{#snippet child({ props })}
-									<button {...props} class="tab">
+									<button {...props} class="tab hand-underline">
 										<span class="sq" data-tone={col.status} aria-hidden="true"></span>
 										<span>{col.label}</span>
 										<span class="fig count">{cols[col.status].total}</span>
@@ -523,13 +523,13 @@
 		align-items: stretch;
 	}
 
-	/* Mobile tabs mirror NavRow's text-tab treatment (3px underline on the
+	/* Mobile tabs mirror NavRow's text-tab treatment (hand marker under the
 	   active tab); overflow-x guards very narrow phones. */
 	.tablist {
 		display: flex;
 		align-items: stretch;
 		gap: var(--minerva-space-7);
-		border-bottom: 2px solid var(--minerva-fg);
+		border-bottom: var(--minerva-border-w) solid var(--minerva-border);
 		overflow-x: auto;
 	}
 
@@ -540,7 +540,6 @@
 		min-height: var(--minerva-control-h);
 		font-size: 14px;
 		color: var(--minerva-fg-muted);
-		border-bottom: 3px solid transparent;
 		cursor: pointer;
 		/* Long labels stay on one line; the strip scrolls sideways instead. */
 		flex: 0 0 auto;
@@ -554,10 +553,16 @@
 		display: none;
 	}
 
+	/* The hand underline is mounted on every tab; inactive tabs keep it
+	   invisible (Bits UI marks the active one with data-state). */
+	.tab:not([data-state='active'])::after {
+		opacity: 0;
+	}
+
 	.tab[data-state='active'] {
 		color: var(--minerva-fg);
 		font-weight: 600;
-		border-bottom-color: var(--minerva-fg);
+		--hu-color: var(--minerva-brand-tick);
 	}
 
 	.count {

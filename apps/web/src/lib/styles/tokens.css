@@ -1,48 +1,51 @@
 /*
  * The --minerva-* design tokens, edited by hand. DESIGN.md at the repo root
  * describes the system these values implement.
+ *
+ * THE BIG READ — the school reading-race / charity-drive thermometer, set
+ * like a risograph fundraiser poster. A sage-tinted paper ground, one green
+ * that is both brand and progress (the wordmark's own #2f7d5b), riso ochre
+ * and red for risk, Complete settled in ink. Progress is a fill you watch
+ * climb; a hand-set value is marked in pen, never in a status hue.
  */
 
 :root {
-	/* Colour (the Gate Board world): cool neutral ground under ink rules. */
-	--minerva-bg: #f2f3f4;
-	--minerva-surface: #ffffff;
-	--minerva-fg: #101114;
-	--minerva-fg-muted: #5a5f69;
-	--minerva-border: #1011141f; /* ink at 12% on the neutral ground */
-	/* Primary action is a solid ink block (paper label). */
-	--minerva-accent: #101114;
-	/* The wordmark's tick — brand artwork only, never a status signal. */
+	/* Colour: warm riso paper under green-black ink. */
+	--minerva-bg: #e9ece5;
+	--minerva-surface: #fbfcf9;
+	--minerva-fg: #161a17;
+	--minerva-fg-muted: #55605a;
+	--minerva-border: #161a1722; /* ink at ~13% on the paper ground */
+	/* Primary action is a solid riso-green block (paper label) — progress, done. */
+	--minerva-accent: #2f7d5b;
+	--minerva-on-accent: #fbfcf9;
+	/* The wordmark's tick and the whole product's progress green are one green. */
 	--minerva-brand-tick: #2f7d5b;
 
-	/* The board's signal colours. Status always renders as a solid square
-	   beside an ink label — never coloured text. Complete is ink itself:
-	   settled reads neutral-final, and the world has no blue. */
-	--minerva-status-on-track: #1f7a4d;
-	--minerva-status-at-risk: #d99a1b;
-	--minerva-status-off-track: #ce2d2d;
+	/* The board's signal colours. Status renders as a filled round dot beside
+	   an ink label — never coloured text. Complete is ink itself: settled reads
+	   neutral-final. */
+	--minerva-status-on-track: #2f7d5b;
+	--minerva-status-at-risk: #c1841a;
+	--minerva-status-off-track: #c0392b;
 	--minerva-status-complete: var(--minerva-fg);
-	/* Alert hold: reserved for rows a person set by hand. */
-	--minerva-alert: #ffb020;
-	/* Semantic error copy: the Off Track hue, lifted toward paper in dark
-	   mode so small text clears 4.5:1 — status squares keep the pure hue. */
+	/* Manual set: a hand-drawn pen mark in ink blue — the only place this hue
+	   appears. It means one thing: a person set this by hand. */
+	--minerva-manual: #2c5aa0;
+	/* Semantic error copy: the Off Track hue, lifted toward paper in dark mode
+	   so small text clears 4.5:1 — status dots keep the pure hue. */
 	--minerva-error-text: var(--minerva-status-off-track);
 
-	/* The ink rail (the header bar at every width) — dark in both modes. */
-	--minerva-rail-bg: #101114;
-	--minerva-rail-fg: #f2f3f4;
-	--minerva-rail-fg-muted: #a7a9ae;
-	--minerva-rail-border: #f2f3f426; /* paper at 15% on ink */
-
-	/* Typography: one workhorse sans; figures in tabular mono. */
-	--minerva-font-display: system-ui, -apple-system, "Segoe UI", sans-serif;
+	/* Typography: Bricolage Grotesque display, system body, mono figures. */
+	--minerva-font-display: "Bricolage Grotesque", system-ui, -apple-system, "Segoe UI", sans-serif;
 	--minerva-font-body: system-ui, -apple-system, "Segoe UI", sans-serif;
 	--minerva-font-figures: "Spline Sans Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 	--minerva-text-size: 16px;
-	--minerva-line-height: 1.65;
+	--minerva-line-height: 1.6;
 
-	/* Layout */
-	--minerva-radius: 6px;
+	/* Layout: softer, poster-round geometry. */
+	--minerva-radius: 10px;
+	--minerva-radius-pill: 999px;
 	--minerva-border-w: 1px;
 	--minerva-space-1: 4px;
 	--minerva-space-2: 8px;
@@ -63,17 +66,22 @@
 }
 
 .dark {
-	/* Dark mode: the ground goes near-black so the header bar stays darker
-	   than the page; primary action inverts to a paper block. */
-	--minerva-bg: #131417;
-	--minerva-surface: #1b1d21;
-	--minerva-fg: #f2f3f4;
-	--minerva-fg-muted: #9ca1ab;
-	--minerva-border: #f2f3f424; /* paper at 14% on ink */
-	--minerva-accent: #f2f3f4;
+	/* Dark mode (OS scheme, or pinned by the account menu's Appearance
+	   choice): the paper goes to a deep slate-green, the ink to chalk, the
+	   primary green lifts to stay legible on dark. */
+	--minerva-bg: #12160f;
+	--minerva-surface: #1a201a;
+	--minerva-fg: #e9ece5;
+	--minerva-fg-muted: #9fa9a0;
+	--minerva-border: #e9ece526; /* paper at ~15% on the dark ground */
+	--minerva-accent: #4fae83;
+	--minerva-on-accent: #12160f;
+	--minerva-brand-tick: #5fc192;
 
-	--minerva-rail-bg: #0c0d0f;
-	--minerva-rail-fg-muted: #9ca1ab;
+	--minerva-status-on-track: #4fae83;
+	--minerva-status-at-risk: #e0a83c;
+	--minerva-status-off-track: #e0654f;
 
-	--minerva-error-text: color-mix(in oklch, var(--minerva-status-off-track) 55%, var(--minerva-fg));
+	--minerva-manual: #7ea6e8;
+	--minerva-error-text: color-mix(in oklch, var(--minerva-status-off-track) 65%, var(--minerva-fg));
 }

@@ -5,14 +5,22 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="color-scheme" content="light dark" />
 		<meta name="text-scale" content="scale" />
-		<script>
-			// Roadmap 6.2: follow the OS colour scheme before first paint and keep
-			// html.dark in sync with it. No manual toggle, no storage.
+<parameter name="old_string">		<script>
+			// Appearance: the account menu can pin the scheme (localStorage
+			// 'minerva-theme'); 'system' or nothing stored follows the OS live.
+			// Mirrored by $lib/theme.ts; keep the two in sync.
 			const darkQuery = matchMedia('(prefers-color-scheme: dark)');
-			const applyDark = () =>
-				document.documentElement.classList.toggle('dark', darkQuery.matches);
-			applyDark();
-			darkQuery.addEventListener('change', applyDark);
+			const stored = localStorage.getItem('minerva-theme');
+			const dark = stored === 'dark' || (stored !== 'light' && darkQuery.matches);
+			document.documentElement.classList.toggle('dark', dark);
+			if (stored === 'light' || stored === 'dark') {
+				document.querySelector('meta[name="color-scheme"]').content = stored;
+			}
+			darkQuery.addEventListener('change', (e) => {
+				const s = localStorage.getItem('minerva-theme');
+				if (s === 'light' || s === 'dark') return;
+				document.documentElement.classList.toggle('dark', e.matches);
+			});
 		</script>
 		%sveltekit.head%
 	</head>

@@ -15,6 +15,7 @@
 				href={item.href}
 				class="tab"
 				class:active={active}
+				class:hand-underline={active}
 				aria-current={active ? 'page' : undefined}
 			>
 				{item.label}
@@ -30,6 +31,7 @@
 				href={adminEntry.href}
 				class="tab"
 				class:active={active}
+				class:hand-underline={active}
 				aria-current={active ? 'page' : undefined}
 			>
 				{adminEntry.label}
@@ -72,7 +74,6 @@
 		align-items: center;
 		font-size: 14px;
 		color: var(--minerva-fg-muted);
-		border-bottom: 3px solid transparent;
 		transition: color var(--minerva-motion-fast) ease;
 	}
 
@@ -80,9 +81,11 @@
 		color: var(--minerva-fg);
 	}
 
+	/* The active tab wears the hand-drawn marker in the brand green — the one
+	   hand-made mark on the chrome, replacing the old hard ink underline. */
 	.tab.active {
 		color: var(--minerva-fg);
 		font-weight: 600;
-		border-bottom-color: var(--minerva-fg);
+		--hu-color: var(--minerva-brand-tick);
 	}
 </style>

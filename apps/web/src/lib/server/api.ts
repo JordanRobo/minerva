@@ -190,6 +190,24 @@ export interface CommentPage {
 }
 
 /**
+ * `domain::Status` (server/domain/src/status.rs), serialized snake_case —
+ * shared by milestones and goals (roadmap 3.13). Tasks keep their own ramp
+ * (`TaskStatus`).
+ */
+export type Status = 'on_track' | 'at_risk' | 'off_track' | 'complete';
+
+/** `status_source` on goal/milestone responses: `manual` while a person's
+ *  override is in effect, `automatic` when the status is computed (roadmap 3.2). */
+export type StatusSource = 'automatic' | 'manual';
+
+/** `MilestoneTaskCounts` (server/interface/src/milestones.rs): the task count
+ *  and how many of them sit in the Done column. */
+export interface TaskCounts {
+	done: number;
+	total: number;
+}
+
+/**
  * `GET /api/milestones` item (server/interface/src/milestones.rs).
  * `target_date` is a `YYYY-MM-DD` date or null.
  */
@@ -197,13 +215,13 @@ export interface Milestone {
 	id: string;
 	title: string;
 	description: string | null;
-	status: 'on_track' | 'at_risk' | 'off_track' | 'complete';
-	automatic_status: 'on_track' | 'at_risk' | 'off_track' | 'complete';
-	status_source: 'automatic' | 'manual';
+	status: Status;
+	automatic_status: Status;
+	status_source: StatusSource;
 	target_date: string | null;
 	owner: PersonSummary | null;
 	percent_complete: number;
-	task_counts: { done: number; total: number };
+	task_counts: TaskCounts;
 	created_at: string;
 	updated_at: string;
 }
@@ -213,6 +231,34 @@ export interface Milestone {
  */
 export interface MilestonePage {
 	items: Milestone[];
+	total: number;
+	limit: number;
+	offset: number;
+}
+
+/**
+ * `GET /api/goals` item (server/interface/src/goals.rs). `target_date` is a
+ * `YYYY-MM-DD` date or null. Roadmap 4.3 reads it read-only from the
+ * milestone's linked-goals list; the goal pages themselves land with 4.4.
+ */
+export interface Goal {
+	id: string;
+	title: string;
+	description: string | null;
+	status: Status;
+	automatic_status: Status;
+	status_source: StatusSource;
+	target_date: string | null;
+	owner: PersonSummary | null;
+	created_at: string;
+	updated_at: string;
+}
+
+/**
+ * The D16 pagination envelope for `GET /api/milestones/{id}/goals`.
+ */
+export interface GoalPage {
+	items: Goal[];
 	total: number;
 	limit: number;
 	offset: number;
