@@ -399,6 +399,21 @@ route group; signed-out screens live in the `(auth)` route group
   ones, `EmptyState` "No milestones yet." when unfiltered (wearing the Add
   milestone action for edit roles, see "Creating a milestone") and "No
   milestones match." with a "Clear filters" action otherwise.
+- **Goal list** — roadmap 4.4 step 1 (`(app)/goals/+page.svelte`) is the
+  milestone list's shape for goals: a read-only list, identical for every
+  signed-in role (no `can()` import), fed by a browser
+  `GET /api/goals?limit=50&offset=&status=&q=` through `apiRequest` behind a
+  generation counter, with the same always-mounted filter bar (search
+  `ui/Input` + effective-status `ui/Select`), first-load-only `PageSkeleton`,
+  region swap under `aria-busy`, the People-screen table stacking into labelled
+  cards below 900px, manual rows wearing `ui/HoldMark`, the 13% pen-blue row
+  tint and a "computed <Label>" note, a "{total} goals" `.fig` count with an
+  `aria-live` announcement, deduped "Show more" with in-place retry, and the
+  same error/empty states ("No goals yet." / "No goals match." + Clear
+  filters, the 4.3 fix-forward rule). Goal rows anchor to `/goals/{id}` (the
+  detail page lands with the next step of 4.4); there is no progress column
+  (D21 — goals carry no percentage) and no "Add goal" action yet (the write
+  path lands with the last step of 4.4).
 - **Milestone detail** — roadmap 4.3 step 2 (`(app)/milestones/[id]/+page.svelte`),
   editable since 4.7 step 2 for edit roles (`can(role, 'edit')`); Read-only sees
   exactly the read-only page — no Edit button, no pickers, nothing editable in
