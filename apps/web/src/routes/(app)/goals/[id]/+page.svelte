@@ -5,20 +5,23 @@
 	import ErrorState from '$lib/components/states/ErrorState.svelte';
 	import StatusMark from '$lib/components/ui/StatusMark.svelte';
 	import HoldMark from '$lib/components/ui/HoldMark.svelte';
+	import StatusOverrideControl from '$lib/components/ui/StatusOverrideControl.svelte';
 	import LinkedMilestonesPanel from '$lib/components/goals/LinkedMilestonesPanel.svelte';
 	import { apiRequest } from '$lib/api';
 	import type { Goal } from '$lib/server/api';
 	import { statusLabel } from '$lib/status';
 	import { fmtDate, fmtStamp, personLabel } from '$lib/format';
+	import { can } from '$lib/permissions';
 	import type { PageProps } from './$types';
 
-	// Roadmap 4.4 step 2: the read-only goal detail page, identical for every
-	// signed-in role — the milestone detail's shape without any write path.
-	// Browser fetch with a generation counter; panels fail only inside
-	// themselves. There is no progress row (D21 — goals carry no percentage),
-	// no status-override control (step 3), and no owner picker, edit or
-	// link/unlink UI (step 4).
-	let { params }: PageProps = $props();
+	// Roadmap 4.4 step 2: the goal detail page, identical for every signed-in
+	// role; step 3 adds the shared status-override control for edit roles,
+	// sitting beneath the Status display (the page keeps rendering that display
+	// from its own state). Browser fetch with a generation counter; panels fail
+	// only inside themselves. There is no progress row (D21 — goals carry no
+	// percentage) and no owner picker, edit or link/unlink UI (step 4).
+	let { data, params }: PageProps = $props();
+	const canEdit = $derived(can(data.user.role, 'edit'));
 
 	let loading = $state(true);
 	let notFound = $state(false);
@@ -96,6 +99,21 @@
 							<p class="hold-sentence">
 								Set by hand. The computed status is {statusLabel(goal.automatic_status)}.
 							</p>
+						{/if}
+						{#if canEdit}
+							<StatusOverrideControl
+								kind="goal"
+								id={goal.id}
+								status={goal.status}
+								statusSource={goal.status_source}
+								automaticStatus={goal.automatic_status}
+								title={goal.title}
+								onchange={(g) => (goal = g as Goal)}
+								onmissing={() => {
+									goal = null;
+									notFound = true;
+								}}
+							/>
 						{/if}
 					</dd>
 				</div>
