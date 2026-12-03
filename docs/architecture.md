@@ -409,14 +409,18 @@ route group; signed-out screens live in the `(auth)` route group
   cards below 900px, manual rows wearing `ui/HoldMark`, the 13% pen-blue row
   tint and a "computed <Label>" note, a "{total} goals" `.fig` count with an
   `aria-live` announcement, deduped "Show more" with in-place retry, and the
-  same error/empty states ("No goals yet." / "No goals match." + Clear
-  filters, the 4.3 fix-forward rule). Goal rows anchor to `/goals/{id}` (see
-  Goal detail); there is no progress column
-  (D21 — goals carry no percentage) and no "Add goal" action yet (the write
-  path lands with the last step of 4.4).
+  same error/empty states ("No goals yet." — wearing the Add goal action for
+  edit roles since 4.4 step 4, see "Creating and editing a goal" — / "No goals
+  match." + Clear filters, the 4.3 fix-forward rule). Goal rows anchor to
+  `/goals/{id}` (see Goal detail); there is no progress column
+  (D21 — goals carry no percentage). A primary "Add goal" button sits in the
+  PageHeader actions for edit roles (`can(role, 'edit')`; Read-only sees no
+  button anywhere).
 - **Goal detail** — roadmap 4.4 step 2 (`(app)/goals/[id]/+page.svelte`), the
-  milestone detail's shape without any write path: read-only for every
-  signed-in role (no `can()` import). The goal is fetched in the browser
+  milestone detail's shape; editable since 4.4 step 4 for edit roles
+  (`can(role, 'edit')`) — Read-only sees exactly the read-only page, no Edit
+  button, no pickers, nothing editable in the DOM (see "Creating and editing a
+  goal"). The goal is fetched in the browser
   (`GET /api/goals/{id}`) behind a generation counter with the same cascade —
   `PageSkeleton`, a not-found `ErrorState` for both a 404 and a malformed id
   (the path decoder's 400 — no retry, a "← Goals" action),
@@ -438,9 +442,47 @@ route group; signed-out screens live in the `(auth)` route group
   `/milestones/{id}` with `ui/HoldMark` before it when manual, `ui/StatusMark`
   plus "computed <Label>" on manual rows, figures-only progress, target date,
   owner with its deactivated mark), deduped "Show more", empty "No milestones
-  linked yet." — no link, unlink or edit controls yet (the linking step), and
+  linked yet." — no link or unlink controls yet (the linking step), and
   no `refreshNonce` for the panel (a goal's own status override never changes
   its linked milestones, so the panel cannot go stale mid-visit).
+- **Creating and editing a goal** — roadmap 4.4 step 4, the goal write path
+  modelled on the milestone one (4.7 steps 1–2), for edit roles only
+  (`can(role, 'edit')`). A primary "Add goal" in the `/goals` PageHeader and
+  the unfiltered empty state opens `goals/AddGoalPanel.svelte` over the shared
+  `ui/SidePanel` — title (required, trimmed, client cap 200; the server checks
+  non-blank only), description (`ui/Textarea`), optional target date, owner
+  Select ("No owner" plus `GET /api/people`, lazily fetched with an in-panel
+  loading/retry state); no status field (D19 — a new goal has no milestones,
+  so the rollup starts it On Track). Submit sends exactly one `POST /api/goals`
+  (`owner_id` only when picked) and lands on `/goals/{new id}`; failures are
+  one plain-language FormAlert with focus through `$lib/goal-form.ts`; while
+  submitting the panel refuses every close and a dirty form vetoes closing
+  through the shared ConfirmDialog. The detail page's "Edit" opens the same
+  three fields inline (heading "Edit goal"); Save is a **direct `PUT
+  /api/goals/{id}` with no fresh GET beforehand** — `GoalRequest` carries
+  exactly the three fields this form edits and the handler's `..existing`
+  spread preserves only server-managed state (`status_override`, `owner_id`,
+  `created_at`), so no stale client field exists for a fresh read to protect;
+  blank description/date go out as `null`, a status is never sent (D19) and
+  the owner is never part of this PUT. Success replaces the goal from the
+  response (page header and document title follow), re-syncs the response's
+  owner into the picker (a concurrent owner change carries through),
+  announces "Saved." and returns focus to the Edit button; failure is one
+  FormAlert via `goalSaveErrorMessage` (404 adds a "Back to goals" link).
+  While saving the fields, Cancel and the owner picker are disabled and
+  `beforeNavigate` refuses in-app navigation; a dirty form vetoes Cancel and
+  navigation through the ConfirmDialog, Discard continuing the vetoed
+  destination. The Owner row in view mode is an immediate-save `ui/Select` for
+  edit roles (deactivated current owner merged in as "<name> (deactivated)"
+  and clearable) writing `PUT`/`DELETE /api/goals/{id}/owner` with exact
+  rollback; `user_not_found`/`user_deactivated` also refresh the people list,
+  and one notice lands in the under-header `role="alert"` region
+  (`goalOwnerErrorMessage`); a goal-gone 404 falls through to the page's
+  not-found state. The step-3 `StatusOverrideControl` hides while editing and
+  interlocks with the picker and Edit through its bindable `busy` (one request
+  in flight at a time). Editing never touches the status override and never
+  recomputes status — a goal's rollup depends only on its milestone links — so
+  the Status row is byte-for-byte unchanged after a save.
 - **Milestone detail** — roadmap 4.3 step 2 (`(app)/milestones/[id]/+page.svelte`),
   editable since 4.7 step 2 for edit roles (`can(role, 'edit')`); Read-only sees
   exactly the read-only page — no Edit button, no pickers, nothing editable in

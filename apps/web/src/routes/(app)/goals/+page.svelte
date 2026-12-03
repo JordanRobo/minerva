@@ -8,15 +8,20 @@
 	import ErrorState from '$lib/components/states/ErrorState.svelte';
 	import StatusMark from '$lib/components/ui/StatusMark.svelte';
 	import HoldMark from '$lib/components/ui/HoldMark.svelte';
+	import AddGoalPanel from '$lib/components/goals/AddGoalPanel.svelte';
 	import { apiRequest } from '$lib/api';
+	import { goto } from '$app/navigation';
 	import type { Goal, GoalPage } from '$lib/server/api';
 	import { STATUSES, statusLabel } from '$lib/status';
 	import { fmtDate, personLabel } from '$lib/format';
+	import { can } from '$lib/permissions';
+	import type { PageProps } from './$types';
 
 	// Roadmap 4.4 step 1: the read-only goals list, mirroring the milestones
 	// list (4.3 step 1). Fetched in the browser, filterable by search and
-	// effective status, D16-paginated with "Show more". The list is identical
-	// for every signed-in role; goal create/edit lands with 4.4 step 4.
+	// effective status, D16-paginated with "Show more". The list itself is
+	// identical for every role; 4.4 step 4 adds the create path, gated on
+	// can(role, 'edit') — the server still enforces the role.
 	const PAGE_SIZE = 50;
 	const SEARCH_CAP = 100;
 	const DEBOUNCE_MS = 250;
@@ -131,9 +136,17 @@
 		rawQuery = '';
 		statusFilter = '';
 	}
+
+	let { data }: PageProps = $props();
+	const canEdit = $derived(can(data.user.role, 'edit'));
+	let panelOpen = $state(false);
 </script>
 
-<PageHeader title="Goals" description="What we're working towards." />
+{#snippet addGoal()}
+	<Button variant="primary" onclick={() => (panelOpen = true)}>Add goal</Button>
+{/snippet}
+
+<PageHeader title="Goals" description="What we're working towards." actions={canEdit ? addGoal : undefined} />
 
 <!-- Result counts announce here after every load. -->
 <div class="vh" aria-live="polite">{liveMsg}</div>
@@ -162,7 +175,10 @@
 			<EmptyState
 				icon="goal"
 				title="No goals yet."
-				message="Goals will appear here once someone adds one."
+				message={canEdit
+					? 'Add your first goal to get started.'
+					: 'Goals will appear here once someone adds one.'}
+				actions={canEdit ? addGoal : undefined}
 			/>
 		{:else if items.length === 0}
 			<EmptyState icon="goal" title="No goals match." message="Try a different search or status.">
@@ -229,6 +245,10 @@
 			{/if}
 		{/if}
 	</section>
+{/if}
+
+{#if canEdit}
+	<AddGoalPanel bind:open={panelOpen} onCreated={(g) => goto(`/goals/${g.id}`)} />
 {/if}
 
 <style>
