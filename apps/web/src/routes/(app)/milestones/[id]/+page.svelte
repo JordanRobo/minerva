@@ -12,6 +12,7 @@
 	import Select from '$lib/components/ui/Select.svelte';
 	import FormAlert from '$lib/components/ui/FormAlert.svelte';
 	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+	import StatusOverrideControl from '$lib/components/ui/StatusOverrideControl.svelte';
 	import LinkedTasksPanel from '$lib/components/milestones/LinkedTasksPanel.svelte';
 	import LinkedGoalsPanel from '$lib/components/milestones/LinkedGoalsPanel.svelte';
 	import { apiRequest } from '$lib/api';
@@ -38,8 +39,10 @@
 	// rollups after the delete. The task detail page is the pattern: browser
 	// fetch with a generation counter, panels that fail only inside themselves,
 	// dirty-form navigation veto. Read-only users get exactly the 4.3 page — no
-	// can(), nothing in the DOM. There is no status field anywhere: the server
-	// computes it (D19); the manual override arrives with roadmap 4.4.
+	// can(), nothing in the DOM. There is no status field in the edit form: the
+	// server computes it (D19); the manual override is the shared
+	// StatusOverrideControl in the Details Status row (roadmap 4.4 step 3),
+	// hidden while editing like Delete so a dirty form never races it.
 	let { data, params }: PageProps = $props();
 	const canEdit = $derived(can(data.user.role, 'edit'));
 
@@ -83,8 +86,13 @@
 
 	// Bumped after a successful save: a target-date change can move this
 	// milestone's status and therefore its goals' rollups, so the goals panel
-	// re-reads silently.
+	// re-reads silently. The status-override control reuses the same nonce — a
+	// manual milestone status moves the rollups too (D19).
 	let goalsNonce = $state(0);
+
+	// The status-override control's one-request-in-flight flag (bindable out);
+	// the owner picker and Edit hold while it runs, and it holds them.
+	let overrideBusy = $state(false);
 
 	// --- delete (ConfirmDialog at the Details foot) ---
 	let deleteOpen = $state(false);
@@ -296,7 +304,7 @@
 
 	async function onOwnerPick(v: string) {
 		const m = milestone;
-		if (!m || pickerPending || saving) return;
+		if (!m || pickerPending || saving || overrideBusy) return;
 		if (v === (m.owner?.id ?? '')) return;
 		pickerPending = true;
 		notice = null;
@@ -369,7 +377,9 @@
 {/snippet}
 
 {#snippet editAction()}
-	<Button id="milestone-edit-btn" variant="secondary" onclick={enterEdit}>Edit</Button>
+	<!-- Held while a status-override request is in flight (one writer at a
+	     time) — the same rule the picker follows below. -->
+	<Button id="milestone-edit-btn" variant="secondary" disabled={overrideBusy} onclick={enterEdit}>Edit</Button>
 {/snippet}
 
 <PageHeader
@@ -418,6 +428,35 @@
 							<p class="hold-sentence">
 								Set by hand. The computed status is {statusLabel(milestone.automatic_status)}.
 							</p>
+						{/if}
+						{#if canEdit && !editing}
+							<!-- Hidden while editing (like Delete): the override form and
+							     the edit form must never be in flight together. -->
+							<StatusOverrideControl
+								kind="milestone"
+								id={milestone.id}
+								status={milestone.status}
+								statusSource={milestone.status_source}
+								automaticStatus={milestone.automatic_status}
+								title={milestone.title}
+								disabled={saving || pickerPending}
+								bind:busy={overrideBusy}
+								onchange={(m) => {
+									milestone = m as Milestone;
+									// The response carries the owner as it stands now; keep
+									// the picker in step (the save's rule).
+									syncOwner();
+									// A manual status moves this milestone's effective status
+									// and therefore its goals' rollups (D19): the panel
+									// re-reads silently through the existing nonce.
+									goalsNonce += 1;
+								}}
+								onmissing={() => {
+									milestone = null;
+									notFound = true;
+									exitEdit();
+								}}
+							/>
 						{/if}
 					</dd>
 				</div>
@@ -485,7 +524,7 @@
 									id="milestone-owner"
 									bind:value={ownerValue}
 									options={ownerOptions}
-									disabled={pickerPending || saving}
+									disabled={pickerPending || saving || overrideBusy}
 									onchange={onOwnerPick}
 								/>
 							{/if}

@@ -267,8 +267,10 @@ route group; signed-out screens live in the `(auth)` route group
   disabled and the page refuses in-app navigation; a dirty form vetoes Cancel
   and in-app navigation (the `beforeNavigate` guard continues to the intended
   destination after confirm) through the shared ConfirmDialog ("Discard your
-  changes?"), never shown when pristine or after a save — there is no
-  `beforeunload`. View mode carries two immediate-save pickers for edit roles:
+  changes?"), never shown when pristine or after a save; while a form is dirty,
+  a full-page leave (reload or closing the tab) raises the browser's own
+  leave-site prompt through SvelteKit's `beforeNavigate` type `'leave'`.
+  View mode carries two immediate-save pickers for edit roles:
   the status Select runs the board's move routine (the shared `$lib/task-move`
   helpers — optimistic `PATCH /api/tasks/{id}/status` with exact rollback, the
   blocked-task ConfirmDialog in the board's exact wording, a 404 dropping to
@@ -363,8 +365,9 @@ route group; signed-out screens live in the `(auth)` route group
   every control absent from the DOM (the server remains the enforcer). One
   mutation is in flight at a time, disabling the form and all controls. An
   unsent draft or unsaved edit extends the page's existing dirty-navigation
-  guard so in-app navigation vetoes through the same ConfirmDialog (no
-  beforeunload). Failures land as ONE plain-language message through a shared
+  guard so in-app navigation vetoes through the same ConfirmDialog, while a
+  full-page leave raises the browser's own prompt (`beforeNavigate` type
+  `'leave'`). Failures land as ONE plain-language message through a shared
   `$lib/comment-form` helper — a FormAlert with focus for add/edit failures,
   the page's under-header `role="alert"` notice for delete — covering the 403
   edit/delete wordings, `comment_not_found` (drop the row, "That comment no
@@ -399,6 +402,161 @@ route group; signed-out screens live in the `(auth)` route group
   ones, `EmptyState` "No milestones yet." when unfiltered (wearing the Add
   milestone action for edit roles, see "Creating a milestone") and "No
   milestones match." with a "Clear filters" action otherwise.
+- **Goal list** — roadmap 4.4 step 1 (`(app)/goals/+page.svelte`) is the
+  milestone list's shape for goals: a read-only list, identical for every
+  signed-in role (no `can()` import), fed by a browser
+  `GET /api/goals?limit=50&offset=&status=&q=` through `apiRequest` behind a
+  generation counter, with the same always-mounted filter bar (search
+  `ui/Input` + effective-status `ui/Select`), first-load-only `PageSkeleton`,
+  region swap under `aria-busy`, the People-screen table stacking into labelled
+  cards below 900px, manual rows wearing `ui/HoldMark`, the 13% pen-blue row
+  tint and a "computed <Label>" note, a "{total} goals" `.fig` count with an
+  `aria-live` announcement, deduped "Show more" with in-place retry, and the
+  same error/empty states ("No goals yet." — wearing the Add goal action for
+  edit roles since 4.4 step 4, see "Creating and editing a goal" — / "No goals
+  match." + Clear filters, the 4.3 fix-forward rule). Goal rows anchor to
+  `/goals/{id}` (see Goal detail); there is no progress column
+  (D21 — goals carry no percentage). A primary "Add goal" button sits in the
+  PageHeader actions for edit roles (`can(role, 'edit')`; Read-only sees no
+  button anywhere).
+- **Goal detail** — roadmap 4.4 step 2 (`(app)/goals/[id]/+page.svelte`), the
+  milestone detail's shape; editable since 4.4 step 4 for edit roles
+  (`can(role, 'edit')`) — Read-only sees exactly the read-only page, no Edit
+  button, no pickers, nothing editable in the DOM (see "Creating and editing a
+  goal"). The goal is fetched in the browser
+  (`GET /api/goals/{id}`) behind a generation counter with the same cascade —
+  `PageSkeleton`, a not-found `ErrorState` for both a 404 and a malformed id
+  (the path decoder's 400 — no retry, a "← Goals" action),
+  `ErrorState`-with-retry otherwise, the 4.3 fix-forward rule. Two columns at
+  ≥900px (description + milestones main, details a fixed 320px aside via
+  `grid-template-areas`), DOM order stacked details-first below. The Details
+  `<dl>` reports Status (`ui/StatusMark`; for manual goals also `ui/HoldMark`,
+  the 13% pen-blue row tint and the sentence "Set by hand. The computed status
+  is <Label>."), Target date (`fmtDate`), Owner (`personLabel`) and the
+  created/updated stamps (`fmtStamp`, `.fig`) — and no progress row (D21). For edit roles the Status row also
+  carries the shared manual-status control (see "Setting a status by hand"). The
+  main column holds the description as plain text (`pre-wrap`, escaped) or "No
+  description", then `goals/LinkedMilestonesPanel.svelte` over
+  `GET /api/goals/{id}/milestones?limit=50` — its own fetch, its own
+  loading/error/empty states and a generation counter keyed on the goal id
+  alone, so a failed read shows an in-panel "Couldn't load the milestones."
+  with Try again and never fails the page; count-bearing h2, rows reusing the
+  milestones list's table pattern (milestone title anchoring to
+  `/milestones/{id}` with `ui/HoldMark` before it when manual, `ui/StatusMark`
+  plus "computed <Label>" on manual rows, figures-only progress, target date,
+  owner with its deactivated mark), deduped "Show more", empty "No milestones
+  linked yet." — for edit roles the panel gains link/unlink controls (see
+  "Linking milestones") while Read-only keeps exactly the read-only panel, and
+  there is still no `refreshNonce` (a goal's own status override never changes
+  its linked milestones, so the panel cannot go stale mid-visit).
+- **Creating and editing a goal** — roadmap 4.4 step 4, the goal write path
+  modelled on the milestone one (4.7 steps 1–2), for edit roles only
+  (`can(role, 'edit')`). A primary "Add goal" in the `/goals` PageHeader and
+  the unfiltered empty state opens `goals/AddGoalPanel.svelte` over the shared
+  `ui/SidePanel` — title (required, trimmed, client cap 200; the server checks
+  non-blank only), description (`ui/Textarea`), optional target date, owner
+  Select ("No owner" plus `GET /api/people`, lazily fetched with an in-panel
+  loading/retry state); no status field (D19 — a new goal has no milestones,
+  so the rollup starts it On Track). Submit sends exactly one `POST /api/goals`
+  (`owner_id` only when picked) and lands on `/goals/{new id}`; failures are
+  one plain-language FormAlert with focus through `$lib/goal-form.ts`; while
+  submitting the panel refuses every close and a dirty form vetoes closing
+  through the shared ConfirmDialog. The detail page's "Edit" opens the same
+  three fields inline (heading "Edit goal"); Save is a **direct `PUT
+  /api/goals/{id}` with no fresh GET beforehand** — `GoalRequest` carries
+  exactly the three fields this form edits and the handler's `..existing`
+  spread preserves only server-managed state (`status_override`, `owner_id`,
+  `created_at`), so no stale client field exists for a fresh read to protect;
+  blank description/date go out as `null`, a status is never sent (D19) and
+  the owner is never part of this PUT. Success replaces the goal from the
+  response (page header and document title follow), re-syncs the response's
+  owner into the picker (a concurrent owner change carries through),
+  announces "Saved." and returns focus to the Edit button; failure is one
+  FormAlert via `goalSaveErrorMessage` (404 adds a "Back to goals" link).
+  While saving the fields, Cancel and the owner picker are disabled and
+  `beforeNavigate` refuses in-app navigation; a dirty form vetoes Cancel and
+  navigation through the ConfirmDialog, Discard continuing the vetoed
+  destination. The Owner row in view mode is an immediate-save `ui/Select` for
+  edit roles (deactivated current owner merged in as "<name> (deactivated)"
+  and clearable) writing `PUT`/`DELETE /api/goals/{id}/owner` with exact
+  rollback; `user_not_found`/`user_deactivated` also refresh the people list,
+  and one notice lands in the under-header `role="alert"` region
+  (`goalOwnerErrorMessage`); a goal-gone 404 falls through to the page's
+  not-found state. The step-3 `StatusOverrideControl` hides while editing and
+  interlocks with the picker and Edit through its bindable `busy` (one request
+  in flight at a time). Editing never touches the status override and never
+  recomputes status — a goal's rollup depends only on its milestone links — so
+  the Status row is byte-for-byte unchanged after a save.
+- **Linking milestones** — roadmap 4.4 step 5, inside
+  `goals/LinkedMilestonesPanel.svelte` for edit roles only
+  (`can(role, 'edit')`; Read-only renders exactly the step-2 panel — zero new
+  nodes in the DOM). An add form sits below the panel heading, above the rows:
+  a searchable `ui/Combobox` "Link a milestone" (server-driven like the task
+  relations picker — `GET /api/milestones?q=<typed>&limit=20`, ~250 ms
+  debounce and a generation counter, trimmed query; each option's description
+  is the milestone's effective status label from `$lib/status.ts`; "No
+  milestones match." when empty; loading announced politely) plus a "Link"
+  button. Options exclude the milestones the loaded rows already show; because
+  Show more may not have loaded every link, picking one that is in fact linked
+  is harmless (the `PUT` is idempotent) and announces "<title> is linked."
+  Linking sends exactly one body-less
+  `PUT /api/goals/{goal_id}/milestones/{milestone_id}`; on 204 the panel
+  silently re-reads from offset 0 (rows stay on screen, no skeleton flash,
+  stale responses dropped by the generation counter; loaded Show-more pages
+  collapse back to page one), resets the form, announces "Linked <title>.",
+  returns focus to the Combobox and calls `onchanged()` — the page's silent
+  re-read of `GET /api/goals/{id}` that replaces the goal so the Status row
+  (mark, HoldMark, tint, the "computed" sentence, the Updated stamp) follows
+  the recomputed rollup (D19) without a skeleton flash; a failed re-read keeps
+  the displayed goal (no error state), and a 404 there is the page's not-found
+  state. Each row carries a ghost text "Unlink" button named `Unlink "<title>"`
+  (≥44px), with no confirmation (it is trivially reversible by linking again):
+  one `DELETE` on the same path drops the row locally, decrements the total,
+  announces "Unlinked <title>.", moves focus to the panel heading (the
+  comment-delete pattern) and calls `onchanged()`; unlinking the last row shows
+  "No milestones linked yet." One request is in flight at a time — while a link
+  or unlink is pending the form and every Unlink button are disabled and the
+  bindable `busy` is true, which the page folds into the interlock that already
+  holds the override control, the owner picker and Edit; the panel is
+  `disabled` (visible, not hidden) while an override, owner request, edit mode
+  or a save is in flight. Failures land as ONE plain-language message through
+  `$lib/goal-links.ts` (`goalLinkErrorMessage`, modelled on
+  `$lib/task-relations`): add failures show in a FormAlert in the add form with
+  focus moved to it, unlink failures use the page's under-header
+  `role="alert"` notice (the RelationPanel split); a milestone 404 says "That
+  milestone no longer exists." (add: the picker is cleared; unlink: the link is
+  already gone, so the row is dropped and the same sentence shown), a goal 404
+  routes to `onmissing()` — the page's not-found state, no message — and
+  403/429-in-whole-minutes/network/generic reuse the established wordings.
+  Linking or unlinking never fires a progress snapshot (D5) and moves only the
+  goal's AUTOMATIC status, so a manually pinned goal keeps its effective status
+  and HoldMark while its "computed <Label>" sentence follows the new rollup.
+- **Deleting a goal** — roadmap 4.4 step 6 (`DELETE /api/goals/{id}`, Staff or
+  Admin), the 4.7 step-3 delete ported to goals and gated on the same kind of
+  live check: the migrations pin `goal_milestones.goal_id` and
+  `progress_snapshots.goal_id` `ON DELETE CASCADE`, tasks never reference goals
+  at all, and the handler answers 204 (an unknown id 404 `not_found`); verified
+  against the compose stack that the linked milestones survive untouched and a
+  milestone shared with another goal keeps that other goal's link. UI
+  (`/goals/{id}`, `can(role, 'edit')` only): a secondary "Delete goal" at the
+  FOOT of the Details panel under a full-width hairline divider — nowhere near
+  Edit or the status control — hidden while editing, so Read-only and edit mode
+  see nothing in the DOM; `disabled` while any other writer on the page is in
+  flight (save, owner pick, override, link/unlink). It opens the shared
+  ConfirmDialog ("Delete this goal?" / confirm "Delete") stating the verified
+  consequences — "<n> milestone(s) will stay but no longer be linked to this
+  goal." from a fresh `GET /api/goals/{id}/milestones?limit=1` total read on
+  open (sentence omitted at zero, falling back to "Any linked milestones will
+  stay but be unlinked from this goal." when that read fails), always "Its
+  progress history is deleted too. This can't be undone." The dialog refuses
+  Escape/Cancel/backdrop while the DELETE is in flight and shows failures in
+  its error slot through `goalDeleteErrorMessage` (`$lib/goal-form.ts`: 403
+  permission wording, 429 in whole minutes, network, generic; the 404 is
+  handled before the mapper). On 204 the app `goto`s `/goals` with a one-shot
+  flash Banner above the PageHeader — `Deleted "<title>".` handed over through
+  goto's `state` option and dropped from `history.state` at mount (the
+  milestones list's mechanism, copied); a 404 means it was already gone and
+  takes the same landing with "That goal no longer exists." No backend change.
 - **Milestone detail** — roadmap 4.3 step 2 (`(app)/milestones/[id]/+page.svelte`),
   editable since 4.7 step 2 for edit roles (`can(role, 'edit')`); Read-only sees
   exactly the read-only page — no Edit button, no pickers, nothing editable in
@@ -414,7 +572,9 @@ route group; signed-out screens live in the `(auth)` route group
   Owner and the created/updated stamps (`.fig`, `$lib/format.ts` `fmtStamp`);
   for edit roles the Owner row is an immediate-save `ui/Select` instead of
   text, and the Target date row becomes a date input in edit mode (see
-  "Editing a milestone"). The main column holds the description as plain text
+  "Editing a milestone"). The Status row also carries the shared manual-status
+  control in view mode (see "Setting a status by hand"), hidden while editing.
+  The main column holds the description as plain text
   (`pre-wrap`, escaped) or "No description", then two panels that each fetch
   separately so a failed panel
   read never fails the page: `milestones/LinkedTasksPanel.svelte` over
@@ -422,9 +582,9 @@ route group; signed-out screens live in the `(auth)` route group
   neutral `$lib/task-status` label, due date, assignee, the neutral Blocked badge
   while blocked and not Done, "Show more" deduped by id) and
   `milestones/LinkedGoalsPanel.svelte` over `GET /api/milestones/{id}/goals?limit=50`
-  (goal titles deliberately plain text until the goal pages land with 4.4;
-  `ui/StatusMark` with `ui/HoldMark` and "computed <Label>" for manual goals;
-  the owner). LinkedGoalsPanel also takes a `refreshNonce` prop compared
+  (goal titles anchor to `/goals/{id}` since roadmap 4.4 step 2 delivered the
+  goal pages; `ui/StatusMark` with `ui/HoldMark` and "computed <Label>" for
+  manual goals; the owner). LinkedGoalsPanel also takes a `refreshNonce` prop compared
   against a plain seen value (the CommentPanel `discardNonce` pattern): a
   successful milestone save bumps it and the panel silently re-reads the goals
   rollup (rows stay on screen, no skeleton flash, stale responses dropped by
@@ -484,8 +644,10 @@ route group; signed-out screens live in the `(auth)` route group
   exactly, refreshes the people list and shows one plain-language notice in
   the under-header `role="alert"` region (`milestoneOwnerErrorMessage`); a
   milestone-gone 404 falls through to the page's not-found state. One owner
-  request in flight at a time. No status-override control lives here — that
-  ships with 4.4. **Deleting** (roadmap 4.7 step 3) is a secondary "Delete
+  request in flight at a time. No status-override control lives in the edit form
+  — it sits in the view-mode Status row (see "Setting a status by hand") and the
+  page hides it while editing so a dirty form never races it. **Deleting**
+  (roadmap 4.7 step 3) is a secondary "Delete
   milestone" button at the foot of the Details panel under a hairline divider
   (edit roles, view mode only — never adjacent to Edit/Save), opening the
   shared ConfirmDialog with the FK-verified consequences — `tasks.milestone_id`
@@ -500,6 +662,47 @@ route group; signed-out screens live in the `(auth)` route group
   through goto's `state` option and dropped from `history.state` at mount so
   reloads stay quiet), and a 404 takes the same landing with "That milestone
   no longer exists."
+- **Setting a status by hand** — roadmap 4.4 step 3: `ui/StatusOverrideControl.svelte`,
+  one shared component in the Details **Status row** of both the goal detail and
+  the milestone detail pages, shown only to edit roles (`can(role, 'edit')`) and
+  sitting **beneath** each page's own status display — the StatusMark/HoldMark/row
+  tint/"Set by hand…" sentence stay page-owned; the control only writes. Its
+  resting state follows `status_source`: automatic → a secondary "Set status by
+  hand"; manual → "Change status" (secondary) and "Return to computed" (ghost).
+  Setting opens a Bits Dialog on the shared `dialogs.css` chrome (ConfirmDialog's
+  body is one fixed `<p>` and cannot host a radio group) holding a Bits RadioGroup
+  of the four `$lib/status` statuses each rendered with the shared `ui/StatusMark`,
+  a "Computed right now: <Label>" reference line, the sentence "This stays until
+  you return it to computed. The change is recorded in the progress history."
+  (plus, for milestones, "Goals this milestone belongs to will count the status you
+  set."), and primary "Set status" / secondary "Cancel". Nothing is preselected
+  unless the status is already manual, when that override is; "Set status" is
+  disabled until a pick, and while manual until the pick differs from the current
+  override, but a pick equal to the current automatic status (while automatic) is
+  allowed — it pins the status by hand. Returning is the shared ConfirmDialog
+  naming the automatic status and how it is worked out ("…from its milestones" for
+  a goal, "…task progress and the target date" for a milestone). Writes go through
+  `apiRequest`: `PUT /api/{kind}s/{id}/status-override` with body exactly
+  `{"status": "<snake_case>"}`, `DELETE` on the same path to return to computed;
+  both answer 200 with the updated entity (the DELETE body is JSON, not the
+  milestone-DELETE 204). On success the control hands the response to the page's
+  `onchange` — a goal replaces the goal so its whole display follows; a milestone
+  replaces the milestone, re-syncs the owner picker, and bumps LinkedGoalsPanel's
+  existing `refreshNonce` so the linked goals' rolled-up statuses re-read silently
+  (D19, no second refresh mechanism) — then it closes, announces politely, and
+  returns focus to the control's primary button (closing before focusing, because
+  Bits would otherwise restore focus to the just-swapped trigger and land on
+  `<body>`). One request in flight across both dialogs; on the milestone page the
+  control is hidden while the edit form is open (so a dirty form never races it)
+  and mutually disables with the owner picker and the Edit save through a bindable
+  `busy`. Failures run through `$lib/status-override.ts` (`statusOverrideErrorMessage`,
+  reusing `milestone-form`'s 429-whole-minutes / network / generic wording plus its
+  own 403 sentence, the server 400 verbatim), shown in a FormAlert inside the set
+  dialog with focus moved to it or in ConfirmDialog's error slot, the dialog
+  staying open with the selection intact; a 404 is not mapped — the control calls
+  `onmissing` so the page falls through to its own not-found state. Every real
+  set/clear lands as one `manual_change` progress snapshot (D21); the override is
+  sticky until returned (D12).
 - **Error pages** — both error boundaries render the shared
   `states/RouteError`, which reads `page.status` and `page.error` from
   `$app/state`: 403 as AccessDenied (the page's own message), 404 with a

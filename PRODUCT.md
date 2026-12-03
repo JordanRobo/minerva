@@ -26,7 +26,7 @@ The organizing unit is the goal, not the task. The whole system — data model, 
 - **Invite-only access:** no public signup. Administrators issue one-time invite links and password-reset links; until email delivery ships (roadmap 7.3) links are copied and shared manually.
 - **SSO:** OIDC sign-in alongside email/password, for schools that already run an identity provider (tested with Authentik). IdP groups map to Minerva roles (least permissive match wins; no match → Read-only); the bootstrap admin is exempt and a last-active-admin backstop applies.
 - **Term rhythm:** school terms frame planning vocabulary and cadence.
-- Current build state: backend API layer complete (roadmap M3), application shell and auth UI done (M6); goal/task management UI (M4) and reporting dashboard UI (M5) not started; v1 release polish (M8) not started.
+- Current build state: backend API layer complete (roadmap M3), application shell and auth UI done (M6); goal/task management UI (M4) largely built — goals, milestones and tasks are browsable and manageable in the browser (board, detail pages, create/edit panels, manual status control, linking, deletes) with only the "My tasks" view (4.5) left; reporting dashboard UI (M5) not started; v1 release polish (M8) not started.
 
 ## Capabilities and Constraints
 
