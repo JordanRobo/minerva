@@ -267,8 +267,10 @@ route group; signed-out screens live in the `(auth)` route group
   disabled and the page refuses in-app navigation; a dirty form vetoes Cancel
   and in-app navigation (the `beforeNavigate` guard continues to the intended
   destination after confirm) through the shared ConfirmDialog ("Discard your
-  changes?"), never shown when pristine or after a save — there is no
-  `beforeunload`. View mode carries two immediate-save pickers for edit roles:
+  changes?"), never shown when pristine or after a save; while a form is dirty,
+  a full-page leave (reload or closing the tab) raises the browser's own
+  leave-site prompt through SvelteKit's `beforeNavigate` type `'leave'`.
+  View mode carries two immediate-save pickers for edit roles:
   the status Select runs the board's move routine (the shared `$lib/task-move`
   helpers — optimistic `PATCH /api/tasks/{id}/status` with exact rollback, the
   blocked-task ConfirmDialog in the board's exact wording, a 404 dropping to
@@ -363,8 +365,9 @@ route group; signed-out screens live in the `(auth)` route group
   every control absent from the DOM (the server remains the enforcer). One
   mutation is in flight at a time, disabling the form and all controls. An
   unsent draft or unsaved edit extends the page's existing dirty-navigation
-  guard so in-app navigation vetoes through the same ConfirmDialog (no
-  beforeunload). Failures land as ONE plain-language message through a shared
+  guard so in-app navigation vetoes through the same ConfirmDialog, while a
+  full-page leave raises the browser's own prompt (`beforeNavigate` type
+  `'leave'`). Failures land as ONE plain-language message through a shared
   `$lib/comment-form` helper — a FormAlert with focus for add/edit failures,
   the page's under-header `role="alert"` notice for delete — covering the 403
   edit/delete wordings, `comment_not_found` (drop the row, "That comment no
@@ -442,8 +445,9 @@ route group; signed-out screens live in the `(auth)` route group
   `/milestones/{id}` with `ui/HoldMark` before it when manual, `ui/StatusMark`
   plus "computed <Label>" on manual rows, figures-only progress, target date,
   owner with its deactivated mark), deduped "Show more", empty "No milestones
-  linked yet." — no link or unlink controls yet (the linking step), and
-  no `refreshNonce` for the panel (a goal's own status override never changes
+  linked yet." — for edit roles the panel gains link/unlink controls (see
+  "Linking milestones") while Read-only keeps exactly the read-only panel, and
+  there is still no `refreshNonce` (a goal's own status override never changes
   its linked milestones, so the panel cannot go stale mid-visit).
 - **Creating and editing a goal** — roadmap 4.4 step 4, the goal write path
   modelled on the milestone one (4.7 steps 1–2), for edit roles only
@@ -483,6 +487,50 @@ route group; signed-out screens live in the `(auth)` route group
   in flight at a time). Editing never touches the status override and never
   recomputes status — a goal's rollup depends only on its milestone links — so
   the Status row is byte-for-byte unchanged after a save.
+- **Linking milestones** — roadmap 4.4 step 5, inside
+  `goals/LinkedMilestonesPanel.svelte` for edit roles only
+  (`can(role, 'edit')`; Read-only renders exactly the step-2 panel — zero new
+  nodes in the DOM). An add form sits below the panel heading, above the rows:
+  a searchable `ui/Combobox` "Link a milestone" (server-driven like the task
+  relations picker — `GET /api/milestones?q=<typed>&limit=20`, ~250 ms
+  debounce and a generation counter, trimmed query; each option's description
+  is the milestone's effective status label from `$lib/status.ts`; "No
+  milestones match." when empty; loading announced politely) plus a "Link"
+  button. Options exclude the milestones the loaded rows already show; because
+  Show more may not have loaded every link, picking one that is in fact linked
+  is harmless (the `PUT` is idempotent) and announces "<title> is linked."
+  Linking sends exactly one body-less
+  `PUT /api/goals/{goal_id}/milestones/{milestone_id}`; on 204 the panel
+  silently re-reads from offset 0 (rows stay on screen, no skeleton flash,
+  stale responses dropped by the generation counter; loaded Show-more pages
+  collapse back to page one), resets the form, announces "Linked <title>.",
+  returns focus to the Combobox and calls `onchanged()` — the page's silent
+  re-read of `GET /api/goals/{id}` that replaces the goal so the Status row
+  (mark, HoldMark, tint, the "computed" sentence, the Updated stamp) follows
+  the recomputed rollup (D19) without a skeleton flash; a failed re-read keeps
+  the displayed goal (no error state), and a 404 there is the page's not-found
+  state. Each row carries a ghost text "Unlink" button named `Unlink "<title>"`
+  (≥44px), with no confirmation (it is trivially reversible by linking again):
+  one `DELETE` on the same path drops the row locally, decrements the total,
+  announces "Unlinked <title>.", moves focus to the panel heading (the
+  comment-delete pattern) and calls `onchanged()`; unlinking the last row shows
+  "No milestones linked yet." One request is in flight at a time — while a link
+  or unlink is pending the form and every Unlink button are disabled and the
+  bindable `busy` is true, which the page folds into the interlock that already
+  holds the override control, the owner picker and Edit; the panel is
+  `disabled` (visible, not hidden) while an override, owner request, edit mode
+  or a save is in flight. Failures land as ONE plain-language message through
+  `$lib/goal-links.ts` (`goalLinkErrorMessage`, modelled on
+  `$lib/task-relations`): add failures show in a FormAlert in the add form with
+  focus moved to it, unlink failures use the page's under-header
+  `role="alert"` notice (the RelationPanel split); a milestone 404 says "That
+  milestone no longer exists." (add: the picker is cleared; unlink: the link is
+  already gone, so the row is dropped and the same sentence shown), a goal 404
+  routes to `onmissing()` — the page's not-found state, no message — and
+  403/429-in-whole-minutes/network/generic reuse the established wordings.
+  Linking or unlinking never fires a progress snapshot (D5) and moves only the
+  goal's AUTOMATIC status, so a manually pinned goal keeps its effective status
+  and HoldMark while its "computed <Label>" sentence follows the new rollup.
 - **Milestone detail** — roadmap 4.3 step 2 (`(app)/milestones/[id]/+page.svelte`),
   editable since 4.7 step 2 for edit roles (`can(role, 'edit')`); Read-only sees
   exactly the read-only page — no Edit button, no pickers, nothing editable in

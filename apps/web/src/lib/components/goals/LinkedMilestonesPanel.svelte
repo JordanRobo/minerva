@@ -1,5 +1,7 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import Button from '../ui/Button.svelte';
+	import Combobox from '../ui/Combobox.svelte';
 	import FormAlert from '../ui/FormAlert.svelte';
 	import StatusMark from '../ui/StatusMark.svelte';
 	import HoldMark from '../ui/HoldMark.svelte';
@@ -7,15 +9,48 @@
 	import type { Milestone, MilestonePage } from '$lib/server/api';
 	import { statusLabel } from '$lib/status';
 	import { fmtDate, personLabel } from '$lib/format';
+	import { goalLinkErrorMessage } from '$lib/goal-links';
 
 	// Roadmap 4.4 step 2: the goal detail page's linked-milestones panel — the
 	// same containment pattern as the milestone detail's panels (its own fetch,
 	// its own states; a failed read never fails the page). Rows reuse the
 	// milestones list's table pattern: hidden headers, manual rows tinted,
 	// stacking into labelled cards below 900px. Progress is figures only.
+	// Roadmap 4.4 step 5 adds the write side for edit roles: a Combobox add
+	// form linking milestones through the idempotent body-less PUT (3.4), and a
+	// per-row Unlink (no confirm — linking again is the undo). Every success
+	// ends with `onchanged` so the page re-reads the goal: a link or unlink
+	// recomputes its rollup server-side (D19), and no progress snapshot fires
+	// (D5). Read-only sees exactly the step 2 panel — zero new nodes.
 	const PAGE_SIZE = 50;
 
-	let { goalId, ...rest }: { goalId: string } & Record<string, unknown> = $props();
+	let {
+		goalId,
+		canEdit = false,
+		busy = $bindable(false),
+		disabled = false,
+		onchanged,
+		onmissing,
+		onannounce,
+		onnotice,
+		...rest
+	}: {
+		goalId: string;
+		canEdit?: boolean;
+		/** One link/unlink request in flight (the page's shared interlock). */
+		busy?: boolean;
+		/** The page holds the write controls while it edits, saves, picks an
+		 *  owner or sets an override. Controls disable, never hide. */
+		disabled?: boolean;
+		/** Called after every successful link/unlink; re-reads the goal. */
+		onchanged?: () => Promise<void> | void;
+		/** The goal is gone; the page falls through to its not-found state. */
+		onmissing?: () => void;
+		/** Successes for the page's visually hidden polite live region. */
+		onannounce?: (msg: string) => void;
+		/** Visible failures for the page's under-header notice region. */
+		onnotice?: (msg: string) => void;
+	} & Record<string, unknown> = $props();
 
 	let items = $state<Milestone[]>([]);
 	let total = $state(0);
@@ -23,22 +58,48 @@
 	let failed = $state(false);
 	let moreBusy = $state(false);
 	let moreError = $state<string | null>(null);
+	let headingEl: HTMLHeadingElement | null = $state(null);
 
 	// A plain counter: it drops stale list responses when the goal id changes
 	// mid-flight (the page's pattern).
 	let gen = 0;
+
+	// --- add form (the relations panel's shape) ---
+	let pickId = $state('');
+	let pickQuery = $state('');
+	let pickOptions = $state<{ value: string; label: string; description?: string }[]>([]);
+	let pickLoading = $state(false);
+	let addError = $state<string | null>(null);
+	let alertEl: HTMLDivElement | null = $state(null);
+	// The picked milestone's title for the announcements: options can be
+	// replaced by a later search, so it is captured at pick time.
+	let pickTitle = '';
+	// The picker's own guards: a timer for the ~250 ms debounce and a plain
+	// counter that drops responses the user has already typed past.
+	let searchTimer: ReturnType<typeof setTimeout> | undefined;
+	let searchGen = 0;
 
 	// Reset + reload keyed on the goal id alone (the RelationPanel lesson).
 	$effect(() => {
 		items = [];
 		moreBusy = false;
 		moreError = null;
+		addError = null;
+		clearPicker(); // also drops a picked label still sitting in the box
 		load(goalId);
 	});
 
-	async function load(id: string) {
+	// Seed the picker's default list once for an edit role (empty query = first 20).
+	$effect(() => {
+		if (canEdit) void fetchMilestones('');
+	});
+
+	// `silent` reloads without the loading note: after a successful link the
+	// rows stay on screen while the list re-reads (no skeleton flash). A failed
+	// silent reload still surfaces the in-panel retry like any failed read.
+	async function load(id: string, silent = false) {
 		const g = ++gen;
-		loading = true;
+		if (!silent) loading = true;
 		failed = false;
 		const res = await apiRequest<MilestonePage>(
 			'GET',
@@ -77,13 +138,152 @@
 			moreError = "Couldn't load more.";
 		}
 	}
+
+	async function fetchMilestones(q: string) {
+		const g = ++searchGen;
+		pickLoading = true;
+		const res = await apiRequest<MilestonePage>(
+			'GET',
+			'/api/milestones?limit=20' + (q ? `&q=${encodeURIComponent(q)}` : '')
+		);
+		if (g !== searchGen) return;
+		pickLoading = false;
+		// Milestones already known to be linked are never offered. Show more may
+		// hide others, so an already-linked pick can still slip through — the
+		// PUT is idempotent, so the picker does not try to detect it.
+		pickOptions = res.ok
+			? res.data.items
+					.filter((m) => !items.some((l) => l.id === m.id))
+					.map((m) => ({ value: m.id, label: m.title, description: statusLabel(m.status) }))
+			: [];
+	}
+
+	function pickSearch(q: string) {
+		clearTimeout(searchTimer);
+		// The server caps q at 100 chars; trim first, then clip.
+		const term = q.trim().slice(0, 100);
+		searchTimer = setTimeout(() => fetchMilestones(term), 250);
+	}
+
+	// Bits keeps the picked label in an internal input box that is write-only
+	// from the outside: clear the DOM value and replay the 'input' event so the
+	// primitive, the wrapper state and the default list all resync to empty.
+	function clearPicker() {
+		pickId = '';
+		pickQuery = '';
+		pickTitle = '';
+		const box = document.getElementById('link-milestone') as HTMLInputElement | null;
+		if (box && box.value !== '') {
+			box.value = '';
+			box.dispatchEvent(new Event('input', { bubbles: true }));
+		}
+	}
+
+	async function focusAlert() {
+		await tick();
+		alertEl?.focus();
+	}
+
+	async function linkMilestone() {
+		if (busy || disabled) return;
+		addError = null;
+		if (pickId === '') {
+			addError = 'Choose a milestone to link.';
+			await tick();
+			document.getElementById('link-milestone')?.focus();
+			return;
+		}
+		busy = true;
+		const res = await apiRequest<null>(
+			'PUT',
+			`/api/goals/${encodeURIComponent(goalId)}/milestones/${encodeURIComponent(pickId)}`
+		);
+		busy = false;
+		if (res.ok) {
+			// Captured before the reset: clearPicker() drops the picked title.
+			const title = pickTitle || 'the milestone';
+			clearPicker();
+			const before = total;
+			await load(goalId, true);
+			// A link of an already-linked milestone is an idempotent no-op that
+			// answers 204 like a real one; the list growing is what tells them
+			// apart after the re-read.
+			onannounce?.(total > before ? `Linked ${title}.` : `${title} is linked.`);
+			await onchanged?.();
+			document.getElementById('link-milestone')?.focus();
+		} else if (res.status === 404 && res.code === 'goal_not_found') {
+			onmissing?.();
+		} else {
+			// The milestone is gone: drop the stale pick so it can't be retried.
+			if (res.status === 404) clearPicker();
+			addError = goalLinkErrorMessage(res, 'link');
+			await focusAlert();
+		}
+	}
+
+	async function unlink(m: Milestone) {
+		if (busy || disabled) return;
+		busy = true;
+		const res = await apiRequest<null>(
+			'DELETE',
+			`/api/goals/${encodeURIComponent(goalId)}/milestones/${encodeURIComponent(m.id)}`
+		);
+		busy = false;
+		if (res.ok) {
+			// Drop the row locally; the Show-more math follows total.
+			items = items.filter((x) => x.id !== m.id);
+			total -= 1;
+			onannounce?.(`Unlinked ${m.title}.`);
+			await onchanged?.();
+			await tick();
+			headingEl?.focus();
+		} else if (res.status === 404 && res.code === 'goal_not_found') {
+			onmissing?.();
+		} else if (res.status === 404) {
+			// The milestone is gone, so its link is gone with it: drop the row
+			// and say so (the relations panel's relation_not_found rule).
+			items = items.filter((x) => x.id !== m.id);
+			total -= 1;
+			onnotice?.('That milestone no longer exists.');
+		} else {
+			onnotice?.(goalLinkErrorMessage(res, 'unlink'));
+		}
+	}
 </script>
 
 <section class="panel" aria-labelledby="linked-milestones-heading" {...rest}>
-	<h2 id="linked-milestones-heading">
+	<!-- tabindex lets a completed unlink move focus here (the comment-delete
+	     pattern); the heading is not in the tab order. -->
+	<h2 id="linked-milestones-heading" tabindex="-1" bind:this={headingEl}>
 		Milestones
 		{#if !loading && !failed}<span class="count fig">{total}</span>{/if}
 	</h2>
+
+	{#if canEdit}
+		<div class="add-fields">
+			<div class="add-field">
+				<label for="link-milestone">Link a milestone</label>
+				<Combobox
+					id="link-milestone"
+					bind:value={pickId}
+					bind:query={pickQuery}
+					options={pickOptions}
+					loading={pickLoading}
+					onsearch={pickSearch}
+					onchange={(v) => (pickTitle = pickOptions.find((o) => o.value === v)?.label ?? '')}
+					placeholder="Search milestones…"
+					emptyText="No milestones match."
+					disabled={busy || disabled}
+				/>
+			</div>
+			<Button variant="secondary" disabled={busy || disabled} onclick={linkMilestone}>Link</Button>
+		</div>
+		{#if addError}
+			<div class="add-error">
+				<FormAlert bind:ref={alertEl}>{addError}</FormAlert>
+			</div>
+		{/if}
+	{/if}
 
 	{#if loading}
 		<p class="panel-note" role="status">Loading milestones…</p>
@@ -104,6 +304,7 @@
 						<th scope="col">Progress</th>
 						<th scope="col">Target date</th>
 						<th scope="col">Owner</th>
+						{#if canEdit}<th scope="col">Unlink</th>{/if}
 					</tr>
 				</thead>
 				<tbody>
@@ -147,6 +348,18 @@
 									<span class="none">No owner</span>
 								{/if}
 							</td>
+							{#if canEdit}
+								<td class="remove">
+									<Button
+										variant="ghost"
+										disabled={busy || disabled}
+										onclick={() => unlink(m)}
+										aria-label={`Unlink "${m.title}"`}
+									>
+										Unlink
+									</Button>
+								</td>
+							{/if}
 						</tr>
 					{/each}
 				</tbody>
@@ -179,6 +392,11 @@
 		font-size: 17px;
 	}
 
+	.panel h2:focus-visible {
+		outline: 2px solid var(--minerva-accent);
+		outline-offset: 2px;
+	}
+
 	.count {
 		color: var(--minerva-fg-muted);
 		font-variant-numeric: tabular-nums;
@@ -196,6 +414,38 @@
 		flex-direction: column;
 		align-items: flex-start;
 		gap: var(--minerva-space-3);
+		margin-top: var(--minerva-space-3);
+	}
+
+	/* The add form (the relations panel's shape): picker fills, Link sits at
+	   the end; stacked below 900px. */
+	.add-fields {
+		display: grid;
+		gap: var(--minerva-space-3);
+		align-items: end;
+		margin-top: var(--minerva-space-4);
+	}
+
+	@media (min-width: 900px) {
+		.add-fields {
+			grid-template-columns: minmax(0, 1fr) auto;
+		}
+	}
+
+	.add-field {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		min-width: 0;
+	}
+
+	.add-field label {
+		font-size: 13px;
+		font-weight: 500;
+		color: var(--minerva-fg-muted);
+	}
+
+	.add-error {
 		margin-top: var(--minerva-space-3);
 	}
 
@@ -264,6 +514,20 @@
 		white-space: nowrap;
 	}
 
+	/* The Unlink cell: the row's only control, right-aligned, muted until
+	   hovered (the relations panel's remove keeps the same voice). */
+	.remove {
+		text-align: right;
+	}
+
+	.remove :global(.btn) {
+		color: var(--minerva-fg-muted);
+	}
+
+	.remove :global(.btn:hover) {
+		color: var(--minerva-fg);
+	}
+
 	.more {
 		display: flex;
 		flex-direction: column;
@@ -316,6 +580,15 @@
 			font-size: 13px;
 			color: var(--minerva-fg-muted);
 			flex: 0 0 auto;
+		}
+
+		/* The Unlink cell needs no label — the button is its own label. */
+		td.remove {
+			justify-content: flex-end;
+		}
+
+		td.remove::before {
+			content: none;
 		}
 	}
 </style>

@@ -84,6 +84,12 @@
 	// the owner picker and Edit hold while it runs, and it holds them.
 	let overrideBusy = $state(false);
 
+	// The linked-milestones panel's one link/unlink request in flight (bindable
+	// out, 4.4 step 5): the same one-writer interlock — override, owner picker
+	// and Edit hold while it runs, and the panel's controls hold while any of
+	// them (or edit mode / a save) runs.
+	let linkBusy = $state(false);
+
 	const ownerOptions = $derived.by(() => {
 		const opts = [
 			{ value: '', label: 'No owner' },
@@ -268,6 +274,26 @@
 		if (dest) void goto(dest);
 	}
 
+	// Silent re-read of this goal after a link or unlink (4.4 step 5): the
+	// server recomputed the rollup (D19), so the Status row and the Updated
+	// stamp must follow it without a skeleton flash. Shares the page's
+	// generation counter with load(). A failed read keeps the displayed goal —
+	// the panel already reported its own outcome — and a 404 means the goal is
+	// gone.
+	async function refreshGoal() {
+		const g = ++gen;
+		const res = await apiRequest<Goal>('GET', `/api/goals/${params.id}`);
+		if (g !== gen) return;
+		if (res.ok) {
+			goal = res.data;
+			syncOwner();
+		} else if (res.status === 404 || res.status === 400) {
+			goal = null;
+			notFound = true;
+			exitEdit();
+		}
+	}
+
 	// --- owner picker: PUT / DELETE, exact rollback on failure ---
 
 	async function onOwnerPick(v: string) {
@@ -312,9 +338,16 @@
 {/snippet}
 
 {#snippet editAction()}
-	<!-- Held while a status-override request is in flight (one writer at a
-	     time) — the same rule the picker follows below. -->
-	<Button id="goal-edit-btn" variant="secondary" disabled={overrideBusy} onclick={enterEdit}>Edit</Button>
+	<!-- Held while a status-override or a milestone link/unlink request is in
+	     flight (one writer at a time) — the same rule the picker follows below. -->
+	<Button
+		id="goal-edit-btn"
+		variant="secondary"
+		disabled={overrideBusy || linkBusy}
+		onclick={enterEdit}
+	>
+		Edit
+	</Button>
 {/snippet}
 
 <PageHeader
@@ -377,7 +410,7 @@
 								statusSource={goal.status_source}
 								automaticStatus={goal.automatic_status}
 								title={goal.title}
-								disabled={saving || pickerPending}
+								disabled={saving || pickerPending || linkBusy}
 								bind:busy={overrideBusy}
 								onchange={(g) => {
 									goal = g as Goal;
@@ -433,7 +466,7 @@
 									id="goal-owner"
 									bind:value={ownerValue}
 									options={ownerOptions}
-									disabled={pickerPending || saving || overrideBusy}
+									disabled={pickerPending || saving || overrideBusy || linkBusy}
 									onchange={onOwnerPick}
 								/>
 							{/if}
@@ -486,7 +519,20 @@
 		</section>
 
 		<div class="linked-milestones">
-			<LinkedMilestonesPanel goalId={goal.id} />
+			<LinkedMilestonesPanel
+				goalId={goal.id}
+				canEdit={canEdit}
+				bind:busy={linkBusy}
+				disabled={editing || saving || pickerPending || overrideBusy}
+				onannounce={(m) => (liveMsg = m)}
+				onnotice={(m) => (notice = m)}
+				onchanged={refreshGoal}
+				onmissing={() => {
+					goal = null;
+					notFound = true;
+					exitEdit();
+				}}
+			/>
 		</div>
 	</div>
 
