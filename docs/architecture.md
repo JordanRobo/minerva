@@ -531,6 +531,32 @@ route group; signed-out screens live in the `(auth)` route group
   Linking or unlinking never fires a progress snapshot (D5) and moves only the
   goal's AUTOMATIC status, so a manually pinned goal keeps its effective status
   and HoldMark while its "computed <Label>" sentence follows the new rollup.
+- **Deleting a goal** — roadmap 4.4 step 6 (`DELETE /api/goals/{id}`, Staff or
+  Admin), the 4.7 step-3 delete ported to goals and gated on the same kind of
+  live check: the migrations pin `goal_milestones.goal_id` and
+  `progress_snapshots.goal_id` `ON DELETE CASCADE`, tasks never reference goals
+  at all, and the handler answers 204 (an unknown id 404 `not_found`); verified
+  against the compose stack that the linked milestones survive untouched and a
+  milestone shared with another goal keeps that other goal's link. UI
+  (`/goals/{id}`, `can(role, 'edit')` only): a secondary "Delete goal" at the
+  FOOT of the Details panel under a full-width hairline divider — nowhere near
+  Edit or the status control — hidden while editing, so Read-only and edit mode
+  see nothing in the DOM; `disabled` while any other writer on the page is in
+  flight (save, owner pick, override, link/unlink). It opens the shared
+  ConfirmDialog ("Delete this goal?" / confirm "Delete") stating the verified
+  consequences — "<n> milestone(s) will stay but no longer be linked to this
+  goal." from a fresh `GET /api/goals/{id}/milestones?limit=1` total read on
+  open (sentence omitted at zero, falling back to "Any linked milestones will
+  stay but be unlinked from this goal." when that read fails), always "Its
+  progress history is deleted too. This can't be undone." The dialog refuses
+  Escape/Cancel/backdrop while the DELETE is in flight and shows failures in
+  its error slot through `goalDeleteErrorMessage` (`$lib/goal-form.ts`: 403
+  permission wording, 429 in whole minutes, network, generic; the 404 is
+  handled before the mapper). On 204 the app `goto`s `/goals` with a one-shot
+  flash Banner above the PageHeader — `Deleted "<title>".` handed over through
+  goto's `state` option and dropped from `history.state` at mount (the
+  milestones list's mechanism, copied); a 404 means it was already gone and
+  takes the same landing with "That goal no longer exists." No backend change.
 - **Milestone detail** — roadmap 4.3 step 2 (`(app)/milestones/[id]/+page.svelte`),
   editable since 4.7 step 2 for edit roles (`can(role, 'edit')`); Read-only sees
   exactly the read-only page — no Edit button, no pickers, nothing editable in

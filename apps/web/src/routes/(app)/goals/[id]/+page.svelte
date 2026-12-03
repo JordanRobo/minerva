@@ -15,14 +15,15 @@
 	import StatusOverrideControl from '$lib/components/ui/StatusOverrideControl.svelte';
 	import LinkedMilestonesPanel from '$lib/components/goals/LinkedMilestonesPanel.svelte';
 	import { apiRequest } from '$lib/api';
-	import type { Goal, PersonSummary } from '$lib/server/api';
+	import type { Goal, MilestonePage, PersonSummary } from '$lib/server/api';
 	import { statusLabel } from '$lib/status';
 	import { fmtDate, fmtStamp, personLabel } from '$lib/format';
 	import { dateValidationError } from '$lib/task-form';
 	import {
 		goalTitleValidationError,
 		goalSaveErrorMessage,
-		goalOwnerErrorMessage
+		goalOwnerErrorMessage,
+		goalDeleteErrorMessage
 	} from '$lib/goal-form';
 	import { can } from '$lib/permissions';
 	import type { PageProps } from './$types';
@@ -39,6 +40,12 @@
 	// the DOM. There is no status field in the edit form (D19); the manual
 	// override is the shared StatusOverrideControl in the Details Status row
 	// (roadmap 4.4 step 3), hidden while editing so a dirty form never races it.
+	// Step 6 adds delete: a ConfirmDialog at the foot of the Details panel whose
+	// consequences come from LIVE verification of the database (goal_milestones
+	// and progress_snapshots cascade with the goal; the milestones themselves and
+	// every other goal's links are untouched — DELETE answers 204, an unknown id
+	// 404 not_found). Success lands on /goals with a one-shot flash, mirroring
+	// the milestone delete (4.7 step 3).
 	let { data, params }: PageProps = $props();
 	const canEdit = $derived(can(data.user.role, 'edit'));
 
@@ -90,6 +97,13 @@
 	// them (or edit mode / a save) runs.
 	let linkBusy = $state(false);
 
+	// --- delete (ConfirmDialog at the Details foot, 4.4 step 6) ---
+	let deleteOpen = $state(false);
+	let deleting = $state(false);
+	let deleteError = $state<string | null>(null);
+	// null = not read yet (or the read failed) -> wording without the number.
+	let deleteMilestoneCount = $state<number | null>(null);
+
 	const ownerOptions = $derived.by(() => {
 		const opts = [
 			{ value: '', label: 'No owner' },
@@ -110,6 +124,21 @@
 				formDescription !== (goal.description ?? '') ||
 				formTargetDate !== (goal.target_date ?? ''))
 	);
+
+	// Consequences taken from the verified FK behaviour (see the header): the
+	// milestones survive, only the links and the goal's own progress history
+	// cascade — the wording must never let "deleted" attach to the milestones.
+	const deleteMessage = $derived.by(() => {
+		const parts: string[] = [];
+		if (deleteMilestoneCount === null)
+			parts.push('Any linked milestones will stay but be unlinked from this goal.');
+		else if (deleteMilestoneCount > 0)
+			parts.push(
+				`${deleteMilestoneCount} milestone${deleteMilestoneCount === 1 ? '' : 's'} will stay but no longer be linked to this goal.`
+			);
+		parts.push("Its progress history is deleted too. This can't be undone.");
+		return parts.join(' ');
+	});
 
 	$effect(() => {
 		load(params.id);
@@ -331,6 +360,39 @@
 			notice = goalOwnerErrorMessage(res);
 		}
 	}
+
+	// --- delete ---
+
+	function openDelete() {
+		if (!goal || deleting) return;
+		deleteError = null;
+		deleteMilestoneCount = null;
+		deleteOpen = true;
+		// The linked-milestone count for the wording is read fresh on open; a
+		// failed read leaves the no-number sentence in place.
+		void apiRequest<MilestonePage>('GET', `/api/goals/${goal.id}/milestones?limit=1`).then((res) => {
+			if (res.ok) deleteMilestoneCount = res.data.total;
+		});
+	}
+
+	async function confirmDelete() {
+		const g0 = goal;
+		if (!g0 || deleting) return;
+		deleting = true;
+		deleteError = null;
+		const res = await apiRequest<void>('DELETE', `/api/goals/${g0.id}`);
+		deleting = false;
+		if (res.ok) {
+			deleteOpen = false;
+			await goto('/goals', { state: { goalFlash: `Deleted "${g0.title}".` } });
+		} else if (res.status === 404) {
+			// Already gone (deleted elsewhere): same landing, honest wording.
+			deleteOpen = false;
+			await goto('/goals', { state: { goalFlash: 'That goal no longer exists.' } });
+		} else {
+			deleteError = goalDeleteErrorMessage(res);
+		}
+	}
 </script>
 
 {#snippet backToGoals()}
@@ -486,6 +548,23 @@
 					<dd class="fig">{fmtStamp(goal.updated_at)}</dd>
 				</div>
 			</dl>
+			{#if canEdit && !editing}
+				<!-- Deliberately at the panel foot, far from Edit/Save and the
+				     status control. Hidden while editing: a dirty form would veto
+				     the post-delete navigation, and a half-edited goal should not
+				     be deleted mid-edit anyway. Held while any other writer on the
+				     page is in flight (the shared one-writer interlock). -->
+				<div class="delete-zone">
+					<Button
+						id="goal-delete-btn"
+						variant="secondary"
+						disabled={deleting || saving || pickerPending || overrideBusy || linkBusy}
+						onclick={openDelete}
+					>
+						Delete goal
+					</Button>
+				</div>
+			{/if}
 		</aside>
 
 		<section class="panel description-panel" aria-labelledby="goal-description-heading">
@@ -567,6 +646,23 @@
 	onClose={() => {
 		discardOpen = false;
 		pendingNav = null;
+	}}
+/>
+
+<!-- Delete confirm: consequences stated from the verified FK behaviour; the
+     dialog refuses close while the DELETE is in flight and shows failures in
+     its error slot. -->
+<ConfirmDialog
+	open={deleteOpen}
+	title="Delete this goal?"
+	message={deleteMessage}
+	confirmLabel="Delete"
+	busy={deleting}
+	error={deleteError}
+	onConfirm={confirmDelete}
+	onClose={() => {
+		deleteOpen = false;
+		deleteError = null;
 	}}
 />
 
@@ -723,5 +819,13 @@
 
 	.notices {
 		margin-bottom: var(--minerva-space-4);
+	}
+
+	/* The destructive foot of the Details panel: a full-width hairline sets it
+	   apart from the rows above (the milestone detail's delete-zone). */
+	.delete-zone {
+		margin-top: var(--minerva-space-5);
+		padding-top: var(--minerva-space-4);
+		border-top: var(--minerva-border-w) solid var(--minerva-border);
 	}
 </style>
