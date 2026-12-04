@@ -1,6 +1,6 @@
 <script lang="ts">
-	import type { Status } from '$lib/server/api';
-	import { statusLabel } from '$lib/status';
+	import type { Status } from '#lib/server/api';
+	import { statusLabel } from '#lib/status';
 
 	// The design system's signature (DESIGN.md: Status Dot & Label): a filled
 	// riso round in the status hue beside an ink small-caps label — never

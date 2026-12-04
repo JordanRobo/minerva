@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { dndzone, SHADOW_ITEM_MARKER_PROPERTY_NAME, type DndEvent } from 'svelte-dnd-action';
 	import { DropdownMenu } from 'bits-ui';
-	import Button from '$lib/components/ui/Button.svelte';
-	import Icon from '$lib/components/icons/Icon.svelte';
-	import type { Task, TaskStatus } from '$lib/server/api';
+	import Button from '#lib/components/ui/Button.svelte';
+	import Icon from '#lib/components/icons/Icon.svelte';
+	import type { Task, TaskStatus } from '#lib/server/api';
 
 	// One column of the task board (roadmap 4.1): a labelled section, its cards
 	// in server order, and a "Show more" footer while pages remain. The page

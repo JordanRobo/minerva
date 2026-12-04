@@ -1,6 +1,6 @@
 // See https://svelte.dev/docs/kit/types#app.d.ts
 // for information about these interfaces
-import type { CurrentUser } from '$lib/server/api';
+import type { CurrentUser } from '#lib/server/api';
 
 declare global {
 	namespace App {

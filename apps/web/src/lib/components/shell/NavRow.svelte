@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { adminEntry, isActive, primaryNav } from '$lib/nav';
+	import { adminEntry, isActive, primaryNav } from '#lib/nav';
 
 	// The desktop navigation row under the header bar: text-only tabs on a
 	// surface strip. Two nav elements keep the two landmarks (Primary and

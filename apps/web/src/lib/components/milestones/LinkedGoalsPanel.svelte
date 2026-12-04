@@ -3,10 +3,10 @@
 	import FormAlert from '../ui/FormAlert.svelte';
 	import StatusMark from '../ui/StatusMark.svelte';
 	import HoldMark from '../ui/HoldMark.svelte';
-	import { apiRequest } from '$lib/api';
-	import type { Goal, GoalPage } from '$lib/server/api';
-	import { statusLabel } from '$lib/status';
-	import { personLabel } from '$lib/format';
+	import { apiRequest } from '#lib/api';
+	import type { Goal, GoalPage } from '#lib/server/api';
+	import { statusLabel } from '#lib/status';
+	import { personLabel } from '#lib/format';
 
 	// Roadmap 4.3 step 2: the milestone detail page's linked-goals panel — the
 	// same containment pattern as the linked-tasks panel (its own fetch, its

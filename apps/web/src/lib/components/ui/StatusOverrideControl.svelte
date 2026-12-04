@@ -5,10 +5,10 @@
 	import FormAlert from './FormAlert.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import StatusMark from './StatusMark.svelte';
-	import { apiRequest } from '$lib/api';
-	import type { Goal, Milestone, Status, StatusSource } from '$lib/server/api';
-	import { STATUSES, statusLabel } from '$lib/status';
-	import { statusOverrideErrorMessage } from '$lib/status-override';
+	import { apiRequest } from '#lib/api';
+	import type { Goal, Milestone, Status, StatusSource } from '#lib/server/api';
+	import { STATUSES, statusLabel } from '#lib/status';
+	import { statusOverrideErrorMessage } from '#lib/status-override';
 
 	// Roadmap 4.4 step 3: the shared manual-status control for the goal and
 	// milestone detail pages (D12 — the hand-set status sticks until returned;

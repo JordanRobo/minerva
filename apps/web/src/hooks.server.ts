@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit';
-import type { Handle } from '@sveltejs/kit';
-import { apiFetch } from '$lib/server/api';
-import type { CurrentUser } from '$lib/server/api';
+import type { Handle } from '@sveltejs/kit/hooks';
+import { apiFetch } from '#lib/server/api';
+import type { CurrentUser } from '#lib/server/api';
 
 /**
  * The signed-in user for this request, or null when the browser holds no

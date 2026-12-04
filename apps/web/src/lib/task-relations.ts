@@ -1,4 +1,4 @@
-import type { ApiErr } from '$lib/api';
+import type { ApiErr } from '#lib/api';
 
 // The relations panel's labels and failure wordings, colocated so they cannot
 // drift — the same role task-form.ts plays for task writes.

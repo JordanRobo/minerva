@@ -1,4 +1,4 @@
-import type { ApiErr } from '$lib/api';
+import type { ApiErr } from '#lib/api';
 
 // The comments panel's rules and failure wordings, colocated so they cannot
 // drift — the same role task-relations.ts plays for relation writes.

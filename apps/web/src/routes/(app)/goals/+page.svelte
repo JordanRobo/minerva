@@ -1,22 +1,22 @@
 <script lang="ts">
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import Banner from '$lib/components/ui/Banner.svelte';
-	import Field from '$lib/components/ui/Field.svelte';
-	import Select from '$lib/components/ui/Select.svelte';
-	import Button from '$lib/components/ui/Button.svelte';
-	import PageSkeleton from '$lib/components/ui/PageSkeleton.svelte';
-	import EmptyState from '$lib/components/states/EmptyState.svelte';
-	import ErrorState from '$lib/components/states/ErrorState.svelte';
-	import StatusMark from '$lib/components/ui/StatusMark.svelte';
-	import HoldMark from '$lib/components/ui/HoldMark.svelte';
-	import AddGoalPanel from '$lib/components/goals/AddGoalPanel.svelte';
-	import { apiRequest } from '$lib/api';
+	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import Banner from '#lib/components/ui/Banner.svelte';
+	import Field from '#lib/components/ui/Field.svelte';
+	import Select from '#lib/components/ui/Select.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
+	import PageSkeleton from '#lib/components/ui/PageSkeleton.svelte';
+	import EmptyState from '#lib/components/states/EmptyState.svelte';
+	import ErrorState from '#lib/components/states/ErrorState.svelte';
+	import StatusMark from '#lib/components/ui/StatusMark.svelte';
+	import HoldMark from '#lib/components/ui/HoldMark.svelte';
+	import AddGoalPanel from '#lib/components/goals/AddGoalPanel.svelte';
+	import { apiRequest } from '#lib/api';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import type { Goal, GoalPage } from '$lib/server/api';
-	import { STATUSES, statusLabel } from '$lib/status';
-	import { fmtDate, personLabel } from '$lib/format';
-	import { can } from '$lib/permissions';
+	import type { Goal, GoalPage } from '#lib/server/api';
+	import { STATUSES, statusLabel } from '#lib/status';
+	import { fmtDate, personLabel } from '#lib/format';
+	import { can } from '#lib/permissions';
 	import type { PageProps } from './$types';
 
 	// Roadmap 4.4 step 1: the read-only goals list, mirroring the milestones

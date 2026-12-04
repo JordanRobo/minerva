@@ -1,4 +1,4 @@
-import { env } from '$env/dynamic/private';
+import { API_INTERNAL_URL } from '$app/env/private';
 import type { RequestEvent } from '@sveltejs/kit';
 
 /**
@@ -272,7 +272,7 @@ const DEV_API_URL = 'http://localhost:3010';
 const API_TIMEOUT_MS = 5_000;
 
 function apiBase(): string {
-	if (env.API_INTERNAL_URL) return env.API_INTERNAL_URL;
+	if (API_INTERNAL_URL) return API_INTERNAL_URL;
 	if (import.meta.env.DEV) return DEV_API_URL;
 	throw new Error(
 		'API_INTERNAL_URL is not set. It must point at the Minerva API over the internal ' +

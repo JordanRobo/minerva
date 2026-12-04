@@ -106,9 +106,6 @@ services:
         container_name: minerva-web
         environment:
             PORT: "3000"
-            # Public origin, for adapter-node: without it SvelteKit rejects
-            # form-action POSTs as cross-site once the app sits behind Caddy.
-            ORIGIN: ${APP_ORIGIN:-http://localhost:3000}
             # Internal URL of the API for server-side loads
             # (apps/web/src/lib/server/api.ts), never the browser origin.
             API_INTERNAL_URL: http://server:8080

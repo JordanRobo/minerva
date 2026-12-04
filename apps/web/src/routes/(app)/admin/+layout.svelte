@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { adminSections, isActive } from '$lib/nav';
+	import { adminSections, isActive } from '#lib/nav';
 	import type { LayoutProps } from './$types';
 
 	let { children } = $props();

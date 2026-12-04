@@ -1,7 +1,7 @@
-import type { ApiErr } from '$lib/api';
-import { TITLE_MAX, taskWriteErrorMessage } from '$lib/task-form';
+import type { ApiErr } from '#lib/api';
+import { TITLE_MAX, taskWriteErrorMessage } from '#lib/task-form';
 
-// The goal write path's wording, mirroring $lib/milestone-form: the same client
+// The goal write path's wording, mirroring #lib/milestone-form: the same client
 // title cap (the server checks trimmed-non-empty only, no length limit) and the
 // generic 400/404/409/429/network/generic mapping with goal nouns (create panel,
 // detail-page save, owner picker, delete dialog).

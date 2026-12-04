@@ -8,7 +8,7 @@
 <parameter name="old_string">		<script>
 			// Appearance: the account menu can pin the scheme (localStorage
 			// 'minerva-theme'); 'system' or nothing stored follows the OS live.
-			// Mirrored by $lib/theme.ts; keep the two in sync.
+			// Mirrored by #lib/theme.ts; keep the two in sync.
 			const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 			const stored = localStorage.getItem('minerva-theme');
 			const dark = stored === 'dark' || (stored !== 'light' && darkQuery.matches);

@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import EmptyState from '$lib/components/states/EmptyState.svelte';
-	import ErrorState from '$lib/components/states/ErrorState.svelte';
-	import PageSkeleton from '$lib/components/ui/PageSkeleton.svelte';
-	import HoldMark from '$lib/components/ui/HoldMark.svelte';
-	import { apiRequest } from '$lib/api';
+	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import EmptyState from '#lib/components/states/EmptyState.svelte';
+	import ErrorState from '#lib/components/states/ErrorState.svelte';
+	import PageSkeleton from '#lib/components/ui/PageSkeleton.svelte';
+	import HoldMark from '#lib/components/ui/HoldMark.svelte';
+	import { apiRequest } from '#lib/api';
 
 	// Wire shapes of GET /api/dashboard/summary (roadmap 3.15, D22).
 	type StatusKey = 'on_track' | 'at_risk' | 'off_track' | 'complete';

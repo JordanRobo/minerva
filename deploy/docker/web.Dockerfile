@@ -1,18 +1,18 @@
 # syntax=docker/dockerfile:1
 # Build context: repository root (see deploy/docker-compose.yml).
 
-FROM oven/bun:1.3 AS deps
+FROM oven/bun:1.4 AS deps
 WORKDIR /app
 COPY apps/web/package.json apps/web/bun.lock ./
 RUN bun install --frozen-lockfile
 
-FROM oven/bun:1.3 AS build
+FROM oven/bun:1.4 AS build
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY apps/web/ .
-RUN bun run build
+RUN bun run --bun build
 
-FROM oven/bun:1.3 AS runtime
+FROM oven/bun:1.4 AS runtime
 WORKDIR /app
 ENV NODE_ENV=production \
     PORT=3000 \

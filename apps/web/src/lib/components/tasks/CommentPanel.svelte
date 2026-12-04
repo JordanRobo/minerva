@@ -6,10 +6,10 @@
 	import ConfirmDialog from '../ui/ConfirmDialog.svelte';
 	import Skeleton from '../ui/Skeleton.svelte';
 	import Textarea from '../ui/Textarea.svelte';
-	import { apiRequest } from '$lib/api';
-	import type { CurrentUser, TaskComment, CommentPage } from '$lib/server/api';
-	import { canEditComment, canDeleteComment } from '$lib/permissions';
-	import { COMMENT_MAX, commentValidationError, commentErrorMessage } from '$lib/comment-form';
+	import { apiRequest } from '#lib/api';
+	import type { CurrentUser, TaskComment, CommentPage } from '#lib/server/api';
+	import { canEditComment, canDeleteComment } from '#lib/permissions';
+	import { COMMENT_MAX, commentValidationError, commentErrorMessage } from '#lib/comment-form';
 
 	// Roadmap 4.2: the task detail page's comments panel (3.12, D20). Reads and
 	// writes live entirely here. Commenting touches nothing on the task — its

@@ -1,5 +1,5 @@
-import type { ApiErr } from '$lib/api';
-import type { TaskStatus } from '$lib/server/api';
+import type { ApiErr } from '#lib/api';
+import type { TaskStatus } from '#lib/server/api';
 import { taskStatusLabel } from './task-status';
 
 // The board's move confirm and failure wording, shared with the task detail

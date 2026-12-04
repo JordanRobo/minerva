@@ -23,7 +23,7 @@ The repo-root `.env` (copy of `.env.example`, git-ignored) holds only the variab
 
 ```sh
 bun run dev      # Vite dev server on :5173
-bun run build    # production build via adapter-node -> apps/web/build, served with `bun build/index.js` (PORT/HOST env vars)
+bun run --bun build    # production build via adapter-bun (must run under Bun) -> apps/web/build, served with `bun ./build` (PORT/HOST env vars)
 bun run check    # svelte-check type checking
 ```
 
@@ -70,7 +70,7 @@ Rules to preserve when adding code:
 
 - Both Dockerfiles use the **repository root** as build context (the compose file lives in `deploy/`, so it sets `context: ..`). Keep `.dockerignore` (root) covering `node_modules`, `.svelte-kit`, and `server/target`.
 - `server.Dockerfile` copies only Cargo manifests plus stub `src/` files before `cargo fetch` to cache dependency downloads, then copies real sources. If you add a workspace member crate, update both the manifest-copy lines and the stub-src line.
-- The web image builds with adapter-node on an `oven/bun` base image; if you change adapters, update `deploy/docker/web.Dockerfile` accordingly (it expects `build/` output runnable via `bun build/index.js` — note bare `bun build` is Bun's bundler command).
+- The web image builds with adapter-bun on an `oven/bun:1.4` base image (the Bun adapter needs Bun >= 1.4 and the production build must run under Bun: `bun run --bun build`); if you change adapters, update `deploy/docker/web.Dockerfile` accordingly (it expects `build/` output runnable via `bun ./build` — note bare `bun build` is Bun's bundler command).
 
 ## Environment notes
 

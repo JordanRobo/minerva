@@ -1,15 +1,15 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { postJson } from '$lib/api';
-	import { postErrorMessage } from '$lib/auth-errors';
-	import Button from '$lib/components/ui/Button.svelte';
-	import Field from '$lib/components/ui/Field.svelte';
-	import FormAlert from '$lib/components/ui/FormAlert.svelte';
-	import Input from '$lib/components/ui/Input.svelte';
-	import Skeleton from '$lib/components/ui/Skeleton.svelte';
-	import { roleLabel } from '$lib/nav';
-	import type { TokenLinkInfo } from '$lib/server/api';
+	import { postJson } from '#lib/api';
+	import { postErrorMessage } from '#lib/auth-errors';
+	import Button from '#lib/components/ui/Button.svelte';
+	import Field from '#lib/components/ui/Field.svelte';
+	import FormAlert from '#lib/components/ui/FormAlert.svelte';
+	import Input from '#lib/components/ui/Input.svelte';
+	import Skeleton from '#lib/components/ui/Skeleton.svelte';
+	import { roleLabel } from '#lib/nav';
+	import type { TokenLinkInfo } from '#lib/server/api';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();

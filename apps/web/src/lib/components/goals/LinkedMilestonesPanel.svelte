@@ -5,11 +5,11 @@
 	import FormAlert from '../ui/FormAlert.svelte';
 	import StatusMark from '../ui/StatusMark.svelte';
 	import HoldMark from '../ui/HoldMark.svelte';
-	import { apiRequest } from '$lib/api';
-	import type { Milestone, MilestonePage } from '$lib/server/api';
-	import { statusLabel } from '$lib/status';
-	import { fmtDate, personLabel } from '$lib/format';
-	import { goalLinkErrorMessage } from '$lib/goal-links';
+	import { apiRequest } from '#lib/api';
+	import type { Milestone, MilestonePage } from '#lib/server/api';
+	import { statusLabel } from '#lib/status';
+	import { fmtDate, personLabel } from '#lib/format';
+	import { goalLinkErrorMessage } from '#lib/goal-links';
 
 	// Roadmap 4.4 step 2: the goal detail page's linked-milestones panel — the
 	// same containment pattern as the milestone detail's panels (its own fetch,

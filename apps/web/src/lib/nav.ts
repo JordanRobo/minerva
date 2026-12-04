@@ -1,5 +1,5 @@
-import type { IconName } from '$lib/components/icons/Icon.svelte';
-import type { Role } from '$lib/server/api';
+import type { IconName } from '#lib/components/icons/Icon.svelte';
+import type { Role } from '#lib/server/api';
 
 export interface NavItem {
 	href: string;

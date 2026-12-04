@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Icon from '$lib/components/icons/Icon.svelte';
+	import Icon from '#lib/components/icons/Icon.svelte';
 	import type { Snippet } from 'svelte';
 
 	// One neutral notice style; pages render it above their PageHeader.

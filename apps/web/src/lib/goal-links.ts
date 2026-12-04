@@ -1,4 +1,4 @@
-import type { ApiErr } from '$lib/api';
+import type { ApiErr } from '#lib/api';
 
 // The linked-milestones panel's failure wordings (roadmap 4.4 step 5),
 // colocated so they cannot drift — the role task-relations.ts plays for the

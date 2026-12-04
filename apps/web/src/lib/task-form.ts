@@ -1,4 +1,4 @@
-import type { ApiErr } from '$lib/api';
+import type { ApiErr } from '#lib/api';
 
 // The task create panel and the task detail page's save share these rules and
 // wordings so the two cannot drift.

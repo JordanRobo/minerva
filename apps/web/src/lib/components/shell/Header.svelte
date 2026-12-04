@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { Popover, Separator } from 'bits-ui';
-	import Icon from '$lib/components/icons/Icon.svelte';
-	import { roleLabel } from '$lib/nav';
-	import type { CurrentUser } from '$lib/server/api';
+	import Icon from '#lib/components/icons/Icon.svelte';
+	import { roleLabel } from '#lib/nav';
+	import type { CurrentUser } from '#lib/server/api';
 	import Wordmark from './Wordmark.svelte';
 	import ThemeToggle from './ThemeToggle.svelte';
 

@@ -1,24 +1,24 @@
 <script lang="ts">
 	import { Collapsible, Popover, Separator, Tooltip } from 'bits-ui';
-	import Button from '$lib/components/ui/Button.svelte';
-	import Banner from '$lib/components/ui/Banner.svelte';
-	import Field from '$lib/components/ui/Field.svelte';
-	import FormAlert from '$lib/components/ui/FormAlert.svelte';
-	import Select from '$lib/components/ui/Select.svelte';
-	import Combobox from '$lib/components/ui/Combobox.svelte';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import PageSkeleton from '$lib/components/ui/PageSkeleton.svelte';
-	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
-	import LinkDialog from '$lib/components/ui/LinkDialog.svelte';
-	import SidePanel from '$lib/components/ui/SidePanel.svelte';
-	import EmptyState from '$lib/components/states/EmptyState.svelte';
-	import ErrorState from '$lib/components/states/ErrorState.svelte';
-	import AccessDenied from '$lib/components/states/AccessDenied.svelte';
-	import BoardColumn from '$lib/components/board/BoardColumn.svelte';
-	import StatusMark from '$lib/components/ui/StatusMark.svelte';
-	import HoldMark from '$lib/components/ui/HoldMark.svelte';
-	import type { Task } from '$lib/server/api';
-	import { can } from '$lib/permissions';
+	import Button from '#lib/components/ui/Button.svelte';
+	import Banner from '#lib/components/ui/Banner.svelte';
+	import Field from '#lib/components/ui/Field.svelte';
+	import FormAlert from '#lib/components/ui/FormAlert.svelte';
+	import Select from '#lib/components/ui/Select.svelte';
+	import Combobox from '#lib/components/ui/Combobox.svelte';
+	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import PageSkeleton from '#lib/components/ui/PageSkeleton.svelte';
+	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
+	import LinkDialog from '#lib/components/ui/LinkDialog.svelte';
+	import SidePanel from '#lib/components/ui/SidePanel.svelte';
+	import EmptyState from '#lib/components/states/EmptyState.svelte';
+	import ErrorState from '#lib/components/states/ErrorState.svelte';
+	import AccessDenied from '#lib/components/states/AccessDenied.svelte';
+	import BoardColumn from '#lib/components/board/BoardColumn.svelte';
+	import StatusMark from '#lib/components/ui/StatusMark.svelte';
+	import HoldMark from '#lib/components/ui/HoldMark.svelte';
+	import type { Task } from '#lib/server/api';
+	import { can } from '#lib/permissions';
 	import type { PageProps } from './$types';
 
 	// The first PageHeader is the page's own h1 and document title; the

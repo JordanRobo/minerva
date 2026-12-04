@@ -1,4 +1,4 @@
-import type { ApiErr } from '$lib/api';
+import type { ApiErr } from '#lib/api';
 
 // Plain-language wording for a failed manual status set/clear (roadmap 4.4
 // step 3), mirroring taskWriteErrorMessage's mappings. A 404 is deliberately

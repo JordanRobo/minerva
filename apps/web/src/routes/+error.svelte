@@ -1,6 +1,6 @@
 <script lang="ts">
-	import BareLayout from '$lib/components/shell/BareLayout.svelte';
-	import RouteError from '$lib/components/states/RouteError.svelte';
+	import BareLayout from '#lib/components/shell/BareLayout.svelte';
+	import RouteError from '#lib/components/states/RouteError.svelte';
 </script>
 
 <!-- Root error page: an error thrown by the (app) layout itself (e.g. the

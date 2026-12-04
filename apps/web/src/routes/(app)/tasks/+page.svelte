@@ -2,20 +2,20 @@
 	import { onMount } from 'svelte';
 	import { Tabs } from 'bits-ui';
 	import { TRIGGERS, type DndEvent } from 'svelte-dnd-action';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import Button from '$lib/components/ui/Button.svelte';
-	import BoardColumn from '$lib/components/board/BoardColumn.svelte';
-	import AddTaskPanel from '$lib/components/board/AddTaskPanel.svelte';
-	import PageSkeleton from '$lib/components/ui/PageSkeleton.svelte';
-	import EmptyState from '$lib/components/states/EmptyState.svelte';
-	import ErrorState from '$lib/components/states/ErrorState.svelte';
-	import FormAlert from '$lib/components/ui/FormAlert.svelte';
-	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
-	import { apiRequest } from '$lib/api';
-	import type { MilestonePage, Task, TaskPage, TaskStatus } from '$lib/server/api';
-	import { can } from '$lib/permissions';
-	import { TASK_STATUSES, taskStatusLabel } from '$lib/task-status';
-	import { needsBlockedConfirm, blockedMoveConfirm, moveErrorMessage } from '$lib/task-move';
+	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
+	import BoardColumn from '#lib/components/board/BoardColumn.svelte';
+	import AddTaskPanel from '#lib/components/board/AddTaskPanel.svelte';
+	import PageSkeleton from '#lib/components/ui/PageSkeleton.svelte';
+	import EmptyState from '#lib/components/states/EmptyState.svelte';
+	import ErrorState from '#lib/components/states/ErrorState.svelte';
+	import FormAlert from '#lib/components/ui/FormAlert.svelte';
+	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
+	import { apiRequest } from '#lib/api';
+	import type { MilestonePage, Task, TaskPage, TaskStatus } from '#lib/server/api';
+	import { can } from '#lib/permissions';
+	import { TASK_STATUSES, taskStatusLabel } from '#lib/task-status';
+	import { needsBlockedConfirm, blockedMoveConfirm, moveErrorMessage } from '#lib/task-move';
 	import type { PageProps } from './$types';
 
 	// Roadmap 4.1 steps 2–4: the board. One request per column on mount (limit
@@ -25,7 +25,7 @@
 	// controls at all (the server still enforces the role).
 	type ColumnDef = { status: TaskStatus; label: string };
 
-	// The labels live in $lib/task-status (shared with the task detail page).
+	// The labels live in #lib/task-status (shared with the task detail page).
 	const COLUMNS: ColumnDef[] = TASK_STATUSES.map((status) => ({
 		status,
 		label: taskStatusLabel(status)
@@ -260,7 +260,7 @@
 		if (u) executeMove(u.task, u.to, u.from);
 	}
 
-	// The shared blocked-move wording ($lib/task-move) — the detail page's
+	// The shared blocked-move wording (#lib/task-move) — the detail page's
 	// status picker uses the same helper.
 	const confirmText = $derived(pendingMove ? blockedMoveConfirm(pendingMove.task.title, pendingMove.to) : null);
 

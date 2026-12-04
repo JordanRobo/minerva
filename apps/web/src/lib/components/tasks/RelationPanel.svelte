@@ -5,10 +5,10 @@
 	import Select from '../ui/Select.svelte';
 	import Combobox from '../ui/Combobox.svelte';
 	import Icon from '../icons/Icon.svelte';
-	import { apiRequest } from '$lib/api';
-	import type { TaskPage, TaskRelation } from '$lib/server/api';
-	import { taskStatusLabel } from '$lib/task-status';
-	import { RELATION_TYPE_OPTIONS, relationErrorMessage } from '$lib/task-relations';
+	import { apiRequest } from '#lib/api';
+	import type { TaskPage, TaskRelation } from '#lib/server/api';
+	import { taskStatusLabel } from '#lib/task-status';
+	import { RELATION_TYPE_OPTIONS, relationErrorMessage } from '#lib/task-relations';
 
 	// Roadmap 4.2: the task detail page's relations panel (3.6 API). Reads and
 	// writes live entirely here; the page owns the task itself, so every

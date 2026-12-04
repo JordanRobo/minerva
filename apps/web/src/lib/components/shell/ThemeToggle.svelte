@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { ToggleGroup } from 'bits-ui';
-	import { getTheme, setTheme, type ThemeMode } from '$lib/theme';
+	import { getTheme, setTheme, type ThemeMode } from '#lib/theme';
 
 	// The appearance choice, shared by the desktop user menu and the mobile
 	// sheet. Content mounts fresh each time a menu opens, so reading the

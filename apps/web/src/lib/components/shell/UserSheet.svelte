@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { Dialog, Separator } from 'bits-ui';
-	import Icon from '$lib/components/icons/Icon.svelte';
-	import { adminEntry, roleLabel } from '$lib/nav';
+	import Icon from '#lib/components/icons/Icon.svelte';
+	import { adminEntry, roleLabel } from '#lib/nav';
 	import ThemeToggle from './ThemeToggle.svelte';
-	import type { CurrentUser } from '$lib/server/api';
+	import type { CurrentUser } from '#lib/server/api';
 
 	// Mobile bottom sheet on Bits UI Dialog (D18): the primitive brings the
 	// focus trap, Escape, outside-click and focus return to the trigger — no

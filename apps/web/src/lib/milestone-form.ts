@@ -1,5 +1,5 @@
-import type { ApiErr } from '$lib/api';
-import { TITLE_MAX, taskWriteErrorMessage } from '$lib/task-form';
+import type { ApiErr } from '#lib/api';
+import { TITLE_MAX, taskWriteErrorMessage } from '#lib/task-form';
 
 // The milestone write path's wording, kept beside the shared task-form rules
 // it mirrors: the same client title cap (the server checks non-blank only) and
