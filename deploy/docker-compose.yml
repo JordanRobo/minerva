@@ -57,9 +57,9 @@ services:
             # variables the compose file substitutes; everything else (OIDC,
             # cookies, migrations) is configured via minerva.toml or
             # MINERVA_-prefixed variables — see minerva.example.toml.
-            PORT: "${PORT:-8080}"
-            DATABASE_URL: ${DATABASE_URL:-postgresql://minerva:minerva@postgres:5432/minerva}
-            REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+            # PORT: "${PORT:-8080}"
+            # DATABASE_URL: ${DATABASE_URL:-postgresql://minerva:minerva@postgres:5432/minerva}
+            # REDIS_URL: ${REDIS_URL:-redis://redis:6379}
             # S3 object storage; reserved for roadmap item 7.1 (the adapter is
             # not built yet, so the server ignores these for now).
             S3_ENDPOINT: http://rustfs:9000
@@ -71,18 +71,18 @@ services:
             # own 3010 host mapping is for direct debugging, not the browser.
             # Used for absolute URLs: the OIDC redirect URL, invite and
             # password-reset links. Override with APP_ORIGIN in .env.
-            MINERVA_SERVER__WEB_BASE_URL: ${APP_ORIGIN:-http://localhost:3000}
+            # MINERVA_SERVER__WEB_BASE_URL: ${APP_ORIGIN:-http://localhost:3000}
             # Caddy sets X-Forwarded-For, replacing any client-supplied
             # value. On Docker Desktop every dev client appears as the
             # bridge gateway, so all dev clients share one rate-limit
             # bucket (fine for dev; a production proxy sees real IPs).
-            MINERVA_RATE_LIMIT__CLIENT_IP_HEADER: X-Forwarded-For
+            # MINERVA_RATE_LIMIT__CLIENT_IP_HEADER: X-Forwarded-For
             # Per-setting overrides (highest precedence). To enable OIDC
             # without a config file, set e.g. in .env:
             # MINERVA_OIDC__ISSUER_URL=https://auth.example.com/application/o/minerva/
             # First-admin bootstrap (only takes effect while no users exist):
-            MINERVA_BOOTSTRAP__ADMIN_EMAIL: admin@example.com
-            MINERVA_BOOTSTRAP__ADMIN_PASSWORD: password_123
+            # MINERVA_BOOTSTRAP__ADMIN_EMAIL: admin@example.com
+            # MINERVA_BOOTSTRAP__ADMIN_PASSWORD: password_123
         ports:
             # Host port 3010 (host 8080 is used by gluetun on the dev machine).
             - "3010:8080"
@@ -95,8 +95,8 @@ services:
         # creates a *directory* for a missing host file, which would then be
         # found and fail to parse; create minerva.toml first (see
         # minerva.example.toml) before uncommenting.
-        # volumes:
-        #     - ./minerva.toml:/etc/minerva/minerva.toml:ro
+        volumes:
+            - ../minerva.toml:/etc/minerva/minerva.toml:ro
 
     web:
         build:
