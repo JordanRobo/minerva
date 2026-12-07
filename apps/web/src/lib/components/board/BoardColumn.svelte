@@ -198,7 +198,7 @@
 		background: var(--minerva-surface);
 		border: var(--minerva-border-w) solid var(--minerva-border);
 		border-radius: var(--minerva-radius);
-		box-shadow: 0 1px 3px color-mix(in oklch, var(--minerva-fg) 6%, transparent);
+		box-shadow: var(--minerva-shadow-panel);
 	}
 
 	/* The head carries the status dot beside its small-caps label; the rule
@@ -329,10 +329,11 @@
 		text-underline-offset: 2px;
 	}
 
-	/* The accessible move control: icon-only, named after the card. */
+	/* The accessible move control: icon-only, named after the card. Keeps the
+	   44px square at desktop density, where the token drops to 36px. */
 	.move-btn {
-		width: var(--minerva-control-h);
-		height: var(--minerva-control-h);
+		width: 44px;
+		height: 44px;
 		flex: 0 0 auto;
 		display: grid;
 		place-items: center;
@@ -353,7 +354,7 @@
 		background: var(--minerva-surface);
 		border: var(--minerva-border-w) solid var(--minerva-border);
 		border-radius: var(--minerva-radius);
-		box-shadow: 0 12px 32px color-mix(in oklch, var(--minerva-fg) 14%, transparent);
+		box-shadow: var(--minerva-shadow-float);
 		padding: var(--minerva-space-1);
 	}
 

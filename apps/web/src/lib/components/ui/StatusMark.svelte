@@ -43,8 +43,9 @@
 	}
 
 	.label {
-		font-size: 11.5px;
+		font-size: 11px;
 		font-weight: 600;
+		line-height: 1;
 		text-transform: uppercase;
 		letter-spacing: 0.08em;
 		color: var(--minerva-fg);

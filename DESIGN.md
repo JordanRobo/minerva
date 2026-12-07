@@ -62,28 +62,28 @@ components:
     backgroundColor: "{colors.accent}"
     textColor: "{colors.panel}"
     rounded: "{rounded.panel}"
-    padding: "9px 20px"
-    height: "44px"
+    padding: "0 20px"
+    height: "44px (36px at ≥900px)"
   button-primary-hover:
     backgroundColor: "color-mix(in oklch, #2f7d5b 88%, black)"
   button-secondary:
     backgroundColor: "transparent"
     textColor: "{colors.ink}"
     rounded: "{rounded.panel}"
-    padding: "8px 16px"
-    height: "44px"
+    padding: "0 16px"
+    height: "44px (36px at ≥900px)"
   button-ghost:
     backgroundColor: "transparent"
     textColor: "{colors.ink}"
     rounded: "{rounded.panel}"
-    padding: "8px 10px"
-    height: "44px"
+    padding: "0 10px"
+    height: "44px (36px at ≥900px)"
   text-input:
     backgroundColor: "{colors.panel}"
     textColor: "{colors.ink}"
     rounded: "{rounded.panel}"
-    padding: "10px 14px"
-    height: "44px"
+    padding: "0 14px"
+    height: "44px (36px at ≥900px)"
   nav-tab:
     backgroundColor: "transparent"
     textColor: "{colors.slate}"
@@ -144,7 +144,7 @@ The chrome sits on the poster's own stock: the header bar and nav row are paper,
 Sage paper under green-black ink with exactly four signal hues, one reserved pen hue, and one green doing double duty as brand and progress.
 
 ### Primary
-- **Riso Green** (#2F7D5B; dark mode #4FAE83, hover #276B4E / #5CBF92): the primary action is a solid green block with a paper label; the wordmark's tick; the On Track dot; the healthy thermometer fill. Brand and progress are literally one token (`--minerva-accent` and `--minerva-brand-tick` share the value on light; the dark tick lifts further, to #5FC192). The label on the block is panel surface — white on green in light mode, near-black on green in dark mode. This same green is the active-tab marker underline and the avatar's tint.
+- **Riso Green** (#2F7D5B; dark mode #4FAE83, hover #276B4E / #5CBF92): the primary action is a solid green block with a paper label; the wordmark's tick; the On Track dot; the healthy thermometer fill. Brand and progress are literally one token (`--minerva-accent` and `--minerva-brand-tick` share the value on light; the dark tick lifts further, to #5FC192). The label on the block is panel surface — white on green in light mode, near-black on green in dark mode. This same green is the active-tab marker underline and the avatar's solid block.
 - **Focus and selection stay green**: the focus ring is a 2px Riso Green outline; text selection is a 26% green wash. No fourth accent exists.
 
 ### Secondary (the board's signal colours)
@@ -197,7 +197,7 @@ One breakpoint: 900px. The shell is a column that alone scrolls its content (100
 
 The dashboard board is one surface panel stacked in reading order: the headline distance bar, the four-dot legend, the two segmented thermometers, the manually-set list, and a mono today-stamp foot. The task board composes in four columns of `minmax(240px, 1fr)` and fills the shell's height at ≥900px (each column scrolls under its sticky head); below 900px it gives way to a Bits UI tab strip. Tables are semantic with visually hidden headers and stack into labelled cards below 900px. Wide content scrolls sideways inside its own box (`.h-scroll`); the page never grows sideways.
 
-Spacing runs on a 4px base grid (scale steps 4/8/12/16/20/24/32/48); controls are 44px tall.
+Spacing runs on a 4px base grid (scale steps 4/8/12/16/20/24/32/48). Control height is one density token, `--minerva-control-h`: 44px (the touch target) by default, 36px from the 900px breakpoint up — a dense working tool on desktop, thumb-safe below. Buttons, text inputs, pickers and listbox rows take their height from the token (flex centring, no vertical padding); icon-only squares (card move control, avatar button, password toggle) keep their 44px square at every width.
 
 ### Named Rules
 **The Poster-Stock Chrome Rule.** The header and nav sit on the page's own stock — paper in light, deep green-slate in dark — and follow the colour scheme like everything else. There is no always-ink chrome. Dark mode follows the OS (`prefers-color-scheme` via the `.dark` class) unless the account menu pins it: its Appearance segmented control (System / Light / Dark) persists `minerva-theme` to localStorage, the pre-paint script in `app.html` applies the stored choice before first paint, and System restores live OS-following.
@@ -207,8 +207,8 @@ Spacing runs on a 4px base grid (scale steps 4/8/12/16/20/24/32/48); controls ar
 Flat by tonal layering: ground, panel and ink are three distinct values in each mode, and 1px ink-tinted hairlines do most of the separation. The riso medium forbids effects — shadows appear exactly twice: a hairline lift under resting panels, and a soft shadow for floating layers (popovers, menus, the mobile sheet). No hard offset shadows, no ambient glows, no gradients or gloss on anything.
 
 ### Shadow Vocabulary
-- **Panel lift** (`box-shadow: 0 1px 3px color-mix(in oklch, var(--minerva-fg) 6%, transparent)`): resting board panels, column cards and tables — a hint of separation from the ground, nothing more.
-- **Floating layer** (`box-shadow: 0 12px 32px color-mix(in oklch, var(--minerva-fg) 14%, transparent)`): popover menus and the mobile bottom sheet only.
+- **Panel lift** (`--minerva-shadow-panel`, `0 1px 3px` ink at 6%): resting board panels, column cards and tables — a hint of separation from the ground, nothing more.
+- **Floating layer** (`--minerva-shadow-float`, `0 12px 32px` ink at 14%): dialogs, popovers, menus, listboxes, the side panel and the mobile bottom sheet only.
 
 ### Named Rules
 **The Flat-By-Default Rule.** Surfaces are flat at rest; the two shadows above are the entire shadow vocabulary. Depth that needs to be louder comes from a fill climbing, not from a drop shadow.
@@ -223,24 +223,27 @@ The poster's geometry is round: fully-round dots, chips and fills (`--minerva-ra
 ## Components
 
 ### Buttons
-- **Shape:** gently rounded (10px, `--minerva-radius`), 44px min-height, built on Bits UI's headless Button (the house rule for all interactive primitives).
-- **Primary:** solid Riso Green block with a paper label set at 18px (padding 9px 20px); in dark mode the green lifts and the label becomes the dark ground. Hover darkens the block (88% accent mixed with black); active presses down 1px.
+- **Shape:** gently rounded (10px, `--minerva-radius`), min-height `--minerva-control-h` (44px, 36px at ≥900px), built on Bits UI's headless Button (the house rule for all interactive primitives).
+- **Primary:** solid Riso Green block with a paper label set at 18px (padding 0 20px, height from the density token); in dark mode the green lifts and the label becomes the dark ground. Hover darkens the block (88% accent mixed with black); active presses down 1px.
 - **Secondary:** transparent with a 1px ink-tinted border, ink text at 14.5px/500; hover tightens the border to full ink. The default variant — and the house hover contract the board's cards extend.
-- **Ghost:** borderless, 8px 10px padding; hover tints the background 6% foreground.
+- **Ghost:** borderless, 0 10px padding; hover tints the background 6% foreground.
 - **Focus / Disabled:** 2px solid green outline with 2px offset; disabled drops opacity to 0.55 and removes pointer events.
 
 ### Inputs / Fields
-- **Style:** panel background, 1px ink-tinted border, 10px radius, 44px min-height, 15px text; placeholder in slate.
+- **Style:** panel background, 1px ink-tinted border, 10px radius, min-height `--minerva-control-h` (44px, 36px at ≥900px), 15px text; placeholder in slate.
 - **Focus:** 2px green outline plus the border moving to green — a ring, not a glow.
 - **Invalid:** `aria-invalid` moves the border to the accent (error *copy* uses the error-text colour; see Colors).
 
+### Avatar
+Initials in a solid accent circle with on-accent ink, set in the mono figure face — the person form of the poster's round geometry. Two sizes: 24px (list rows, detail owner cells) and 30px (header chip, account sheet). Initials: two words or more give first + last initial, anything else the first two letters, uppercased. The mark is decorative — the name beside it (or the consumer's own label) carries the meaning. `ui/Avatar.svelte`.
+
 ### Navigation
-- **Header bar (all widths):** paper stock in both modes; wordmark left, account control right. On desktop the user chip (30px circular avatar tinted 14% green with green initials, name at 13px/500, role in small caps) opens a Bits UI Popover with disclosure semantics (aria-expanded on the trigger, Escape/outside-click closing, focus return); below 900px the chip gives way to an avatar button opening the bottom sheet.
+- **Header bar (all widths):** paper stock in both modes; wordmark left, account control right. On desktop the user chip (30px Avatar — a solid accent circle with on-accent mono initials — name at 13px/500, role in small caps) opens a Bits UI Popover with disclosure semantics (aria-expanded on the trigger, Escape/outside-click closing, focus return); below 900px the chip gives way to an avatar button opening the bottom sheet.
 - **Nav row (desktop, ≥900px):** a 48px paper strip with a 1px bottom rule; text-only tabs at 14px in slate — hover moves to ink; the active tab holds ink at weight 600 and wears the hand-drawn marker underline in the brand green (`.hand-underline`, a masked wobbly stroke whose colour tracks a token). Two nav landmarks ("Primary" and "Admin"); the single Admin entry appears for admins only, set off by extra air rather than a label.
 - **Mobile (<900px):** a 64px bottom tab bar on the panel surface (icon over a 10.5px label, plus an Admin tab for admins; active is ink at 600 with the icon in green); the avatar button opens a bottom sheet (Bits UI Dialog) with account details, admin entry and sign out.
 
 ### Status Dot & Label (signature)
-A filled 10px round dot in the status hue beside an ink small-caps label (11–12px/600, tracked, uppercase). On Track green, At Risk ochre, Off Track riso red, Complete = ink (paper in dark). The dot is `aria-hidden`; the words carry the meaning for assistive tech. Never recolour the label to match the dot.
+A filled 10px round dot in the status hue beside an ink small-caps label (11px/600, line-height 1, tracked .08em, uppercase). On Track green, At Risk ochre, Off Track riso red, Complete = ink (paper in dark). The dot is `aria-hidden`; the words carry the meaning for assistive tech. Never recolour the label to match the dot.
 
 **Task Board column heads (the same signature on /tasks).** Each column head carries the dot beside its small-caps label and mono total in a ramp that reads as work filling: **Backlog** = the hollow dot (1px ink-line ring — the one documented exception to "filled": nothing has gone in yet), **To do** = slate, **In progress** = the On Track green, **Done** = the Complete ink. Green appears exactly once on the board, on the column where work is live; the words still carry the meaning and pen-blue stays reserved for hand-set rows — the task ramp borrows no health hues beyond green and adds none.
 
@@ -251,7 +254,7 @@ The product's signature move: a fully-round track with a bar driven by `--pct` a
 The dashboard panel opens on the term's next dated commitment as one wide fill climbing toward its date flag (the soonest dated, unsettled item headlines; completed work is settled, never climbing), the four status dots as a legend, then one segmented composition thermometer per entity type — each segment's width the true share of that type's real status counts (min segment 6px, 2px panel seams between), the total as a 22px mono figure with an optional pen-marked "N by hand". Below: the manually-set list — pen-marked rows on a 10% pen-blue wash with the computed status in mono — and today's stamp in mono small caps at the panel foot. Milestone list and detail rows carry the same language at 7px slim fills.
 
 ### Hand-Set Row (signature)
-A manually-set row keeps the pen-blue hold: a faint wash (10–13% manual over the panel), the HoldMark's hand-drawn 20px pen stroke before the title, and the status as its normal dot-and-label with the automatic status alongside in small mono ("computed On Track"). The row is how a reader sees that a person touched this — computed progress looks like progress (green/ochre/red/ink), human touches look like human touches (pen).
+A manually-set row keeps the pen-blue hold: a faint wash (`--minerva-manual-wash` — pen 10% over the panel in light, 13% in dark), the HoldMark's hand-drawn 20px pen stroke before the title, and the status as its normal dot-and-label with the automatic status alongside in small mono ("computed On Track"). The row is how a reader sees that a person touched this — computed progress looks like progress (green/ochre/red/ink), human touches look like human touches (pen).
 
 ### Task Board Column
 A rounded 10px column card of the /tasks board: the small-caps head (round dot + label + mono total) sits over the 1px hairline; cards on the ground tint inside the panel carry the title — underlined on hover, it is the card's only route to the detail page — the milestone tag (flag glyph + title in the meta row's muted slate sans, never mono, truncated before it wraps), the mono due date, the assignee and the neutral Blocked badge. A successful move answers with a one-shot Undo row in the notice slot — surface, hairline, one ghost action; the undo re-runs the move path and is itself undoable once. The ⋮ control on a card opens the Move menu: dots mean menu; direction glyphs never double as the affordance for navigation. Cards are quiet at rest and answer under the pointer: the hairline tightens to full ink on hover (the Secondary-button treatment extended), the ⋮ rises to ink with it, and a movable card carries the grab cursor — the drag surface says so. The board's one authored moment is the landing: after a move or create the card takes a 700ms ink wash that fades back while the column scrolls the shortest distance that brings it into view; reduced-motion drops it. Below 900px the column grid gives way to a tab strip wearing the round dots and the active tab's hand-marker underline; the panel's own column head is hidden there — the tab already wears the identity.

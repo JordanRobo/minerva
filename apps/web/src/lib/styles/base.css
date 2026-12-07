@@ -83,6 +83,11 @@ h6 {
 	height: 7px;
 }
 
+/* The goal-detail "fill" headline bar (roadmap 3.17) — the one tall thermo. */
+.fill--head {
+	height: 16px;
+}
+
 /* The fill takes the effective status hue; on-track keeps the default green
    and complete settles to ink. */
 .fill[data-status='at_risk'] {

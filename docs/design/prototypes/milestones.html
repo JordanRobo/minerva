@@ -1,0 +1,1041 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Minerva — Milestones · design frames</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;700&family=Spline+Sans+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* ── Minerva tokens ─────────────────────────────────────────────── */
+:root{
+  --ground:#e9ece5; --panel:#fbfcf9; --ink:#161a17; --slate:#55605a; --accent:#2f7d5b;
+  --accent-hover: color-mix(in srgb, #2f7d5b 82%, #161a17);
+  --hairline: color-mix(in srgb, #161a17 13%, transparent);
+  --track: color-mix(in srgb, #161a17 9%, #fbfcf9);
+  --pen:#2c5aa0; --pen-wash: color-mix(in srgb, #2c5aa0 10%, #fbfcf9);
+  --at-risk:#c1841a; --off-track:#c0392b; --error-text:#c0392b;
+  --shadow-panel: 0 1px 3px color-mix(in srgb, #161a17 6%, transparent);
+  --shadow-float: 0 12px 32px color-mix(in srgb, #161a17 14%, transparent);
+  --mono:"Spline Sans Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --disp:"Bricolage Grotesque", system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+}
+.dark{
+  --ground:#12160f; --panel:#1a201a; --ink:#e9ece5; --slate:#9fa9a0; --accent:#4fae83;
+  --accent-hover: color-mix(in srgb, #4fae83 85%, #fbfcf9);
+  --hairline: color-mix(in srgb, #e9ece5 15%, transparent);
+  --track: color-mix(in srgb, #e9ece5 12%, #1a201a);
+  --pen:#7ea6e8; --pen-wash: color-mix(in srgb, #7ea6e8 13%, #1a201a);
+  --error-text: color-mix(in srgb, #c0392b 55%, #e9ece5);
+}
+
+/* ── Frame sheet (presentation only; the app lives inside frames) ── */
+*{box-sizing:border-box}
+body{margin:0;background:color-mix(in srgb,#161a17 7%, #e9ece5);
+  font-family:var(--disp);color:var(--ink);padding:32px 28px 64px}
+.sheet-head{max-width:1280px;margin:0 auto 28px}
+.sheet-head h1{font-size:18px;font-weight:700;letter-spacing:-0.015em;margin:0 0 4px}
+.sheet-head p{margin:0;font:400 13px/1.5 var(--mono);color:#55605a}
+.band{max-width:1280px;margin:0 auto}
+.band-label{font:600 11px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:#55605a;margin:36px 0 14px}
+.frame-row{display:flex;gap:28px;flex-wrap:wrap;align-items:flex-start}
+.fig{margin:0}
+.fig figcaption{font:500 12px/1 var(--mono);color:#55605a;padding:0 2px 8px;letter-spacing:.04em}
+.frame{width:1280px;background:var(--ground);color:var(--ink);box-shadow:var(--shadow-panel);border-radius:10px;overflow:hidden;display:flex;flex-direction:column;position:relative}
+.frame-m{width:480px;min-height:900px}
+
+/* ── App shell ──────────────────────────────────────────────────── */
+.hdr{height:56px;flex:none;display:flex;align-items:center;gap:16px;padding:0 24px;background:var(--ground);border-bottom:1px solid var(--hairline)}
+.wordmark{display:block;height:21px;width:auto;color:var(--ink)}
+.hdr .spacer{flex:1}
+.user-chip{display:flex;align-items:center;gap:10px;font:500 14px/1 system-ui}
+.avatar{width:30px;height:30px;border-radius:999px;background:var(--accent);color:var(--panel);display:grid;place-items:center;font:600 12px/1 var(--mono)}
+.nav{height:48px;flex:none;display:flex;align-items:stretch;gap:4px;padding:0 24px;background:var(--ground);border-bottom:1px solid var(--hairline)}
+.nav a{display:flex;align-items:center;padding:0 14px;font:600 13.5px/1 system-ui;color:var(--slate);text-decoration:none;border-radius:8px;
+  background-image:url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 6" preserveAspectRatio="none"><path d="M0 3.5 C6 1.5 12 5 20 3 S34 2 40 3.5" fill="none" stroke="%232f7d5b" stroke-width="2" stroke-linecap="round"/></svg>');
+  background-repeat:no-repeat;background-position:bottom 5px center;background-size:0% 5px}
+.nav a:hover{color:var(--ink)}
+.nav a[aria-current="page"]{color:var(--ink);background-size:62% 5px}
+.dark .nav a[aria-current="page"]{background-image:url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 6" preserveAspectRatio="none"><path d="M0 3.5 C6 1.5 12 5 20 3 S34 2 40 3.5" fill="none" stroke="%234fae83" stroke-width="2" stroke-linecap="round"/></svg>')}
+.content{flex:1;width:100%;max-width:1200px;margin:0 auto;padding:24px}
+@media (prefers-reduced-motion: no-preference){a,button{transition:background-color .15s ease, color .15s ease}}
+
+/* ── Type ───────────────────────────────────────────────────────── */
+h1,h2,h3{font-family:var(--disp);font-weight:700;letter-spacing:-0.015em;text-wrap:balance;margin:0}
+.page-title{font-size:32px;line-height:1.1}
+.detail-title{font-size:34px;line-height:1.12}
+.eyebrow{font:600 11px/1 system-ui;letter-spacing:.1em;text-transform:uppercase;color:var(--slate)}
+.muted{color:var(--slate)}
+.num{font-family:var(--mono);font-feature-settings:"tnum" 1}
+
+/* ── Controls (desktop 36px) ────────────────────────────────────── */
+.od-icon{width:var(--od-icon-size,1em);height:var(--od-icon-size,1em);display:inline-block;vertical-align:-0.125em;flex:none}
+button{font-family:system-ui;cursor:pointer;border-radius:10px;border:1px solid transparent}
+.btn{height:36px;padding:0 16px;font:700 14px/1 system-ui;display:inline-flex;align-items:center;gap:8px}
+.btn-primary{background:var(--accent);color:var(--panel)}
+.btn-primary:hover{background:var(--accent-hover)}
+.btn-secondary{background:var(--panel);border-color:var(--hairline);color:var(--ink);font-weight:600}
+.btn-secondary:hover{background:var(--track)}
+.btn-ghost{background:transparent;color:var(--slate);font-weight:600;padding:0 10px}
+.btn-ghost:hover{color:var(--ink);background:var(--track)}
+.btn-danger{background:#c0392b;color:#fbfcf9}
+.btn-danger:hover{background:color-mix(in srgb, #c0392b 85%, #161a17)}
+.btn-delete{background:transparent;border:1px solid var(--hairline);color:var(--error-text);font-weight:600}
+.btn-delete:hover{background:color-mix(in srgb, #c0392b 8%, var(--panel));border-color:color-mix(in srgb, #c0392b 35%, transparent)}
+input[type="search"],input[type="text"],input[type="date"],select.picker,textarea.field{height:36px;border:1px solid var(--hairline);border-radius:10px;background:var(--panel);
+  color:var(--ink);font:500 14px/1.4 system-ui;padding:0 12px;min-width:0;width:100%}
+textarea.field{height:auto;padding:10px 12px;min-height:88px;resize:vertical}
+select.picker{padding-right:8px;width:auto}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+label.f-label{display:block;margin-bottom:6px}
+
+/* ── Status marks ───────────────────────────────────────────────── */
+.status{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.dot{width:10px;height:10px;border-radius:999px;flex:none}
+.dot.on{background:var(--accent)} .dot.risk{background:var(--at-risk)}
+.dot.off{background:var(--off-track)} .dot.done{background:var(--ink)}
+.dot.todo{background:var(--slate)} .dot.backlog{background:transparent;border:2px solid var(--slate)}
+.status .lbl{font:600 11px/1 system-ui;letter-spacing:.08em;text-transform:uppercase;color:var(--ink)}
+.holdmark{color:var(--pen);flex:none}
+.computed{font:500 12px/1 var(--mono);color:var(--slate);white-space:nowrap}
+.badge{display:inline-flex;align-items:center;height:22px;padding:0 10px;border-radius:999px;background:color-mix(in srgb,var(--ink) 11%, var(--panel));color:var(--ink);font:600 10.5px/1 system-ui;letter-spacing:.08em;text-transform:uppercase}
+
+/* ── Thermometers ───────────────────────────────────────────────── */
+.thermo{height:7px;border-radius:999px;background:var(--track);flex:1;min-width:56px;overflow:hidden}
+.thermo--std{height:12px} .thermo--head{height:16px}
+.thermo i{display:block;height:100%;border-radius:999px}
+.thermo i.on{background:var(--accent)} .thermo i.risk{background:var(--at-risk)}
+.thermo i.off{background:var(--off-track)} .thermo i.done{background:var(--ink)}
+.thermo-pair{display:flex;align-items:center;gap:10px}
+.thermo-pair .num{font-size:13px;font-weight:500;color:var(--ink)}
+
+/* ── Milestones list table ──────────────────────────────────────── */
+.toolbar{display:flex;align-items:center;gap:12px;margin:16px 0}
+.toolbar .searchwrap{display:flex;align-items:center;gap:8px}
+.toolbar .searchwrap .eyebrow{margin-left:4px}
+.toolbar input[type="search"]{width:230px}
+.toolbar .spacer{flex:1}
+.count-line{font:500 13px/1 var(--mono);color:var(--slate)}
+table.goals{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--hairline);border-radius:10px;overflow:hidden;box-shadow:var(--shadow-panel)}
+table.goals th{font:600 10.5px/1 system-ui;letter-spacing:.1em;text-transform:uppercase;color:var(--slate);text-align:left;padding:10px 12px;border-bottom:1px solid var(--hairline)}
+table.goals td{padding:8px 12px;border-bottom:1px solid var(--hairline);height:44px;vertical-align:middle}
+table.goals tr:last-child td{border-bottom:none}
+@media (hover:hover){table.goals tbody tr:hover{background:var(--track)}}
+table.goals tr.hand{background:var(--pen-wash)}
+@media (hover:hover){table.goals tr.hand:hover{background:color-mix(in srgb, var(--pen) 15%, var(--panel))}}
+.g-title{font:500 14.5px/1.35 system-ui;color:var(--ink);text-decoration:none}
+.g-title:hover{text-decoration:underline;text-underline-offset:2px}
+.owner{display:flex;align-items:center;gap:8px;font:500 13.5px/1 system-ui;white-space:nowrap}
+.owner .avatar{width:24px;height:24px;font-size:10px}
+.showmore{display:flex;justify-content:center;margin-top:14px}
+
+/* ── Detail ─────────────────────────────────────────────────────── */
+.crumbs{display:flex;align-items:center;gap:6px;font:600 13px/1 system-ui;margin-bottom:14px}
+.crumbs a{color:var(--slate);text-decoration:none}
+.crumbs a:hover{color:var(--ink)}
+.detail-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px;margin-top:24px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--hairline);border-radius:10px;box-shadow:var(--shadow-panel)}
+.panel-head{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--hairline)}
+.panel-head h2{font-size:16px}
+.panel-head .spacer{flex:1}
+.panel-body{padding:16px}
+.m-row{display:grid;grid-template-columns:1fr auto;gap:6px 16px;padding:12px 16px;border-bottom:1px solid var(--hairline)}
+.m-row:last-of-type{border-bottom:none}
+.m-name{font:500 14.5px/1.4 system-ui}
+.m-metastrip{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.m-date{font:500 12.5px/1 var(--mono);color:var(--slate);white-space:nowrap}
+.chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:999px;border:1px solid var(--hairline);background:var(--panel);font:600 12px/1 system-ui;color:var(--ink)}
+.desc p{font:400 15px/1.65 system-ui;color:var(--ink);margin:0 0 12px}
+.desc p:last-child{margin-bottom:0}
+.meta-list{list-style:none;margin:0;padding:0}
+.meta-list li{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid var(--hairline);font:400 13.5px/1.4 system-ui}
+.meta-list li:last-child{border-bottom:none}
+.meta-list .num{font-size:12.5px;color:var(--slate);font-weight:500}
+.detail-foot{padding:14px 16px;border-top:1px solid var(--hairline);display:flex;gap:10px}
+.goal-link{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--hairline)}
+.goal-link:last-child{border-bottom:none}
+.goal-link .g-title{flex:1;min-width:0}
+.task-row{display:flex;align-items:center;gap:14px;padding:10px 16px;border-bottom:1px solid var(--hairline);flex-wrap:wrap}
+.task-row:last-child{border-bottom:none}
+.task-row .t-name{flex:1;min-width:180px;font:500 14px/1.4 system-ui}
+.task-row .owner{white-space:nowrap}
+.empty-row{padding:28px 16px;text-align:center}
+.empty-row p{margin:0 0 12px;font:400 14px/1.5 system-ui;color:var(--slate)}
+
+/* ── Side panel & dialog (app chrome overlays) ──────────────────── */
+.scrim{position:absolute;inset:0;background:color-mix(in srgb,#161a17 42%, transparent);z-index:5}
+.dark .scrim{background:color-mix(in srgb,#12160f 55%, transparent)}
+.drawer{position:absolute;top:0;right:0;bottom:0;width:400px;background:var(--panel);border-left:1px solid var(--hairline);box-shadow:var(--shadow-float);z-index:6;display:flex;flex-direction:column}
+.drawer-head{display:flex;align-items:center;padding:14px 20px;border-bottom:1px solid var(--hairline)}
+.drawer-head h2{font-size:18px}
+.drawer-head .spacer{flex:1}
+.drawer-head .btn-ghost{padding:0 8px;font-size:16px}
+.drawer-body{flex:1;padding:20px;display:flex;flex-direction:column;gap:16px;overflow:auto}
+.drawer-foot{padding:14px 20px;border-top:1px solid var(--hairline);display:flex;gap:10px;justify-content:flex-end}
+.hint{font:400 12.5px/1.5 system-ui;color:var(--slate);margin-top:6px}
+.dialog-wrap{position:absolute;inset:0;z-index:6;display:grid;place-items:center;padding:24px}
+.dialog{width:440px;background:var(--panel);border-radius:10px;box-shadow:var(--shadow-float);padding:22px}
+.dialog h2{font-size:20px;margin-bottom:10px}
+.dialog p{font:400 14.5px/1.6 system-ui;color:var(--ink);margin:0 0 8px}
+.dialog .foot{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}
+
+/* ── Mobile (480 frames: 44px controls, bottom tab bar, details first) ── */
+.frame-m .hdr{padding:0 16px}
+.frame-m .hdr .user-chip .name{display:none}
+.frame-m .content{padding:16px}
+.frame-m .page-title{font-size:24px}
+.frame-m .detail-title{font-size:24px}
+.frame-m .btn,.frame-m select.picker,.frame-m input[type="search"],.frame-m .owner-picker{height:44px;font-size:15px}
+.frame-m .toolbar{flex-wrap:wrap}
+.frame-m .toolbar .spacer{display:none}
+.frame-m .toolbar input[type="search"]{flex:1;width:auto;min-width:0}
+.frame-m .detail-grid{grid-template-columns:1fr}
+.frame-m .detail-grid aside{order:-1}
+.tabbar{flex:none;display:flex;border-top:1px solid var(--hairline);background:var(--panel);padding-bottom:env(safe-area-inset-bottom,0)}
+.frame-m .tabbar{height:64px}
+.tabbar a{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-decoration:none;color:var(--slate);font:600 10.5px/1 system-ui;letter-spacing:.04em}
+.tabbar a .od-icon{--od-icon-size:22px}
+.tabbar a[aria-current="page"]{color:var(--accent)}
+.m-list{display:flex;flex-direction:column;gap:12px}
+.m-card{background:var(--panel);border:1px solid var(--hairline);border-radius:10px;box-shadow:var(--shadow-panel);padding:14px;display:flex;flex-direction:column;gap:10px}
+.m-card.hand{background:var(--pen-wash)}
+.m-card .top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.m-card .g-title{font-size:15px}
+.m-card .row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation:none !important;transition:none !important}
+}
+</style>
+</head>
+<body>
+
+<div class="sheet-head">
+  <h1>Minerva — Milestones · design frames</h1>
+  <p>1280px and 480px · light and dark · owners, dates and descriptions are fictional; no student information</p>
+</div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <g id="i-plus"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></g>
+  <g id="i-search"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 16l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></g>
+  <g id="i-chev-down"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <g id="i-chev-left"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <g id="i-x"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></g>
+  <g id="i-target"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></g>
+  <g id="i-flag"><path d="M6 3v18M6 4.5h11l-2 3.5 2 3.5H6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <g id="i-check"><rect x="4" y="4" width="16" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8.5 12l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <g id="i-dots"><circle cx="6" cy="6" r="1.7" fill="currentColor"/><circle cx="12" cy="6" r="1.7" fill="currentColor"/><circle cx="18" cy="6" r="1.7" fill="currentColor"/><circle cx="6" cy="12" r="1.7" fill="currentColor"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="18" cy="12" r="1.7" fill="currentColor"/></g>
+  <g id="i-trash"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13M10 11v5M14 11v5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></g>
+</defs></svg>
+
+<!-- ══ 1280 px ══════════════════════════════════════════════════ -->
+<div class="band">
+<div class="band-label">Desktop · 1280 px</div>
+<div class="frame-row">
+
+<figure class="fig">
+<figcaption>Milestones list · light</figcaption>
+<div class="frame">
+  <div class="hdr">
+    <svg class="wordmark" viewBox="2.24 29.79 410.90 82.34" role="img" aria-label="Minerva"><path fill="currentColor" d="M21.53 65.96L21.53 106.98L28.18 108.54L28.18 110L2.5 110L2.5 108.54L9.36 106.93L9.36 66.68Q8.53 66.06 6.97 64.86Q5.41 63.67 2.24 61.48L2.24 60.34L21.11 55.14L21.53 55.14ZM53.46 71.36L53.46 106.98L60.06 108.54L60.06 110L34.58 110L34.58 108.54L41.24 106.98L41.24 73.24Q41.24 70.17 40.22 68.22Q39.21 66.27 37.13 65.31Q35.05 64.34 31.77 64.34Q28.55 64.34 25.45 65.23Q22.36 66.11 20.07 67.26L19.55 65.96Q23.4 62.68 26.18 60.65Q28.96 58.62 31.2 57.53Q33.44 56.44 35.44 56.08Q37.44 55.71 39.78 55.71Q44.46 55.71 47.5 57.4Q50.54 59.09 52 62.58Q53.46 66.06 53.46 71.36ZM85.33 71.42L85.33 106.93L92.2 108.54L92.2 110L66.51 110L66.51 108.54L73.11 106.98L73.11 73.24Q73.11 70.22 72.12 68.24Q71.14 66.27 69.03 65.31Q66.92 64.34 63.7 64.34Q60.42 64.34 57.36 65.23Q54.29 66.11 51.95 67.26L51.43 65.96Q55.28 62.68 58.11 60.65Q60.94 58.62 63.13 57.53Q65.31 56.44 67.34 56.08Q69.37 55.71 71.71 55.71Q78.78 55.71 82.06 59.53Q85.33 63.36 85.33 71.42ZM108.47 48.33Q104.94 48.33 102.86 45.96Q100.78 43.6 100.78 40.53Q100.78 37.56 102.86 35.43Q104.94 33.3 108.47 33.3Q112.11 33.3 114.09 35.43Q116.06 37.56 116.06 40.53Q116.06 43.6 114.09 45.96Q112.11 48.33 108.47 48.33ZM115.34 55.14L115.39 65.54L115.39 106.98L122.1 108.54L122.1 110L96.3 110L96.3 108.54L103.17 106.93L103.17 66.74Q102.6 66.27 101.53 65.49Q100.46 64.71 99.06 63.69Q97.66 62.68 96.1 61.48L96.1 60.34L114.92 55.14ZM145.44 66.06L145.44 106.98L152.15 108.54L152.15 110L126.41 110L126.41 108.54L133.28 106.93L133.28 66.68Q132.44 66.06 130.88 64.86Q129.32 63.67 126.15 61.48L126.15 60.34L145.03 55.14L145.44 55.14ZM160.32 108.54L167.13 106.98L167.13 74.07Q167.13 70.79 166.01 68.63Q164.89 66.48 162.63 65.44Q160.37 64.4 156.83 64.4Q153.14 64.4 149.81 65.36Q146.48 66.32 143.99 67.52L143.47 66.48Q147.52 63.04 150.49 60.91Q153.45 58.78 155.74 57.66Q158.03 56.54 160.19 56.13Q162.34 55.71 164.84 55.71Q172.38 55.71 175.84 59.77Q179.3 63.82 179.3 72.3L179.3 106.93L186.16 108.54L186.16 110L160.32 110ZM216.89 55.61Q222.72 55.61 226.95 57.95Q231.19 60.29 233.66 64.86Q236.13 69.44 236.6 75.99L201.92 75.99L201.92 72.66L230.2 72.66L224.85 74.85Q224.38 69.02 223.21 65.44Q222.04 61.85 220.09 60.16Q218.14 58.47 215.28 58.47Q211.54 58.47 208.83 60.68Q206.13 62.89 204.75 67.33Q203.37 71.78 203.37 78.49Q203.37 86.96 205.5 92.24Q207.64 97.52 211.77 99.94Q215.9 102.36 221.88 102.36Q224.74 102.36 227.42 101.6Q230.1 100.85 232.49 99.31Q234.88 97.78 236.76 95.44L237.74 96.17Q234.36 101.73 230.98 105.01Q227.6 108.28 223.91 109.71Q220.22 111.14 215.75 111.14Q208.68 111.14 203.14 108.08Q197.6 105.01 194.43 99Q191.26 93 191.26 84.36Q191.26 76.62 194.25 70.09Q197.24 63.56 202.96 59.59Q208.68 55.61 216.89 55.61ZM278.3 55.76Q280.8 55.76 282.26 57.22Q283.71 58.68 283.71 61.17Q283.71 64.24 281.79 66.22Q279.86 68.19 276.95 68.19Q275.5 68.19 274.2 67.88Q272.9 67.57 271.52 67.23Q270.14 66.89 268.42 66.89Q266.86 66.89 265.56 67.39Q264.26 67.88 263.02 68.74Q261.77 69.6 260.47 70.9L260.47 68.56Q264.52 64.14 267.31 61.59Q270.09 59.04 271.99 57.79Q273.88 56.54 275.37 56.15Q276.85 55.76 278.3 55.76ZM261.46 65.54L261.46 106.93L269.36 108.54L269.36 110L242.42 110L242.42 108.54L249.29 106.93L249.29 66.68Q248.61 66.22 247.68 65.57Q246.74 64.92 245.41 63.93Q244.09 62.94 242.11 61.48L242.11 60.34L261.04 55.14L261.46 55.14ZM393.48 75.63L393.85 77.97Q387.35 80.05 383.34 81.97Q379.34 83.9 377.23 85.82Q375.13 87.74 374.35 89.93Q373.57 92.11 373.57 94.76Q373.57 99.13 375.88 101.29Q378.2 103.45 381.63 103.45Q384.28 103.45 386.23 102.41Q388.18 101.37 389.25 99.34Q390.31 97.31 390.31 94.24L390.31 70.17Q390.31 65.12 387.82 62.52Q385.32 59.92 380.22 59.92Q377.68 59.92 375.31 60.24Q372.94 60.55 371.54 61.17L374.09 58.78Q373.88 61.22 373.52 63.36Q373.15 65.49 372.68 67.1Q372.22 68.71 371.49 69.54Q370.76 70.48 369.3 71.03Q367.85 71.57 366.24 71.57Q364.1 71.57 362.91 70.77Q361.71 69.96 361.71 68.4Q361.71 66.11 363.9 63.88Q366.08 61.64 369.59 59.77Q373.1 57.9 377.26 56.75Q381.42 55.61 385.42 55.61Q391.66 55.61 395.41 57.4Q399.15 59.2 400.87 62.5Q402.58 65.8 402.58 70.22L402.58 100.22Q402.58 101.78 403.08 102.75Q403.57 103.71 404.48 104.15Q405.39 104.59 406.64 104.59Q408.2 104.59 409.81 104.1Q411.42 103.6 413.14 102.46L413.14 104.28Q409.24 108.6 406.09 109.87Q402.95 111.14 399.41 111.14Q396.03 111.14 394.08 109.74Q392.13 108.34 391.25 105.55Q390.36 102.77 390.26 98.77L390.57 98.92Q389.64 102.62 387.63 105.37Q385.63 108.13 382.8 109.61Q379.96 111.09 376.58 111.09Q369.77 111.09 365.53 107.58Q361.3 104.07 361.3 97.57Q361.3 94.24 362.44 91.62Q363.58 88.99 366.91 86.63Q370.24 84.26 376.64 81.66Q383.03 79.06 393.48 75.63Z"/><path fill="var(--accent)" transform="translate(285.066 28.385) scale(0.70223)" d="M2 58 C12 47 27 49 40 76 C62 46 95 18 128 2 C100 26 68 68 50 112 C47 119 38 119 34 112 C25 92 13 70 2 58 Z"/></svg>
+    <div class="spacer"></div>
+    <div class="user-chip"><span class="avatar">PN</span><span class="name">Priya Nair</span></div>
+  </div>
+  <nav class="nav" aria-label="Main"><a href="#">Goals</a><a href="#" aria-current="page">Milestones</a><a href="#">Tasks</a><a href="#">Team</a></nav>
+  <main class="content">
+    <h1 class="page-title">Milestones</h1>
+    <p class="count-line" style="margin:8px 0 0">4 milestones · 2 shown · 1 set by hand</p>
+    <div class="toolbar">
+      <div class="searchwrap">
+        <svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true" style="color:var(--slate)"><use href="#i-search"/></svg>
+        <label for="q1" class="eyebrow">Search</label>
+        <input id="q1" type="search" placeholder="Milestone or owner" aria-label="Search milestones">
+      </div>
+      <label for="s1" class="eyebrow">Status</label>
+      <select id="s1" class="picker" aria-label="Filter by status"><option>All statuses</option><option>On Track</option><option>At Risk</option><option>Off Track</option><option>Complete</option></select>
+      <div class="spacer"></div>
+      <button class="btn btn-primary"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>Add milestone</button>
+    </div>
+    <table class="goals">
+      <thead><tr>
+        <th scope="col">Milestone</th><th scope="col">Status</th><th scope="col">Progress</th>
+        <th scope="col">Target</th><th scope="col">Owner</th>
+      </tr></thead>
+      <tbody>
+        <tr>
+          <td><a class="g-title" href="#">Baseline literacy assessment complete</a></td>
+          <td><span class="status"><span class="dot off" aria-hidden="true"></span><span class="lbl">Off Track</span></span></td>
+          <td><div class="thermo-pair"><div class="thermo"><i class="off" style="width:75%"></i></div><span class="num">3 of 4 tasks · 75%</span></div></td>
+          <td class="num muted">20 Nov 2026</td>
+          <td><span class="owner"><span class="avatar">PN</span>Priya Nair</span></td>
+        </tr>
+        <tr class="hand">
+          <td><a class="g-title" href="#">Reading intervention programme running</a></td>
+          <td><span class="status"><span class="dot risk" aria-hidden="true"></span><span class="lbl">At Risk</span><svg class="holdmark" width="20" height="8" viewBox="0 0 20 8" aria-hidden="true"><path d="M1 5.5 C4 2.5 7 6 10 3.5 S16 4.5 19 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><br><span class="computed" style="margin-left:18px">computed: On Track</span></td>
+          <td><div class="thermo-pair"><div class="thermo"><i class="risk" style="width:20%"></i></div><span class="num">1 of 5 tasks · 20%</span></div></td>
+          <td class="num muted">26 Mar 2027</td>
+          <td><span class="owner"><span class="avatar">MW</span>Marcus Webb</span></td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="showmore"><button class="btn btn-secondary">Show more — 2 remaining</button></div>
+  </main>
+</div>
+</figure>
+
+<figure class="fig">
+<figcaption>Milestone detail · light</figcaption>
+<div class="frame">
+  <div class="hdr">
+    <svg class="wordmark" viewBox="2.24 29.79 410.90 82.34" role="img" aria-label="Minerva"><path fill="currentColor" d="M21.53 65.96L21.53 106.98L28.18 108.54L28.18 110L2.5 110L2.5 108.54L9.36 106.93L9.36 66.68Q8.53 66.06 6.97 64.86Q5.41 63.67 2.24 61.48L2.24 60.34L21.11 55.14L21.53 55.14ZM53.46 71.36L53.46 106.98L60.06 108.54L60.06 110L34.58 110L34.58 108.54L41.24 106.98L41.24 73.24Q41.24 70.17 40.22 68.22Q39.21 66.27 37.13 65.31Q35.05 64.34 31.77 64.34Q28.55 64.34 25.45 65.23Q22.36 66.11 20.07 67.26L19.55 65.96Q23.4 62.68 26.18 60.65Q28.96 58.62 31.2 57.53Q33.44 56.44 35.44 56.08Q37.44 55.71 39.78 55.71Q44.46 55.71 47.5 57.4Q50.54 59.09 52 62.58Q53.46 66.06 53.46 71.36ZM85.33 71.42L85.33 106.93L92.2 108.54L92.2 110L66.51 110L66.51 108.54L73.11 106.98L73.11 73.24Q73.11 70.22 72.12 68.24Q71.14 66.27 69.03 65.31Q66.92 64.34 63.7 64.34Q60.42 64.34 57.36 65.23Q54.29 66.11 51.95 67.26L51.43 65.96Q55.28 62.68 58.11 60.65Q60.94 58.62 63.13 57.53Q65.31 56.44 67.34 56.08Q69.37 55.71 71.71 55.71Q78.78 55.71 82.06 59.53Q85.33 63.36 85.33 71.42ZM108.47 48.33Q104.94 48.33 102.86 45.96Q100.78 43.6 100.78 40.53Q100.78 37.56 102.86 35.43Q104.94 33.3 108.47 33.3Q112.11 33.3 114.09 35.43Q116.06 37.56 116.06 40.53Q116.06 43.6 114.09 45.96Q112.11 48.33 108.47 48.33ZM115.34 55.14L115.39 65.54L115.39 106.98L122.1 108.54L122.1 110L96.3 110L96.3 108.54L103.17 106.93L103.17 66.74Q102.6 66.27 101.53 65.49Q100.46 64.71 99.06 63.69Q97.66 62.68 96.1 61.48L96.1 60.34L114.92 55.14ZM145.44 66.06L145.44 106.98L152.15 108.54L152.15 110L126.41 110L126.41 108.54L133.28 106.93L133.28 66.68Q132.44 66.06 130.88 64.86Q129.32 63.67 126.15 61.48L126.15 60.34L145.03 55.14L145.44 55.14ZM160.32 108.54L167.13 106.98L167.13 74.07Q167.13 70.79 166.01 68.63Q164.89 66.48 162.63 65.44Q160.37 64.4 156.83 64.4Q153.14 64.4 149.81 65.36Q146.48 66.32 143.99 67.52L143.47 66.48Q147.52 63.04 150.49 60.91Q153.45 58.78 155.74 57.66Q158.03 56.54 160.19 56.13Q162.34 55.71 164.84 55.71Q172.38 55.71 175.84 59.77Q179.3 63.82 179.3 72.3L179.3 106.93L186.16 108.54L186.16 110L160.32 110ZM216.89 55.61Q222.72 55.61 226.95 57.95Q231.19 60.29 233.66 64.86Q236.13 69.44 236.6 75.99L201.92 75.99L201.92 72.66L230.2 72.66L224.85 74.85Q224.38 69.02 223.21 65.44Q222.04 61.85 220.09 60.16Q218.14 58.47 215.28 58.47Q211.54 58.47 208.83 60.68Q206.13 62.89 204.75 67.33Q203.37 71.78 203.37 78.49Q203.37 86.96 205.5 92.24Q207.64 97.52 211.77 99.94Q215.9 102.36 221.88 102.36Q224.74 102.36 227.42 101.6Q230.1 100.85 232.49 99.31Q234.88 97.78 236.76 95.44L237.74 96.17Q234.36 101.73 230.98 105.01Q227.6 108.28 223.91 109.71Q220.22 111.14 215.75 111.14Q208.68 111.14 203.14 108.08Q197.6 105.01 194.43 99Q191.26 93 191.26 84.36Q191.26 76.62 194.25 70.09Q197.24 63.56 202.96 59.59Q208.68 55.61 216.89 55.61ZM278.3 55.76Q280.8 55.76 282.26 57.22Q283.71 58.68 283.71 61.17Q283.71 64.24 281.79 66.22Q279.86 68.19 276.95 68.19Q275.5 68.19 274.2 67.88Q272.9 67.57 271.52 67.23Q270.14 66.89 268.42 66.89Q266.86 66.89 265.56 67.39Q264.26 67.88 263.02 68.74Q261.77 69.6 260.47 70.9L260.47 68.56Q264.52 64.14 267.31 61.59Q270.09 59.04 271.99 57.79Q273.88 56.54 275.37 56.15Q276.85 55.76 278.3 55.76ZM261.46 65.54L261.46 106.93L269.36 108.54L269.36 110L242.42 110L242.42 108.54L249.29 106.93L249.29 66.68Q248.61 66.22 247.68 65.57Q246.74 64.92 245.41 63.93Q244.09 62.94 242.11 61.48L242.11 60.34L261.04 55.14L261.46 55.14ZM393.48 75.63L393.85 77.97Q387.35 80.05 383.34 81.97Q379.34 83.9 377.23 85.82Q375.13 87.74 374.35 89.93Q373.57 92.11 373.57 94.76Q373.57 99.13 375.88 101.29Q378.2 103.45 381.63 103.45Q384.28 103.45 386.23 102.41Q388.18 101.37 389.25 99.34Q390.31 97.31 390.31 94.24L390.31 70.17Q390.31 65.12 387.82 62.52Q385.32 59.92 380.22 59.92Q377.68 59.92 375.31 60.24Q372.94 60.55 371.54 61.17L374.09 58.78Q373.88 61.22 373.52 63.36Q373.15 65.49 372.68 67.1Q372.22 68.71 371.49 69.54Q370.76 70.48 369.3 71.03Q367.85 71.57 366.24 71.57Q364.1 71.57 362.91 70.77Q361.71 69.96 361.71 68.4Q361.71 66.11 363.9 63.88Q366.08 61.64 369.59 59.77Q373.1 57.9 377.26 56.75Q381.42 55.61 385.42 55.61Q391.66 55.61 395.41 57.4Q399.15 59.2 400.87 62.5Q402.58 65.8 402.58 70.22L402.58 100.22Q402.58 101.78 403.08 102.75Q403.57 103.71 404.48 104.15Q405.39 104.59 406.64 104.59Q408.2 104.59 409.81 104.1Q411.42 103.6 413.14 102.46L413.14 104.28Q409.24 108.6 406.09 109.87Q402.95 111.14 399.41 111.14Q396.03 111.14 394.08 109.74Q392.13 108.34 391.25 105.55Q390.36 102.77 390.26 98.77L390.57 98.92Q389.64 102.62 387.63 105.37Q385.63 108.13 382.8 109.61Q379.96 111.09 376.58 111.09Q369.77 111.09 365.53 107.58Q361.3 104.07 361.3 97.57Q361.3 94.24 362.44 91.62Q363.58 88.99 366.91 86.63Q370.24 84.26 376.64 81.66Q383.03 79.06 393.48 75.63Z"/><path fill="var(--accent)" transform="translate(285.066 28.385) scale(0.70223)" d="M2 58 C12 47 27 49 40 76 C62 46 95 18 128 2 C100 26 68 68 50 112 C47 119 38 119 34 112 C25 92 13 70 2 58 Z"/></svg>
+    <div class="spacer"></div>
+    <div class="user-chip"><span class="avatar">PN</span><span class="name">Priya Nair</span></div>
+  </div>
+  <nav class="nav" aria-label="Main"><a href="#">Goals</a><a href="#" aria-current="page">Milestones</a><a href="#">Tasks</a><a href="#">Team</a></nav>
+  <main class="content">
+    <div class="crumbs"><a href="#"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-left"/></svg> Milestones</a></div>
+    <h1 class="detail-title">Reading intervention programme running</h1>
+    <div style="display:flex;align-items:center;gap:14px;margin-top:12px;flex-wrap:wrap">
+      <span class="status"><span class="dot risk" aria-hidden="true"></span><span class="lbl">At Risk</span><svg class="holdmark" width="20" height="8" viewBox="0 0 20 8" aria-hidden="true"><path d="M1 5.5 C4 2.5 7 6 10 3.5 S16 4.5 19 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
+      <span class="computed">computed: On Track</span>
+      <div class="spacer" style="flex:1"></div>
+      <button class="btn btn-secondary">Edit</button>
+    </div>
+    <div class="detail-grid">
+      <div style="display:flex;flex-direction:column;gap:20px;min-width:0">
+        <section class="panel">
+          <div class="panel-head"><h2>Description</h2></div>
+          <div class="panel-body desc">
+            <p>Small-group reading sessions run twice a week from January, led by trained staff, for every Year 7 pupil below the class expected range.</p>
+            <p>This milestone is done once groups are running weekly with materials in hand and all leading staff briefed. Its fill feeds straight into the literacy goal.</p>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>Linked tasks</h2><span class="num muted" style="font-size:12.5px">1 of 5 done</span><div class="spacer"></div>
+            <button class="btn btn-ghost" style="height:32px;font-size:13px">Link task</button>
+          </div>
+          <div class="task-row">
+            <span class="t-name">Draft programme outline</span>
+            <span class="status"><span class="dot done" aria-hidden="true"></span><span class="lbl">Done</span></span>
+            <span class="m-date">12 Nov 2026</span>
+            <span class="owner"><span class="avatar">MW</span>Marcus Webb</span>
+          </div>
+          <div class="task-row">
+            <span class="t-name">Identify staff to lead groups</span>
+            <span class="status"><span class="dot on" aria-hidden="true"></span><span class="lbl">In Progress</span></span>
+            <span class="m-date">03 Dec 2026</span>
+            <span class="owner"><span class="avatar">MW</span>Marcus Webb</span>
+          </div>
+          <div class="task-row">
+            <span class="t-name">Book library sessions</span>
+            <span class="status"><span class="dot todo" aria-hidden="true"></span><span class="lbl">To Do</span></span>
+            <span class="badge">Blocked</span>
+            <span class="m-date">15 Jan 2027</span>
+            <span class="owner"><span class="avatar">EO</span>Elaine Osei</span>
+          </div>
+          <div class="task-row">
+            <span class="t-name">Order reading materials</span>
+            <span class="status"><span class="dot todo" aria-hidden="true"></span><span class="lbl">To Do</span></span>
+            <span class="m-date">22 Jan 2027</span>
+            <span class="owner"><span class="avatar">PN</span>Priya Nair</span>
+          </div>
+          <div class="task-row">
+            <span class="t-name">Brief staff on group levels</span>
+            <span class="status"><span class="dot backlog" aria-hidden="true"></span><span class="lbl">Backlog</span></span>
+            <span class="m-date">26 Feb 2027</span>
+            <span class="owner"><span class="avatar">MW</span>Marcus Webb</span>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>Linked goals</h2><div class="spacer"></div>
+            <button class="btn btn-ghost" style="height:32px;font-size:13px">Link goal</button>
+          </div>
+          <div class="goal-link">
+            <span class="status"><span class="dot risk" aria-hidden="true"></span><span class="lbl">At Risk</span></span>
+            <a class="g-title" href="#">Improve Year 7 literacy outcomes by mid-2027</a>
+            <span class="m-date">25 Jun 2027</span>
+          </div>
+        </section>
+      </div>
+      <aside>
+        <section class="panel">
+          <div class="panel-head"><h2>Details</h2></div>
+          <div class="panel-body">
+            <ul class="meta-list">
+              <li><span>Status</span><span class="status"><span class="dot risk" aria-hidden="true"></span><span class="lbl">At Risk</span><svg class="holdmark" width="20" height="8" viewBox="0 0 20 8" aria-hidden="true"><path d="M1 5.5 C4 2.5 7 6 10 3.5 S16 4.5 19 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span></li>
+              <li><span>Computed status</span><span class="num">On Track</span></li>
+              <li><span>Progress</span><span class="num">1 of 5 · 20%</span></li>
+              <li><span>Target date</span><span class="num">26 Mar 2027</span></li>
+              <li><span>Owner</span><span>Marcus Webb</span></li>
+              <li><span>Created</span><span class="num">05 Oct 2026</span></li>
+              <li><span>Updated</span><span class="num">01 Dec 2026</span></li>
+            </ul>
+          </div>
+          <div class="detail-foot">
+            <button class="btn btn-delete"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-trash"/></svg>Delete milestone</button>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </main>
+</div>
+</figure>
+
+<figure class="fig">
+<figcaption>Milestones list · dark</figcaption>
+<div class="frame dark">
+  <div class="hdr">
+    <svg class="wordmark" viewBox="2.24 29.79 410.90 82.34" role="img" aria-label="Minerva"><path fill="currentColor" d="M21.53 65.96L21.53 106.98L28.18 108.54L28.18 110L2.5 110L2.5 108.54L9.36 106.93L9.36 66.68Q8.53 66.06 6.97 64.86Q5.41 63.67 2.24 61.48L2.24 60.34L21.11 55.14L21.53 55.14ZM53.46 71.36L53.46 106.98L60.06 108.54L60.06 110L34.58 110L34.58 108.54L41.24 106.98L41.24 73.24Q41.24 70.17 40.22 68.22Q39.21 66.27 37.13 65.31Q35.05 64.34 31.77 64.34Q28.55 64.34 25.45 65.23Q22.36 66.11 20.07 67.26L19.55 65.96Q23.4 62.68 26.18 60.65Q28.96 58.62 31.2 57.53Q33.44 56.44 35.44 56.08Q37.44 55.71 39.78 55.71Q44.46 55.71 47.5 57.4Q50.54 59.09 52 62.58Q53.46 66.06 53.46 71.36ZM85.33 71.42L85.33 106.93L92.2 108.54L92.2 110L66.51 110L66.51 108.54L73.11 106.98L73.11 73.24Q73.11 70.22 72.12 68.24Q71.14 66.27 69.03 65.31Q66.92 64.34 63.7 64.34Q60.42 64.34 57.36 65.23Q54.29 66.11 51.95 67.26L51.43 65.96Q55.28 62.68 58.11 60.65Q60.94 58.62 63.13 57.53Q65.31 56.44 67.34 56.08Q69.37 55.71 71.71 55.71Q78.78 55.71 82.06 59.53Q85.33 63.36 85.33 71.42ZM108.47 48.33Q104.94 48.33 102.86 45.96Q100.78 43.6 100.78 40.53Q100.78 37.56 102.86 35.43Q104.94 33.3 108.47 33.3Q112.11 33.3 114.09 35.43Q116.06 37.56 116.06 40.53Q116.06 43.6 114.09 45.96Q112.11 48.33 108.47 48.33ZM115.34 55.14L115.39 65.54L115.39 106.98L122.1 108.54L122.1 110L96.3 110L96.3 108.54L103.17 106.93L103.17 66.74Q102.6 66.27 101.53 65.49Q100.46 64.71 99.06 63.69Q97.66 62.68 96.1 61.48L96.1 60.34L114.92 55.14ZM145.44 66.06L145.44 106.98L152.15 108.54L152.15 110L126.41 110L126.41 108.54L133.28 106.93L133.28 66.68Q132.44 66.06 130.88 64.86Q129.32 63.67 126.15 61.48L126.15 60.34L145.03 55.14L145.44 55.14ZM160.32 108.54L167.13 106.98L167.13 74.07Q167.13 70.79 166.01 68.63Q164.89 66.48 162.63 65.44Q160.37 64.4 156.83 64.4Q153.14 64.4 149.81 65.36Q146.48 66.32 143.99 67.52L143.47 66.48Q147.52 63.04 150.49 60.91Q153.45 58.78 155.74 57.66Q158.03 56.54 160.19 56.13Q162.34 55.71 164.84 55.71Q172.38 55.71 175.84 59.77Q179.3 63.82 179.3 72.3L179.3 106.93L186.16 108.54L186.16 110L160.32 110ZM216.89 55.61Q222.72 55.61 226.95 57.95Q231.19 60.29 233.66 64.86Q236.13 69.44 236.6 75.99L201.92 75.99L201.92 72.66L230.2 72.66L224.85 74.85Q224.38 69.02 223.21 65.44Q222.04 61.85 220.09 60.16Q218.14 58.47 215.28 58.47Q211.54 58.47 208.83 60.68Q206.13 62.89 204.75 67.33Q203.37 71.78 203.37 78.49Q203.37 86.96 205.5 92.24Q207.64 97.52 211.77 99.94Q215.9 102.36 221.88 102.36Q224.74 102.36 227.42 101.6Q230.1 100.85 232.49 99.31Q234.88 97.78 236.76 95.44L237.74 96.17Q234.36 101.73 230.98 105.01Q227.6 108.28 223.91 109.71Q220.22 111.14 215.75 111.14Q208.68 111.14 203.14 108.08Q197.6 105.01 194.43 99Q191.26 93 191.26 84.36Q191.26 76.62 194.25 70.09Q197.24 63.56 202.96 59.59Q208.68 55.61 216.89 55.61ZM278.3 55.76Q280.8 55.76 282.26 57.22Q283.71 58.68 283.71 61.17Q283.71 64.24 281.79 66.22Q279.86 68.19 276.95 68.19Q275.5 68.19 274.2 67.88Q272.9 67.57 271.52 67.23Q270.14 66.89 268.42 66.89Q266.86 66.89 265.56 67.39Q264.26 67.88 263.02 68.74Q261.77 69.6 260.47 70.9L260.47 68.56Q264.52 64.14 267.31 61.59Q270.09 59.04 271.99 57.79Q273.88 56.54 275.37 56.15Q276.85 55.76 278.3 55.76ZM261.46 65.54L261.46 106.93L269.36 108.54L269.36 110L242.42 110L242.42 108.54L249.29 106.93L249.29 66.68Q248.61 66.22 247.68 65.57Q246.74 64.92 245.41 63.93Q244.09 62.94 242.11 61.48L242.11 60.34L261.04 55.14L261.46 55.14ZM393.48 75.63L393.85 77.97Q387.35 80.05 383.34 81.97Q379.34 83.9 377.23 85.82Q375.13 87.74 374.35 89.93Q373.57 92.11 373.57 94.76Q373.57 99.13 375.88 101.29Q378.2 103.45 381.63 103.45Q384.28 103.45 386.23 102.41Q388.18 101.37 389.25 99.34Q390.31 97.31 390.31 94.24L390.31 70.17Q390.31 65.12 387.82 62.52Q385.32 59.92 380.22 59.92Q377.68 59.92 375.31 60.24Q372.94 60.55 371.54 61.17L374.09 58.78Q373.88 61.22 373.52 63.36Q373.15 65.49 372.68 67.1Q372.22 68.71 371.49 69.54Q370.76 70.48 369.3 71.03Q367.85 71.57 366.24 71.57Q364.1 71.57 362.91 70.77Q361.71 69.96 361.71 68.4Q361.71 66.11 363.9 63.88Q366.08 61.64 369.59 59.77Q373.1 57.9 377.26 56.75Q381.42 55.61 385.42 55.61Q391.66 55.61 395.41 57.4Q399.15 59.2 400.87 62.5Q402.58 65.8 402.58 70.22L402.58 100.22Q402.58 101.78 403.08 102.75Q403.57 103.71 404.48 104.15Q405.39 104.59 406.64 104.59Q408.2 104.59 409.81 104.1Q411.42 103.6 413.14 102.46L413.14 104.28Q409.24 108.6 406.09 109.87Q402.95 111.14 399.41 111.14Q396.03 111.14 394.08 109.74Q392.13 108.34 391.25 105.55Q390.36 102.77 390.26 98.77L390.57 98.92Q389.64 102.62 387.63 105.37Q385.63 108.13 382.8 109.61Q379.96 111.09 376.58 111.09Q369.77 111.09 365.53 107.58Q361.3 104.07 361.3 97.57Q361.3 94.24 362.44 91.62Q363.58 88.99 366.91 86.63Q370.24 84.26 376.64 81.66Q383.03 79.06 393.48 75.63Z"/><path fill="var(--accent)" transform="translate(285.066 28.385) scale(0.70223)" d="M2 58 C12 47 27 49 40 76 C62 46 95 18 128 2 C100 26 68 68 50 112 C47 119 38 119 34 112 C25 92 13 70 2 58 Z"/></svg>
+    <div class="spacer"></div>
+    <div class="user-chip"><span class="avatar">PN</span><span class="name">Priya Nair</span></div>
+  </div>
+  <nav class="nav" aria-label="Main"><a href="#">Goals</a><a href="#" aria-current="page">Milestones</a><a href="#">Tasks</a><a href="#">Team</a></nav>
+  <main class="content">
+    <h1 class="page-title">Milestones</h1>
+    <p class="count-line" style="margin:8px 0 0">4 milestones · 2 shown · 1 set by hand</p>
+    <div class="toolbar">
+      <div class="searchwrap">
+        <svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true" style="color:var(--slate)"><use href="#i-search"/></svg>
+        <label for="q2" class="eyebrow">Search</label>
+        <input id="q2" type="search" placeholder="Milestone or owner" aria-label="Search milestones">
+      </div>
+      <label for="s2" class="eyebrow">Status</label>
+      <select id="s2" class="picker" aria-label="Filter by status"><option>All statuses</option><option>On Track</option><option>At Risk</option><option>Off Track</option><option>Complete</option></select>
+      <div class="spacer"></div>
+      <button class="btn btn-primary"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>Add milestone</button>
+    </div>
+    <table class="goals">
+      <thead><tr>
+        <th scope="col">Milestone</th><th scope="col">Status</th><th scope="col">Progress</th>
+        <th scope="col">Target</th><th scope="col">Owner</th>
+      </tr></thead>
+      <tbody>
+        <tr>
+          <td><a class="g-title" href="#">Baseline literacy assessment complete</a></td>
+          <td><span class="status"><span class="dot off" aria-hidden="true"></span><span class="lbl">Off Track</span></span></td>
+          <td><div class="thermo-pair"><div class="thermo"><i class="off" style="width:75%"></i></div><span class="num">3 of 4 tasks · 75%</span></div></td>
+          <td class="num muted">20 Nov 2026</td>
+          <td><span class="owner"><span class="avatar">PN</span>Priya Nair</span></td>
+        </tr>
+        <tr class="hand">
+          <td><a class="g-title" href="#">Reading intervention programme running</a></td>
+          <td><span class="status"><span class="dot risk" aria-hidden="true"></span><span class="lbl">At Risk</span><svg class="holdmark" width="20" height="8" viewBox="0 0 20 8" aria-hidden="true"><path d="M1 5.5 C4 2.5 7 6 10 3.5 S16 4.5 19 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span><br><span class="computed" style="margin-left:18px">computed: On Track</span></td>
+          <td><div class="thermo-pair"><div class="thermo"><i class="risk" style="width:20%"></i></div><span class="num">1 of 5 tasks · 20%</span></div></td>
+          <td class="num muted">26 Mar 2027</td>
+          <td><span class="owner"><span class="avatar">MW</span>Marcus Webb</span></td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="showmore"><button class="btn btn-secondary">Show more — 2 remaining</button></div>
+  </main>
+</div>
+</figure>
+
+<figure class="fig">
+<figcaption>Milestone detail · dark</figcaption>
+<div class="frame dark">
+  <div class="hdr">
+    <svg class="wordmark" viewBox="2.24 29.79 410.90 82.34" role="img" aria-label="Minerva"><path fill="currentColor" d="M21.53 65.96L21.53 106.98L28.18 108.54L28.18 110L2.5 110L2.5 108.54L9.36 106.93L9.36 66.68Q8.53 66.06 6.97 64.86Q5.41 63.67 2.24 61.48L2.24 60.34L21.11 55.14L21.53 55.14ZM53.46 71.36L53.46 106.98L60.06 108.54L60.06 110L34.58 110L34.58 108.54L41.24 106.98L41.24 73.24Q41.24 70.17 40.22 68.22Q39.21 66.27 37.13 65.31Q35.05 64.34 31.77 64.34Q28.55 64.34 25.45 65.23Q22.36 66.11 20.07 67.26L19.55 65.96Q23.4 62.68 26.18 60.65Q28.96 58.62 31.2 57.53Q33.44 56.44 35.44 56.08Q37.44 55.71 39.78 55.71Q44.46 55.71 47.5 57.4Q50.54 59.09 52 62.58Q53.46 66.06 53.46 71.36ZM85.33 71.42L85.33 106.93L92.2 108.54L92.2 110L66.51 110L66.51 108.54L73.11 106.98L73.11 73.24Q73.11 70.22 72.12 68.24Q71.14 66.27 69.03 65.31Q66.92 64.34 63.7 64.34Q60.42 64.34 57.36 65.23Q54.29 66.11 51.95 67.26L51.43 65.96Q55.28 62.68 58.11 60.65Q60.94 58.62 63.13 57.53Q65.31 56.44 67.34 56.08Q69.37 55.71 71.71 55.71Q78.78 55.71 82.06 59.53Q85.33 63.36 85.33 71.42ZM108.47 48.33Q104.94 48.33 102.86 45.96Q100.78 43.6 100.78 40.53Q100.78 37.56 102.86 35.43Q104.94 33.3 108.47 33.3Q112.11 33.3 114.09 35.43Q116.06 37.56 116.06 40.53Q116.06 43.6 114.09 45.96Q112.11 48.33 108.47 48.33ZM115.34 55.14L115.39 65.54L115.39 106.98L122.1 108.54L122.1 110L96.3 110L96.3 108.54L103.17 106.93L103.17 66.74Q102.6 66.27 101.53 65.49Q100.46 64.71 99.06 63.69Q97.66 62.68 96.1 61.48L96.1 60.34L114.92 55.14ZM145.44 66.06L145.44 106.98L152.15 108.54L152.15 110L126.41 110L126.41 108.54L133.28 106.93L133.28 66.68Q132.44 66.06 130.88 64.86Q129.32 63.67 126.15 61.48L126.15 60.34L145.03 55.14L145.44 55.14ZM160.32 108.54L167.13 106.98L167.13 74.07Q167.13 70.79 166.01 68.63Q164.89 66.48 162.63 65.44Q160.37 64.4 156.83 64.4Q153.14 64.4 149.81 65.36Q146.48 66.32 143.99 67.52L143.47 66.48Q147.52 63.04 150.49 60.91Q153.45 58.78 155.74 57.66Q158.03 56.54 160.19 56.13Q162.34 55.71 164.84 55.71Q172.38 55.71 175.84 59.77Q179.3 63.82 179.3 72.3L179.3 106.93L186.16 108.54L186.16 110L160.32 110ZM216.89 55.61Q222.72 55.61 226.95 57.95Q231.19 60.29 233.66 64.86Q236.13 69.44 236.6 75.99L201.92 75.99L201.92 72.66L230.2 72.66L224.85 74.85Q224.38 69.02 223.21 65.44Q222.04 61.85 220.09 60.16Q218.14 58.47 215.28 58.47Q211.54 58.47 208.83 60.68Q206.13 62.89 204.75 67.33Q203.37 71.78 203.37 78.49Q203.37 86.96 205.5 92.24Q207.64 97.52 211.77 99.94Q215.9 102.36 221.88 102.36Q224.74 102.36 227.42 101.6Q230.1 100.85 232.49 99.31Q234.88 97.78 236.76 95.44L237.74 96.17Q234.36 101.73 230.98 105.01Q227.6 108.28 223.91 109.71Q220.22 111.14 215.75 111.14Q208.68 111.14 203.14 108.08Q197.6 105.01 194.43 99Q191.26 93 191.26 84.36Q191.26 76.62 194.25 70.09Q197.24 63.56 202.96 59.59Q208.68 55.61 216.89 55.61ZM278.3 55.76Q280.8 55.76 282.26 57.22Q283.71 58.68 283.71 61.17Q283.71 64.24 281.79 66.22Q279.86 68.19 276.95 68.19Q275.5 68.19 274.2 67.88Q272.9 67.57 271.52 67.23Q270.14 66.89 268.42 66.89Q266.86 66.89 265.56 67.39Q264.26 67.88 263.02 68.74Q261.77 69.6 260.47 70.9L260.47 68.56Q264.52 64.14 267.31 61.59Q270.09 59.04 271.99 57.79Q273.88 56.54 275.37 56.15Q276.85 55.76 278.3 55.76ZM261.46 65.54L261.46 106.93L269.36 108.54L269.36 110L242.42 110L242.42 108.54L249.29 106.93L249.29 66.68Q248.61 66.22 247.68 65.57Q246.74 64.92 245.41 63.93Q244.09 62.94 242.11 61.48L242.11 60.34L261.04 55.14L261.46 55.14ZM393.48 75.63L393.85 77.97Q387.35 80.05 383.34 81.97Q379.34 83.9 377.23 85.82Q375.13 87.74 374.35 89.93Q373.57 92.11 373.57 94.76Q373.57 99.13 375.88 101.29Q378.2 103.45 381.63 103.45Q384.28 103.45 386.23 102.41Q388.18 101.37 389.25 99.34Q390.31 97.31 390.31 94.24L390.31 70.17Q390.31 65.12 387.82 62.52Q385.32 59.92 380.22 59.92Q377.68 59.92 375.31 60.24Q372.94 60.55 371.54 61.17L374.09 58.78Q373.88 61.22 373.52 63.36Q373.15 65.49 372.68 67.1Q372.22 68.71 371.49 69.54Q370.76 70.48 369.3 71.03Q367.85 71.57 366.24 71.57Q364.1 71.57 362.91 70.77Q361.71 69.96 361.71 68.4Q361.71 66.11 363.9 63.88Q366.08 61.64 369.59 59.77Q373.1 57.9 377.26 56.75Q381.42 55.61 385.42 55.61Q391.66 55.61 395.41 57.4Q399.15 59.2 400.87 62.5Q402.58 65.8 402.58 70.22L402.58 100.22Q402.58 101.78 403.08 102.75Q403.57 103.71 404.48 104.15Q405.39 104.59 406.64 104.59Q408.2 104.59 409.81 104.1Q411.42 103.6 413.14 102.46L413.14 104.28Q409.24 108.6 406.09 109.87Q402.95 111.14 399.41 111.14Q396.03 111.14 394.08 109.74Q392.13 108.34 391.25 105.55Q390.36 102.77 390.26 98.77L390.57 98.92Q389.64 102.62 387.63 105.37Q385.63 108.13 382.8 109.61Q379.96 111.09 376.58 111.09Q369.77 111.09 365.53 107.58Q361.3 104.07 361.3 97.57Q361.3 94.24 362.44 91.62Q363.58 88.99 366.91 86.63Q370.24 84.26 376.64 81.66Q383.03 79.06 393.48 75.63Z"/><path fill="var(--accent)" transform="translate(285.066 28.385) scale(0.70223)" d="M2 58 C12 47 27 49 40 76 C62 46 95 18 128 2 C100 26 68 68 50 112 C47 119 38 119 34 112 C25 92 13 70 2 58 Z"/></svg>
+    <div class="spacer"></div>
+    <div class="user-chip"><span class="avatar">PN</span><span class="name">Priya Nair</span></div>
+  </div>
+  <nav class="nav" aria-label="Main"><a href="#">Goals</a><a href="#" aria-current="page">Milestones</a><a href="#">Tasks</a><a href="#">Team</a></nav>
+  <main class="content">
+    <div class="crumbs"><a href="#"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-left"/></svg> Milestones</a></div>
+    <h1 class="detail-title">Reading intervention programme running</h1>
+    <div style="display:flex;align-items:center;gap:14px;margin-top:12px;flex-wrap:wrap">
+      <span class="status"><span class="dot risk" aria-hidden="true"></span><span class="lbl">At Risk</span><svg class="holdmark" width="20" height="8" viewBox="0 0 20 8" aria-hidden="true"><path d="M1 5.5 C4 2.5 7 6 10 3.5 S16 4.5 19 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
+      <span class="computed">computed: On Track</span>
+      <div class="spacer" style="flex:1"></div>
+      <button class="btn btn-secondary">Edit</button>
+    </div>
+    <div class="detail-grid">
+      <div style="display:flex;flex-direction:column;gap:20px;min-width:0">
+        <section class="panel">
+          <div class="panel-head"><h2>Description</h2></div>
+          <div class="panel-body desc">
+            <p>Small-group reading sessions run twice a week from January, led by trained staff, for every Year 7 pupil below the class expected range.</p>
+            <p>This milestone is done once groups are running weekly with materials in hand and all leading staff briefed. Its fill feeds straight into the literacy goal.</p>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>Linked tasks</h2><span class="num muted" style="font-size:12.5px">1 of 5 done</span><div class="spacer"></div>
+            <button class="btn btn-ghost" style="height:32px;font-size:13px">Link task</button>
+          </div>
+          <div class="task-row">
+            <span class="t-name">Draft programme outline</span>
+            <span class="status"><span class="dot done" aria-hidden="true"></span><span class="lbl">Done</span></span>
+            <span class="m-date">12 Nov 2026</span>
+            <span class="owner"><span class="avatar">MW</span>Marcus Webb</span>
+          </div>
+          <div class="task-row">
+            <span class="t-name">Identify staff to lead groups</span>
+            <span class="status"><span class="dot on" aria-hidden="true"></span><span class="lbl">In Progress</span></span>
+            <span class="m-date">03 Dec 2026</span>
+            <span class="owner"><span class="avatar">MW</span>Marcus Webb</span>
+          </div>
+          <div class="task-row">
+            <span class="t-name">Book library sessions</span>
+            <span class="status"><span class="dot todo" aria-hidden="true"></span><span class="lbl">To Do</span></span>
+            <span class="badge">Blocked</span>
+            <span class="m-date">15 Jan 2027</span>
+            <span class="owner"><span class="avatar">EO</span>Elaine Osei</span>
+          </div>
+          <div class="task-row">
+            <span class="t-name">Order reading materials</span>
+            <span class="status"><span class="dot todo" aria-hidden="true"></span><span class="lbl">To Do</span></span>
+            <span class="m-date">22 Jan 2027</span>
+            <span class="owner"><span class="avatar">PN</span>Priya Nair</span>
+          </div>
+          <div class="task-row">
+            <span class="t-name">Brief staff on group levels</span>
+            <span class="status"><span class="dot backlog" aria-hidden="true"></span><span class="lbl">Backlog</span></span>
+            <span class="m-date">26 Feb 2027</span>
+            <span class="owner"><span class="avatar">MW</span>Marcus Webb</span>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>Linked goals</h2><div class="spacer"></div>
+            <button class="btn btn-ghost" style="height:32px;font-size:13px">Link goal</button>
+          </div>
+          <div class="goal-link">
+            <span class="status"><span class="dot risk" aria-hidden="true"></span><span class="lbl">At Risk</span></span>
+            <a class="g-title" href="#">Improve Year 7 literacy outcomes by mid-2027</a>
+            <span class="m-date">25 Jun 2027</span>
+          </div>
+        </section>
+      </div>
+      <aside>
+        <section class="panel">
+          <div class="panel-head"><h2>Details</h2></div>
+          <div class="panel-body">
+            <ul class="meta-list">
+              <li><span>Status</span><span class="status"><span class="dot risk" aria-hidden="true"></span><span class="lbl">At Risk</span><svg class="holdmark" width="20" height="8" viewBox="0 0 20 8" aria-hidden="true"><path d="M1 5.5 C4 2.5 7 6 10 3.5 S16 4.5 19 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span></li>
+              <li><span>Computed status</span><span class="num">On Track</span></li>
+              <li><span>Progress</span><span class="num">1 of 5 · 20%</span></li>
+              <li><span>Target date</span><span class="num">26 Mar 2027</span></li>
+              <li><span>Owner</span><span>Marcus Webb</span></li>
+              <li><span>Created</span><span class="num">05 Oct 2026</span></li>
+              <li><span>Updated</span><span class="num">01 Dec 2026</span></li>
+            </ul>
+          </div>
+          <div class="detail-foot">
+            <button class="btn btn-delete"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-trash"/></svg>Delete milestone</button>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </main>
+</div>
+</figure>
+
+<figure class="fig">
+<figcaption>Add milestone · right-edge side panel</figcaption>
+<div class="frame">
+  <div class="hdr">
+    <svg class="wordmark" viewBox="2.24 29.79 410.90 82.34" role="img" aria-label="Minerva"><path fill="currentColor" d="M21.53 65.96L21.53 106.98L28.18 108.54L28.18 110L2.5 110L2.5 108.54L9.36 106.93L9.36 66.68Q8.53 66.06 6.97 64.86Q5.41 63.67 2.24 61.48L2.24 60.34L21.11 55.14L21.53 55.14ZM53.46 71.36L53.46 106.98L60.06 108.54L60.06 110L34.58 110L34.58 108.54L41.24 106.98L41.24 73.24Q41.24 70.17 40.22 68.22Q39.21 66.27 37.13 65.31Q35.05 64.34 31.77 64.34Q28.55 64.34 25.45 65.23Q22.36 66.11 20.07 67.26L19.55 65.96Q23.4 62.68 26.18 60.65Q28.96 58.62 31.2 57.53Q33.44 56.44 35.44 56.08Q37.44 55.71 39.78 55.71Q44.46 55.71 47.5 57.4Q50.54 59.09 52 62.58Q53.46 66.06 53.46 71.36ZM85.33 71.42L85.33 106.93L92.2 108.54L92.2 110L66.51 110L66.51 108.54L73.11 106.98L73.11 73.24Q73.11 70.22 72.12 68.24Q71.14 66.27 69.03 65.31Q66.92 64.34 63.7 64.34Q60.42 64.34 57.36 65.23Q54.29 66.11 51.95 67.26L51.43 65.96Q55.28 62.68 58.11 60.65Q60.94 58.62 63.13 57.53Q65.31 56.44 67.34 56.08Q69.37 55.71 71.71 55.71Q78.78 55.71 82.06 59.53Q85.33 63.36 85.33 71.42ZM108.47 48.33Q104.94 48.33 102.86 45.96Q100.78 43.6 100.78 40.53Q100.78 37.56 102.86 35.43Q104.94 33.3 108.47 33.3Q112.11 33.3 114.09 35.43Q116.06 37.56 116.06 40.53Q116.06 43.6 114.09 45.96Q112.11 48.33 108.47 48.33ZM115.34 55.14L115.39 65.54L115.39 106.98L122.1 108.54L122.1 110L96.3 110L96.3 108.54L103.17 106.93L103.17 66.74Q102.6 66.27 101.53 65.49Q100.46 64.71 99.06 63.69Q97.66 62.68 96.1 61.48L96.1 60.34L114.92 55.14ZM145.44 66.06L145.44 106.98L152.15 108.54L152.15 110L126.41 110L126.41 108.54L133.28 106.93L133.28 66.68Q132.44 66.06 130.88 64.86Q129.32 63.67 126.15 61.48L126.15 60.34L145.03 55.14L145.44 55.14ZM160.32 108.54L167.13 106.98L167.13 74.07Q167.13 70.79 166.01 68.63Q164.89 66.48 162.63 65.44Q160.37 64.4 156.83 64.4Q153.14 64.4 149.81 65.36Q146.48 66.32 143.99 67.52L143.47 66.48Q147.52 63.04 150.49 60.91Q153.45 58.78 155.74 57.66Q158.03 56.54 160.19 56.13Q162.34 55.71 164.84 55.71Q172.38 55.71 175.84 59.77Q179.3 63.82 179.3 72.3L179.3 106.93L186.16 108.54L186.16 110L160.32 110ZM216.89 55.61Q222.72 55.61 226.95 57.95Q231.19 60.29 233.66 64.86Q236.13 69.44 236.6 75.99L201.92 75.99L201.92 72.66L230.2 72.66L224.85 74.85Q224.38 69.02 223.21 65.44Q222.04 61.85 220.09 60.16Q218.14 58.47 215.28 58.47Q211.54 58.47 208.83 60.68Q206.13 62.89 204.75 67.33Q203.37 71.78 203.37 78.49Q203.37 86.96 205.5 92.24Q207.64 97.52 211.77 99.94Q215.9 102.36 221.88 102.36Q224.74 102.36 227.42 101.6Q230.1 100.85 232.49 99.31Q234.88 97.78 236.76 95.44L237.74 96.17Q234.36 101.73 230.98 105.01Q227.6 108.28 223.91 109.71Q220.22 111.14 215.75 111.14Q208.68 111.14 203.14 108.08Q197.6 105.01 194.43 99Q191.26 93 191.26 84.36Q191.26 76.62 194.25 70.09Q197.24 63.56 202.96 59.59Q208.68 55.61 216.89 55.61ZM278.3 55.76Q280.8 55.76 282.26 57.22Q283.71 58.68 283.71 61.17Q283.71 64.24 281.79 66.22Q279.86 68.19 276.95 68.19Q275.5 68.19 274.2 67.88Q272.9 67.57 271.52 67.23Q270.14 66.89 268.42 66.89Q266.86 66.89 265.56 67.39Q264.26 67.88 263.02 68.74Q261.77 69.6 260.47 70.9L260.47 68.56Q264.52 64.14 267.31 61.59Q270.09 59.04 271.99 57.79Q273.88 56.54 275.37 56.15Q276.85 55.76 278.3 55.76ZM261.46 65.54L261.46 106.93L269.36 108.54L269.36 110L242.42 110L242.42 108.54L249.29 106.93L249.29 66.68Q248.61 66.22 247.68 65.57Q246.74 64.92 245.41 63.93Q244.09 62.94 242.11 61.48L242.11 60.34L261.04 55.14L261.46 55.14ZM393.48 75.63L393.85 77.97Q387.35 80.05 383.34 81.97Q379.34 83.9 377.23 85.82Q375.13 87.74 374.35 89.93Q373.57 92.11 373.57 94.76Q373.57 99.13 375.88 101.29Q378.2 103.45 381.63 103.45Q384.28 103.45 386.23 102.41Q388.18 101.37 389.25 99.34Q390.31 97.31 390.31 94.24L390.31 70.17Q390.31 65.12 387.82 62.52Q385.32 59.92 380.22 59.92Q377.68 59.92 375.31 60.24Q372.94 60.55 371.54 61.17L374.09 58.78Q373.88 61.22 373.52 63.36Q373.15 65.49 372.68 67.1Q372.22 68.71 371.49 69.54Q370.76 70.48 369.3 71.03Q367.85 71.57 366.24 71.57Q364.1 71.57 362.91 70.77Q361.71 69.96 361.71 68.4Q361.71 66.11 363.9 63.88Q366.08 61.64 369.59 59.77Q373.1 57.9 377.26 56.75Q381.42 55.61 385.42 55.61Q391.66 55.61 395.41 57.4Q399.15 59.2 400.87 62.5Q402.58 65.8 402.58 70.22L402.58 100.22Q402.58 101.78 403.08 102.75Q403.57 103.71 404.48 104.15Q405.39 104.59 406.64 104.59Q408.2 104.59 409.81 104.1Q411.42 103.6 413.14 102.46L413.14 104.28Q409.24 108.6 406.09 109.87Q402.95 111.14 399.41 111.14Q396.03 111.14 394.08 109.74Q392.13 108.34 391.25 105.55Q390.36 102.77 390.26 98.77L390.57 98.92Q389.64 102.62 387.63 105.37Q385.63 108.13 382.8 109.61Q379.96 111.09 376.58 111.09Q369.77 111.09 365.53 107.58Q361.3 104.07 361.3 97.57Q361.3 94.24 362.44 91.62Q363.58 88.99 366.91 86.63Q370.24 84.26 376.64 81.66Q383.03 79.06 393.48 75.63Z"/><path fill="var(--accent)" transform="translate(285.066 28.385) scale(0.70223)" d="M2 58 C12 47 27 49 40 76 C62 46 95 18 128 2 C100 26 68 68 50 112 C47 119 38 119 34 112 C25 92 13 70 2 58 Z"/></svg>
+    <div class="spacer"></div>
+    <div class="user-chip"><span class="avatar">PN</span><span class="name">Priya Nair</span></div>
+  </div>
+  <nav class="nav" aria-label="Main"><a href="#">Goals</a><a href="#" aria-current="page">Milestones</a><a href="#">Tasks</a><a href="#">Team</a></nav>
+  <main class="content">
+    <h1 class="page-title">Milestones</h1>
+    <p class="count-line" style="margin:8px 0 0">4 milestones · 2 shown · 1 set by hand</p>
+    <div class="toolbar">
+      <div class="searchwrap">
+        <svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true" style="color:var(--slate)"><use href="#i-search"/></svg>
+        <label for="q3" class="eyebrow">Search</label>
+        <input id="q3" type="search" placeholder="Milestone or owner" aria-label="Search milestones" disabled>
+      </div>
+      <label for="s3" class="eyebrow">Status</label>
+      <select id="s3" class="picker" aria-label="Filter by status" disabled><option>All statuses</option></select>
+      <div class="spacer"></div>
+      <button class="btn btn-primary" disabled aria-disabled="true"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>Add milestone</button>
+    </div>
+    <table class="goals" aria-hidden="true">
+      <tbody>
+        <tr><td><span class="g-title">Baseline literacy assessment complete</span></td><td></td><td></td><td></td><td></td></tr>
+        <tr><td><span class="g-title">Reading intervention programme running</span></td><td></td><td></td><td></td><td></td></tr>
+      </tbody>
+    </table>
+  </main>
+  <div class="scrim"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" aria-label="Add milestone">
+    <div class="drawer-head"><h2>Add milestone</h2><div class="spacer"></div>
+      <button class="btn btn-ghost" aria-label="Close"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="drawer-body">
+      <div>
+        <label class="f-label eyebrow" for="f-title">Title <span style="color:var(--error-text)">*</span></label>
+        <input id="f-title" type="text" placeholder="What needs to happen by when">
+      </div>
+      <div>
+        <label class="f-label eyebrow" for="f-date">Target date <span style="color:var(--error-text)">*</span></label>
+        <input id="f-date" type="date" value="2027-03-26">
+      </div>
+      <div>
+        <label class="f-label eyebrow" for="f-owner">Owner</label>
+        <select id="f-owner" class="picker" style="width:100%"><option>Priya Nair</option><option>Marcus Webb</option><option>Elaine Osei</option><option>Tom Becker</option></select>
+      </div>
+      <div>
+        <label class="f-label eyebrow" for="f-goal">Linked goal</label>
+        <select id="f-goal" class="picker" style="width:100%"><option>Improve Year 7 literacy outcomes by mid-2027</option><option>Strengthen family engagement</option></select>
+      </div>
+      <div>
+        <span class="eyebrow">Status</span>
+        <p class="hint">Set automatically from its tasks. You can set it by hand from the milestone once it exists.</p>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button class="btn btn-secondary">Cancel</button>
+      <button class="btn btn-primary">Add milestone</button>
+    </div>
+  </aside>
+</div>
+</figure>
+
+<figure class="fig">
+<figcaption>Milestone detail · edit mode</figcaption>
+<div class="frame">
+  <div class="hdr">
+    <svg class="wordmark" viewBox="2.24 29.79 410.90 82.34" role="img" aria-label="Minerva"><path fill="currentColor" d="M21.53 65.96L21.53 106.98L28.18 108.54L28.18 110L2.5 110L2.5 108.54L9.36 106.93L9.36 66.68Q8.53 66.06 6.97 64.86Q5.41 63.67 2.24 61.48L2.24 60.34L21.11 55.14L21.53 55.14ZM53.46 71.36L53.46 106.98L60.06 108.54L60.06 110L34.58 110L34.58 108.54L41.24 106.98L41.24 73.24Q41.24 70.17 40.22 68.22Q39.21 66.27 37.13 65.31Q35.05 64.34 31.77 64.34Q28.55 64.34 25.45 65.23Q22.36 66.11 20.07 67.26L19.55 65.96Q23.4 62.68 26.18 60.65Q28.96 58.62 31.2 57.53Q33.44 56.44 35.44 56.08Q37.44 55.71 39.78 55.71Q44.46 55.71 47.5 57.4Q50.54 59.09 52 62.58Q53.46 66.06 53.46 71.36ZM85.33 71.42L85.33 106.93L92.2 108.54L92.2 110L66.51 110L66.51 108.54L73.11 106.98L73.11 73.24Q73.11 70.22 72.12 68.24Q71.14 66.27 69.03 65.31Q66.92 64.34 63.7 64.34Q60.42 64.34 57.36 65.23Q54.29 66.11 51.95 67.26L51.43 65.96Q55.28 62.68 58.11 60.65Q60.94 58.62 63.13 57.53Q65.31 56.44 67.34 56.08Q69.37 55.71 71.71 55.71Q78.78 55.71 82.06 59.53Q85.33 63.36 85.33 71.42ZM108.47 48.33Q104.94 48.33 102.86 45.96Q100.78 43.6 100.78 40.53Q100.78 37.56 102.86 35.43Q104.94 33.3 108.47 33.3Q112.11 33.3 114.09 35.43Q116.06 37.56 116.06 40.53Q116.06 43.6 114.09 45.96Q112.11 48.33 108.47 48.33ZM115.34 55.14L115.39 65.54L115.39 106.98L122.1 108.54L122.1 110L96.3 110L96.3 108.54L103.17 106.93L103.17 66.74Q102.6 66.27 101.53 65.49Q100.46 64.71 99.06 63.69Q97.66 62.68 96.1 61.48L96.1 60.34L114.92 55.14ZM145.44 66.06L145.44 106.98L152.15 108.54L152.15 110L126.41 110L126.41 108.54L133.28 106.93L133.28 66.68Q132.44 66.06 130.88 64.86Q129.32 63.67 126.15 61.48L126.15 60.34L145.03 55.14L145.44 55.14ZM160.32 108.54L167.13 106.98L167.13 74.07Q167.13 70.79 166.01 68.63Q164.89 66.48 162.63 65.44Q160.37 64.4 156.83 64.4Q153.14 64.4 149.81 65.36Q146.48 66.32 143.99 67.52L143.47 66.48Q147.52 63.04 150.49 60.91Q153.45 58.78 155.74 57.66Q158.03 56.54 160.19 56.13Q162.34 55.71 164.84 55.71Q172.38 55.71 175.84 59.77Q179.3 63.82 179.3 72.3L179.3 106.93L186.16 108.54L186.16 110L160.32 110ZM216.89 55.61Q222.72 55.61 226.95 57.95Q231.19 60.29 233.66 64.86Q236.13 69.44 236.6 75.99L201.92 75.99L201.92 72.66L230.2 72.66L224.85 74.85Q224.38 69.02 223.21 65.44Q222.04 61.85 220.09 60.16Q218.14 58.47 215.28 58.47Q211.54 58.47 208.83 60.68Q206.13 62.89 204.75 67.33Q203.37 71.78 203.37 78.49Q203.37 86.96 205.5 92.24Q207.64 97.52 211.77 99.94Q215.9 102.36 221.88 102.36Q224.74 102.36 227.42 101.6Q230.1 100.85 232.49 99.31Q234.88 97.78 236.76 95.44L237.74 96.17Q234.36 101.73 230.98 105.01Q227.6 108.28 223.91 109.71Q220.22 111.14 215.75 111.14Q208.68 111.14 203.14 108.08Q197.6 105.01 194.43 99Q191.26 93 191.26 84.36Q191.26 76.62 194.25 70.09Q197.24 63.56 202.96 59.59Q208.68 55.61 216.89 55.61ZM278.3 55.76Q280.8 55.76 282.26 57.22Q283.71 58.68 283.71 61.17Q283.71 64.24 281.79 66.22Q279.86 68.19 276.95 68.19Q275.5 68.19 274.2 67.88Q272.9 67.57 271.52 67.23Q270.14 66.89 268.42 66.89Q266.86 66.89 265.56 67.39Q264.26 67.88 263.02 68.74Q261.77 69.6 260.47 70.9L260.47 68.56Q264.52 64.14 267.31 61.59Q270.09 59.04 271.99 57.79Q273.88 56.54 275.37 56.15Q276.85 55.76 278.3 55.76ZM261.46 65.54L261.46 106.93L269.36 108.54L269.36 110L242.42 110L242.42 108.54L249.29 106.93L249.29 66.68Q248.61 66.22 247.68 65.57Q246.74 64.92 245.41 63.93Q244.09 62.94 242.11 61.48L242.11 60.34L261.04 55.14L261.46 55.14ZM393.48 75.63L393.85 77.97Q387.35 80.05 383.34 81.97Q379.34 83.9 377.23 85.82Q375.13 87.74 374.35 89.93Q373.57 92.11 373.57 94.76Q373.57 99.13 375.88 101.29Q378.2 103.45 381.63 103.45Q384.28 103.45 386.23 102.41Q388.18 101.37 389.25 99.34Q390.31 97.31 390.31 94.24L390.31 70.17Q390.31 65.12 387.82 62.52Q385.32 59.92 380.22 59.92Q377.68 59.92 375.31 60.24Q372.94 60.55 371.54 61.17L374.09 58.78Q373.88 61.22 373.52 63.36Q373.15 65.49 372.68 67.1Q372.22 68.71 371.49 69.54Q370.76 70.48 369.3 71.03Q367.85 71.57 366.24 71.57Q364.1 71.57 362.91 70.77Q361.71 69.96 361.71 68.4Q361.71 66.11 363.9 63.88Q366.08 61.64 369.59 59.77Q373.1 57.9 377.26 56.75Q381.42 55.61 385.42 55.61Q391.66 55.61 395.41 57.4Q399.15 59.2 400.87 62.5Q402.58 65.8 402.58 70.22L402.58 100.22Q402.58 101.78 403.08 102.75Q403.57 103.71 404.48 104.15Q405.39 104.59 406.64 104.59Q408.2 104.59 409.81 104.1Q411.42 103.6 413.14 102.46L413.14 104.28Q409.24 108.6 406.09 109.87Q402.95 111.14 399.41 111.14Q396.03 111.14 394.08 109.74Q392.13 108.34 391.25 105.55Q390.36 102.77 390.26 98.77L390.57 98.92Q389.64 102.62 387.63 105.37Q385.63 108.13 382.8 109.61Q379.96 111.09 376.58 111.09Q369.77 111.09 365.53 107.58Q361.3 104.07 361.3 97.57Q361.3 94.24 362.44 91.62Q363.58 88.99 366.91 86.63Q370.24 84.26 376.64 81.66Q383.03 79.06 393.48 75.63Z"/><path fill="var(--accent)" transform="translate(285.066 28.385) scale(0.70223)" d="M2 58 C12 47 27 49 40 76 C62 46 95 18 128 2 C100 26 68 68 50 112 C47 119 38 119 34 112 C25 92 13 70 2 58 Z"/></svg>
+    <div class="spacer"></div>
+    <div class="user-chip"><span class="avatar">PN</span><span class="name">Priya Nair</span></div>
+  </div>
+  <nav class="nav" aria-label="Main"><a href="#">Goals</a><a href="#" aria-current="page">Milestones</a><a href="#">Tasks</a><a href="#">Team</a></nav>
+  <main class="content">
+    <div class="crumbs"><a href="#"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-left"/></svg> Milestones</a></div>
+    <span class="eyebrow" style="display:block;margin-bottom:10px">Editing</span>
+    <div style="display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap">
+      <div style="flex:1;min-width:320px">
+        <label class="f-label eyebrow" for="e-title">Title <span style="color:var(--error-text)">*</span></label>
+        <input id="e-title" type="text" value="Reading intervention programme running">
+      </div>
+      <button class="btn btn-secondary">Cancel</button>
+      <button class="btn btn-primary">Save changes</button>
+    </div>
+    <div class="detail-grid">
+      <div style="display:flex;flex-direction:column;gap:20px;min-width:0">
+        <section class="panel">
+          <div class="panel-head"><h2>Description</h2></div>
+          <div class="panel-body">
+            <label class="f-label eyebrow" for="e-desc">Description</label>
+            <textarea id="e-desc" class="field">Small-group reading sessions run twice a week from January, led by trained staff, for every Year 7 pupil below the class expected range.</textarea>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>Linked tasks</h2><span class="num muted" style="font-size:12.5px">1 of 5 done</span></div>
+          <div class="task-row">
+            <span class="t-name">Draft programme outline</span>
+            <span class="status"><span class="dot done" aria-hidden="true"></span><span class="lbl">Done</span></span>
+            <span class="m-date">12 Nov 2026</span>
+            <span class="owner"><span class="avatar">MW</span>Marcus Webb</span>
+          </div>
+          <div class="task-row">
+            <span class="t-name">Identify staff to lead groups</span>
+            <span class="status"><span class="dot on" aria-hidden="true"></span><span class="lbl">In Progress</span></span>
+            <span class="m-date">03 Dec 2026</span>
+            <span class="owner"><span class="avatar">MW</span>Marcus Webb</span>
+          </div>
+          <div class="task-row">
+            <span class="t-name">Book library sessions</span>
+            <span class="status"><span class="dot todo" aria-hidden="true"></span><span class="lbl">To Do</span></span>
+            <span class="badge">Blocked</span>
+            <span class="m-date">15 Jan 2027</span>
+            <span class="owner"><span class="avatar">EO</span>Elaine Osei</span>
+          </div>
+          <div class="task-row">
+            <span class="t-name">Order reading materials</span>
+            <span class="status"><span class="dot todo" aria-hidden="true"></span><span class="lbl">To Do</span></span>
+            <span class="m-date">22 Jan 2027</span>
+            <span class="owner"><span class="avatar">PN</span>Priya Nair</span>
+          </div>
+          <div class="task-row">
+            <span class="t-name">Brief staff on group levels</span>
+            <span class="status"><span class="dot backlog" aria-hidden="true"></span><span class="lbl">Backlog</span></span>
+            <span class="m-date">26 Feb 2027</span>
+            <span class="owner"><span class="avatar">MW</span>Marcus Webb</span>
+          </div>
+        </section>
+      </div>
+      <aside>
+        <section class="panel">
+          <div class="panel-head"><h2>Details</h2></div>
+          <div class="panel-body" style="display:flex;flex-direction:column;gap:16px">
+            <div>
+              <label class="f-label eyebrow" for="e-date">Target date <span style="color:var(--error-text)">*</span></label>
+              <input id="e-date" type="date" value="2027-03-26">
+            </div>
+            <div>
+              <label class="f-label eyebrow" for="e-owner">Owner</label>
+              <select id="e-owner" class="picker" style="width:100%"><option selected>Marcus Webb</option><option>Priya Nair</option><option>Elaine Osei</option><option>Tom Becker</option></select>
+            </div>
+            <div>
+              <span class="eyebrow">Status</span>
+              <p class="hint" style="margin:6px 0 0">Set by hand to At Risk · computed: On Track. Change it from the status menu once saved.</p>
+            </div>
+            <div>
+              <span class="eyebrow">Progress</span>
+              <div class="thermo-pair" style="margin-top:8px"><div class="thermo"><i class="risk" style="width:20%"></i></div><span class="num">1 of 5 · 20%</span></div>
+            </div>
+            <ul class="meta-list" style="margin-top:2px">
+              <li><span>Created</span><span class="num">05 Oct 2026</span></li>
+              <li><span>Updated</span><span class="num">01 Dec 2026</span></li>
+            </ul>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </main>
+</div>
+</figure>
+
+<figure class="fig">
+<figcaption>Delete milestone · confirm dialog</figcaption>
+<div class="frame">
+  <div class="hdr">
+    <svg class="wordmark" viewBox="2.24 29.79 410.90 82.34" role="img" aria-label="Minerva"><path fill="currentColor" d="M21.53 65.96L21.53 106.98L28.18 108.54L28.18 110L2.5 110L2.5 108.54L9.36 106.93L9.36 66.68Q8.53 66.06 6.97 64.86Q5.41 63.67 2.24 61.48L2.24 60.34L21.11 55.14L21.53 55.14ZM53.46 71.36L53.46 106.98L60.06 108.54L60.06 110L34.58 110L34.58 108.54L41.24 106.98L41.24 73.24Q41.24 70.17 40.22 68.22Q39.21 66.27 37.13 65.31Q35.05 64.34 31.77 64.34Q28.55 64.34 25.45 65.23Q22.36 66.11 20.07 67.26L19.55 65.96Q23.4 62.68 26.18 60.65Q28.96 58.62 31.2 57.53Q33.44 56.44 35.44 56.08Q37.44 55.71 39.78 55.71Q44.46 55.71 47.5 57.4Q50.54 59.09 52 62.58Q53.46 66.06 53.46 71.36ZM85.33 71.42L85.33 106.93L92.2 108.54L92.2 110L66.51 110L66.51 108.54L73.11 106.98L73.11 73.24Q73.11 70.22 72.12 68.24Q71.14 66.27 69.03 65.31Q66.92 64.34 63.7 64.34Q60.42 64.34 57.36 65.23Q54.29 66.11 51.95 67.26L51.43 65.96Q55.28 62.68 58.11 60.65Q60.94 58.62 63.13 57.53Q65.31 56.44 67.34 56.08Q69.37 55.71 71.71 55.71Q78.78 55.71 82.06 59.53Q85.33 63.36 85.33 71.42ZM108.47 48.33Q104.94 48.33 102.86 45.96Q100.78 43.6 100.78 40.53Q100.78 37.56 102.86 35.43Q104.94 33.3 108.47 33.3Q112.11 33.3 114.09 35.43Q116.06 37.56 116.06 40.53Q116.06 43.6 114.09 45.96Q112.11 48.33 108.47 48.33ZM115.34 55.14L115.39 65.54L115.39 106.98L122.1 108.54L122.1 110L96.3 110L96.3 108.54L103.17 106.93L103.17 66.74Q102.6 66.27 101.53 65.49Q100.46 64.71 99.06 63.69Q97.66 62.68 96.1 61.48L96.1 60.34L114.92 55.14ZM145.44 66.06L145.44 106.98L152.15 108.54L152.15 110L126.41 110L126.41 108.54L133.28 106.93L133.28 66.68Q132.44 66.06 130.88 64.86Q129.32 63.67 126.15 61.48L126.15 60.34L145.03 55.14L145.44 55.14ZM160.32 108.54L167.13 106.98L167.13 74.07Q167.13 70.79 166.01 68.63Q164.89 66.48 162.63 65.44Q160.37 64.4 156.83 64.4Q153.14 64.4 149.81 65.36Q146.48 66.32 143.99 67.52L143.47 66.48Q147.52 63.04 150.49 60.91Q153.45 58.78 155.74 57.66Q158.03 56.54 160.19 56.13Q162.34 55.71 164.84 55.71Q172.38 55.71 175.84 59.77Q179.3 63.82 179.3 72.3L179.3 106.93L186.16 108.54L186.16 110L160.32 110ZM216.89 55.61Q222.72 55.61 226.95 57.95Q231.19 60.29 233.66 64.86Q236.13 69.44 236.6 75.99L201.92 75.99L201.92 72.66L230.2 72.66L224.85 74.85Q224.38 69.02 223.21 65.44Q222.04 61.85 220.09 60.16Q218.14 58.47 215.28 58.47Q211.54 58.47 208.83 60.68Q206.13 62.89 204.75 67.33Q203.37 71.78 203.37 78.49Q203.37 86.96 205.5 92.24Q207.64 97.52 211.77 99.94Q215.9 102.36 221.88 102.36Q224.74 102.36 227.42 101.6Q230.1 100.85 232.49 99.31Q234.88 97.78 236.76 95.44L237.74 96.17Q234.36 101.73 230.98 105.01Q227.6 108.28 223.91 109.71Q220.22 111.14 215.75 111.14Q208.68 111.14 203.14 108.08Q197.6 105.01 194.43 99Q191.26 93 191.26 84.36Q191.26 76.62 194.25 70.09Q197.24 63.56 202.96 59.59Q208.68 55.61 216.89 55.61ZM278.3 55.76Q280.8 55.76 282.26 57.22Q283.71 58.68 283.71 61.17Q283.71 64.24 281.79 66.22Q279.86 68.19 276.95 68.19Q275.5 68.19 274.2 67.88Q272.9 67.57 271.52 67.23Q270.14 66.89 268.42 66.89Q266.86 66.89 265.56 67.39Q264.26 67.88 263.02 68.74Q261.77 69.6 260.47 70.9L260.47 68.56Q264.52 64.14 267.31 61.59Q270.09 59.04 271.99 57.79Q273.88 56.54 275.37 56.15Q276.85 55.76 278.3 55.76ZM261.46 65.54L261.46 106.93L269.36 108.54L269.36 110L242.42 110L242.42 108.54L249.29 106.93L249.29 66.68Q248.61 66.22 247.68 65.57Q246.74 64.92 245.41 63.93Q244.09 62.94 242.11 61.48L242.11 60.34L261.04 55.14L261.46 55.14ZM393.48 75.63L393.85 77.97Q387.35 80.05 383.34 81.97Q379.34 83.9 377.23 85.82Q375.13 87.74 374.35 89.93Q373.57 92.11 373.57 94.76Q373.57 99.13 375.88 101.29Q378.2 103.45 381.63 103.45Q384.28 103.45 386.23 102.41Q388.18 101.37 389.25 99.34Q390.31 97.31 390.31 94.24L390.31 70.17Q390.31 65.12 387.82 62.52Q385.32 59.92 380.22 59.92Q377.68 59.92 375.31 60.24Q372.94 60.55 371.54 61.17L374.09 58.78Q373.88 61.22 373.52 63.36Q373.15 65.49 372.68 67.1Q372.22 68.71 371.49 69.54Q370.76 70.48 369.3 71.03Q367.85 71.57 366.24 71.57Q364.1 71.57 362.91 70.77Q361.71 69.96 361.71 68.4Q361.71 66.11 363.9 63.88Q366.08 61.64 369.59 59.77Q373.1 57.9 377.26 56.75Q381.42 55.61 385.42 55.61Q391.66 55.61 395.41 57.4Q399.15 59.2 400.87 62.5Q402.58 65.8 402.58 70.22L402.58 100.22Q402.58 101.78 403.08 102.75Q403.57 103.71 404.48 104.15Q405.39 104.59 406.64 104.59Q408.2 104.59 409.81 104.1Q411.42 103.6 413.14 102.46L413.14 104.28Q409.24 108.6 406.09 109.87Q402.95 111.14 399.41 111.14Q396.03 111.14 394.08 109.74Q392.13 108.34 391.25 105.55Q390.36 102.77 390.26 98.77L390.57 98.92Q389.64 102.62 387.63 105.37Q385.63 108.13 382.8 109.61Q379.96 111.09 376.58 111.09Q369.77 111.09 365.53 107.58Q361.3 104.07 361.3 97.57Q361.3 94.24 362.44 91.62Q363.58 88.99 366.91 86.63Q370.24 84.26 376.64 81.66Q383.03 79.06 393.48 75.63Z"/><path fill="var(--accent)" transform="translate(285.066 28.385) scale(0.70223)" d="M2 58 C12 47 27 49 40 76 C62 46 95 18 128 2 C100 26 68 68 50 112 C47 119 38 119 34 112 C25 92 13 70 2 58 Z"/></svg>
+    <div class="spacer"></div>
+    <div class="user-chip"><span class="avatar">PN</span><span class="name">Priya Nair</span></div>
+  </div>
+  <nav class="nav" aria-label="Main"><a href="#">Goals</a><a href="#" aria-current="page">Milestones</a><a href="#">Tasks</a><a href="#">Team</a></nav>
+  <main class="content">
+    <div class="crumbs"><a href="#" tabindex="-1"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-left"/></svg> Milestones</a></div>
+    <h1 class="detail-title" aria-hidden="true">Reading intervention programme running</h1>
+    <div class="detail-grid" aria-hidden="true">
+      <div style="display:flex;flex-direction:column;gap:20px">
+        <section class="panel"><div class="panel-head"><h2>Description</h2></div><div class="panel-body desc"><p>Small-group reading sessions run twice a week from January, led by trained staff, for every Year 7 pupil below the class expected range.</p></div></section>
+        <section class="panel"><div class="panel-head"><h2>Linked tasks</h2></div><div class="panel-body" style="height:120px"></div></section>
+      </div>
+      <aside><section class="panel"><div class="panel-head"><h2>Details</h2></div><div class="panel-body" style="height:220px"></div></section></aside>
+    </div>
+  </main>
+  <div class="scrim"></div>
+  <div class="dialog-wrap">
+    <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="del-t" aria-describedby="del-b">
+      <h2 id="del-t">Delete this milestone?</h2>
+      <p id="del-b">This removes <b>Reading intervention programme running</b> from <b>Improve Year 7 literacy outcomes by mid-2027</b>.</p>
+      <p>Its 5 linked tasks stay in Tasks, but they stop feeding this goal's fill.</p>
+      <p class="muted" style="font-size:13.5px">This can't be undone.</p>
+      <div class="foot">
+        <button class="btn btn-secondary">Cancel</button>
+        <button class="btn btn-danger">Delete milestone</button>
+      </div>
+    </div>
+  </div>
+</div>
+</figure>
+
+<figure class="fig">
+<figcaption>Mid-year review detail · two linked goals · tasks empty</figcaption>
+<div class="frame">
+  <div class="hdr">
+    <svg class="wordmark" viewBox="2.24 29.79 410.90 82.34" role="img" aria-label="Minerva"><path fill="currentColor" d="M21.53 65.96L21.53 106.98L28.18 108.54L28.18 110L2.5 110L2.5 108.54L9.36 106.93L9.36 66.68Q8.53 66.06 6.97 64.86Q5.41 63.67 2.24 61.48L2.24 60.34L21.11 55.14L21.53 55.14ZM53.46 71.36L53.46 106.98L60.06 108.54L60.06 110L34.58 110L34.58 108.54L41.24 106.98L41.24 73.24Q41.24 70.17 40.22 68.22Q39.21 66.27 37.13 65.31Q35.05 64.34 31.77 64.34Q28.55 64.34 25.45 65.23Q22.36 66.11 20.07 67.26L19.55 65.96Q23.4 62.68 26.18 60.65Q28.96 58.62 31.2 57.53Q33.44 56.44 35.44 56.08Q37.44 55.71 39.78 55.71Q44.46 55.71 47.5 57.4Q50.54 59.09 52 62.58Q53.46 66.06 53.46 71.36ZM85.33 71.42L85.33 106.93L92.2 108.54L92.2 110L66.51 110L66.51 108.54L73.11 106.98L73.11 73.24Q73.11 70.22 72.12 68.24Q71.14 66.27 69.03 65.31Q66.92 64.34 63.7 64.34Q60.42 64.34 57.36 65.23Q54.29 66.11 51.95 67.26L51.43 65.96Q55.28 62.68 58.11 60.65Q60.94 58.62 63.13 57.53Q65.31 56.44 67.34 56.08Q69.37 55.71 71.71 55.71Q78.78 55.71 82.06 59.53Q85.33 63.36 85.33 71.42ZM108.47 48.33Q104.94 48.33 102.86 45.96Q100.78 43.6 100.78 40.53Q100.78 37.56 102.86 35.43Q104.94 33.3 108.47 33.3Q112.11 33.3 114.09 35.43Q116.06 37.56 116.06 40.53Q116.06 43.6 114.09 45.96Q112.11 48.33 108.47 48.33ZM115.34 55.14L115.39 65.54L115.39 106.98L122.1 108.54L122.1 110L96.3 110L96.3 108.54L103.17 106.93L103.17 66.74Q102.6 66.27 101.53 65.49Q100.46 64.71 99.06 63.69Q97.66 62.68 96.1 61.48L96.1 60.34L114.92 55.14ZM145.44 66.06L145.44 106.98L152.15 108.54L152.15 110L126.41 110L126.41 108.54L133.28 106.93L133.28 66.68Q132.44 66.06 130.88 64.86Q129.32 63.67 126.15 61.48L126.15 60.34L145.03 55.14L145.44 55.14ZM160.32 108.54L167.13 106.98L167.13 74.07Q167.13 70.79 166.01 68.63Q164.89 66.48 162.63 65.44Q160.37 64.4 156.83 64.4Q153.14 64.4 149.81 65.36Q146.48 66.32 143.99 67.52L143.47 66.48Q147.52 63.04 150.49 60.91Q153.45 58.78 155.74 57.66Q158.03 56.54 160.19 56.13Q162.34 55.71 164.84 55.71Q172.38 55.71 175.84 59.77Q179.3 63.82 179.3 72.3L179.3 106.93L186.16 108.54L186.16 110L160.32 110ZM216.89 55.61Q222.72 55.61 226.95 57.95Q231.19 60.29 233.66 64.86Q236.13 69.44 236.6 75.99L201.92 75.99L201.92 72.66L230.2 72.66L224.85 74.85Q224.38 69.02 223.21 65.44Q222.04 61.85 220.09 60.16Q218.14 58.47 215.28 58.47Q211.54 58.47 208.83 60.68Q206.13 62.89 204.75 67.33Q203.37 71.78 203.37 78.49Q203.37 86.96 205.5 92.24Q207.64 97.52 211.77 99.94Q215.9 102.36 221.88 102.36Q224.74 102.36 227.42 101.6Q230.1 100.85 232.49 99.31Q234.88 97.78 236.76 95.44L237.74 96.17Q234.36 101.73 230.98 105.01Q227.6 108.28 223.91 109.71Q220.22 111.14 215.75 111.14Q208.68 111.14 203.14 108.08Q197.6 105.01 194.43 99Q191.26 93 191.26 84.36Q191.26 76.62 194.25 70.09Q197.24 63.56 202.96 59.59Q208.68 55.61 216.89 55.61ZM278.3 55.76Q280.8 55.76 282.26 57.22Q283.71 58.68 283.71 61.17Q283.71 64.24 281.79 66.22Q279.86 68.19 276.95 68.19Q275.5 68.19 274.2 67.88Q272.9 67.57 271.52 67.23Q270.14 66.89 268.42 66.89Q266.86 66.89 265.56 67.39Q264.26 67.88 263.02 68.74Q261.77 69.6 260.47 70.9L260.47 68.56Q264.52 64.14 267.31 61.59Q270.09 59.04 271.99 57.79Q273.88 56.54 275.37 56.15Q276.85 55.76 278.3 55.76ZM261.46 65.54L261.46 106.93L269.36 108.54L269.36 110L242.42 110L242.42 108.54L249.29 106.93L249.29 66.68Q248.61 66.22 247.68 65.57Q246.74 64.92 245.41 63.93Q244.09 62.94 242.11 61.48L242.11 60.34L261.04 55.14L261.46 55.14ZM393.48 75.63L393.85 77.97Q387.35 80.05 383.34 81.97Q379.34 83.9 377.23 85.82Q375.13 87.74 374.35 89.93Q373.57 92.11 373.57 94.76Q373.57 99.13 375.88 101.29Q378.2 103.45 381.63 103.45Q384.28 103.45 386.23 102.41Q388.18 101.37 389.25 99.34Q390.31 97.31 390.31 94.24L390.31 70.17Q390.31 65.12 387.82 62.52Q385.32 59.92 380.22 59.92Q377.68 59.92 375.31 60.24Q372.94 60.55 371.54 61.17L374.09 58.78Q373.88 61.22 373.52 63.36Q373.15 65.49 372.68 67.1Q372.22 68.71 371.49 69.54Q370.76 70.48 369.3 71.03Q367.85 71.57 366.24 71.57Q364.1 71.57 362.91 70.77Q361.71 69.96 361.71 68.4Q361.71 66.11 363.9 63.88Q366.08 61.64 369.59 59.77Q373.1 57.9 377.26 56.75Q381.42 55.61 385.42 55.61Q391.66 55.61 395.41 57.4Q399.15 59.2 400.87 62.5Q402.58 65.8 402.58 70.22L402.58 100.22Q402.58 101.78 403.08 102.75Q403.57 103.71 404.48 104.15Q405.39 104.59 406.64 104.59Q408.2 104.59 409.81 104.1Q411.42 103.6 413.14 102.46L413.14 104.28Q409.24 108.6 406.09 109.87Q402.95 111.14 399.41 111.14Q396.03 111.14 394.08 109.74Q392.13 108.34 391.25 105.55Q390.36 102.77 390.26 98.77L390.57 98.92Q389.64 102.62 387.63 105.37Q385.63 108.13 382.8 109.61Q379.96 111.09 376.58 111.09Q369.77 111.09 365.53 107.58Q361.3 104.07 361.3 97.57Q361.3 94.24 362.44 91.62Q363.58 88.99 366.91 86.63Q370.24 84.26 376.64 81.66Q383.03 79.06 393.48 75.63Z"/><path fill="var(--accent)" transform="translate(285.066 28.385) scale(0.70223)" d="M2 58 C12 47 27 49 40 76 C62 46 95 18 128 2 C100 26 68 68 50 112 C47 119 38 119 34 112 C25 92 13 70 2 58 Z"/></svg>
+    <div class="spacer"></div>
+    <div class="user-chip"><span class="avatar">PN</span><span class="name">Priya Nair</span></div>
+  </div>
+  <nav class="nav" aria-label="Main"><a href="#">Goals</a><a href="#" aria-current="page">Milestones</a><a href="#">Tasks</a><a href="#">Team</a></nav>
+  <main class="content">
+    <div class="crumbs"><a href="#"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-left"/></svg> Milestones</a></div>
+    <h1 class="detail-title">Mid-year review and report to the board</h1>
+    <div style="display:flex;align-items:center;gap:14px;margin-top:12px;flex-wrap:wrap">
+      <span class="status"><span class="dot on" aria-hidden="true"></span><span class="lbl">On Track</span></span>
+      <div class="spacer" style="flex:1"></div>
+      <button class="btn btn-secondary">Edit</button>
+    </div>
+    <div class="detail-grid">
+      <div style="display:flex;flex-direction:column;gap:20px;min-width:0">
+        <section class="panel">
+          <div class="panel-head"><h2>Description</h2></div>
+          <div class="panel-body desc">
+            <p>One review, two reports: the literacy fill goes to the board alongside the family engagement picture. Both goals draw on the same June meeting, so this milestone is linked to each.</p>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>Linked tasks</h2><span class="num muted" style="font-size:12.5px">0 of 4 done</span><div class="spacer"></div>
+            <button class="btn btn-ghost" style="height:32px;font-size:13px">Link task</button>
+          </div>
+          <div class="empty-row">
+            <p>No tasks linked yet. Tasks you create or link here will feed this milestone's fill.</p>
+            <button class="btn btn-secondary" style="height:44px">Add task</button>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>Linked goals</h2><span class="num muted" style="font-size:12.5px">2</span><div class="spacer"></div>
+            <button class="btn btn-ghost" style="height:32px;font-size:13px">Link goal</button>
+          </div>
+          <div class="goal-link">
+            <span class="status"><span class="dot risk" aria-hidden="true"></span><span class="lbl">At Risk</span></span>
+            <a class="g-title" href="#">Improve Year 7 literacy outcomes by mid-2027</a>
+            <span class="m-date">25 Jun 2027</span>
+          </div>
+          <div class="goal-link">
+            <span class="status"><span class="dot on" aria-hidden="true"></span><span class="lbl">On Track</span></span>
+            <a class="g-title" href="#">Strengthen family engagement</a>
+            <span class="m-date">30 Jun 2027</span>
+          </div>
+        </section>
+      </div>
+      <aside>
+        <section class="panel">
+          <div class="panel-head"><h2>Details</h2></div>
+          <div class="panel-body">
+            <ul class="meta-list">
+              <li><span>Status</span><span class="status"><span class="dot on" aria-hidden="true"></span><span class="lbl">On Track</span></span></li>
+              <li><span>Progress</span><span class="num">0 of 4 · 0%</span></li>
+              <li><span>Target date</span><span class="num">25 Jun 2027</span></li>
+              <li><span>Owner</span><span>Tom Becker</span></li>
+              <li><span>Created</span><span class="num">12 Sep 2026</span></li>
+              <li><span>Updated</span><span class="num">28 Nov 2026</span></li>
+            </ul>
+          </div>
+          <div class="detail-foot">
+            <button class="btn btn-delete"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-trash"/></svg>Delete milestone</button>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </main>
+</div>
+</figure>
+
+</div>
+</div>
+
+<!-- ══ 480 px ═══════════════════════════════════════════════════ -->
+<div class="band">
+<div class="band-label">Mobile · 480 px · bottom tab bar, 44px controls, details first</div>
+<div class="frame-row">
+
+<figure class="fig">
+<figcaption>Milestones list · 480 · light</figcaption>
+<div class="frame frame-m">
+  <div class="hdr">
+    <svg class="wordmark" viewBox="2.24 29.79 410.90 82.34" role="img" aria-label="Minerva"><path fill="currentColor" d="M21.53 65.96L21.53 106.98L28.18 108.54L28.18 110L2.5 110L2.5 108.54L9.36 106.93L9.36 66.68Q8.53 66.06 6.97 64.86Q5.41 63.67 2.24 61.48L2.24 60.34L21.11 55.14L21.53 55.14ZM53.46 71.36L53.46 106.98L60.06 108.54L60.06 110L34.58 110L34.58 108.54L41.24 106.98L41.24 73.24Q41.24 70.17 40.22 68.22Q39.21 66.27 37.13 65.31Q35.05 64.34 31.77 64.34Q28.55 64.34 25.45 65.23Q22.36 66.11 20.07 67.26L19.55 65.96Q23.4 62.68 26.18 60.65Q28.96 58.62 31.2 57.53Q33.44 56.44 35.44 56.08Q37.44 55.71 39.78 55.71Q44.46 55.71 47.5 57.4Q50.54 59.09 52 62.58Q53.46 66.06 53.46 71.36ZM85.33 71.42L85.33 106.93L92.2 108.54L92.2 110L66.51 110L66.51 108.54L73.11 106.98L73.11 73.24Q73.11 70.22 72.12 68.24Q71.14 66.27 69.03 65.31Q66.92 64.34 63.7 64.34Q60.42 64.34 57.36 65.23Q54.29 66.11 51.95 67.26L51.43 65.96Q55.28 62.68 58.11 60.65Q60.94 58.62 63.13 57.53Q65.31 56.44 67.34 56.08Q69.37 55.71 71.71 55.71Q78.78 55.71 82.06 59.53Q85.33 63.36 85.33 71.42ZM108.47 48.33Q104.94 48.33 102.86 45.96Q100.78 43.6 100.78 40.53Q100.78 37.56 102.86 35.43Q104.94 33.3 108.47 33.3Q112.11 33.3 114.09 35.43Q116.06 37.56 116.06 40.53Q116.06 43.6 114.09 45.96Q112.11 48.33 108.47 48.33ZM115.34 55.14L115.39 65.54L115.39 106.98L122.1 108.54L122.1 110L96.3 110L96.3 108.54L103.17 106.93L103.17 66.74Q102.6 66.27 101.53 65.49Q100.46 64.71 99.06 63.69Q97.66 62.68 96.1 61.48L96.1 60.34L114.92 55.14ZM145.44 66.06L145.44 106.98L152.15 108.54L152.15 110L126.41 110L126.41 108.54L133.28 106.93L133.28 66.68Q132.44 66.06 130.88 64.86Q129.32 63.67 126.15 61.48L126.15 60.34L145.03 55.14L145.44 55.14ZM160.32 108.54L167.13 106.98L167.13 74.07Q167.13 70.79 166.01 68.63Q164.89 66.48 162.63 65.44Q160.37 64.4 156.83 64.4Q153.14 64.4 149.81 65.36Q146.48 66.32 143.99 67.52L143.47 66.48Q147.52 63.04 150.49 60.91Q153.45 58.78 155.74 57.66Q158.03 56.54 160.19 56.13Q162.34 55.71 164.84 55.71Q172.38 55.71 175.84 59.77Q179.3 63.82 179.3 72.3L179.3 106.93L186.16 108.54L186.16 110L160.32 110ZM216.89 55.61Q222.72 55.61 226.95 57.95Q231.19 60.29 233.66 64.86Q236.13 69.44 236.6 75.99L201.92 75.99L201.92 72.66L230.2 72.66L224.85 74.85Q224.38 69.02 223.21 65.44Q222.04 61.85 220.09 60.16Q218.14 58.47 215.28 58.47Q211.54 58.47 208.83 60.68Q206.13 62.89 204.75 67.33Q203.37 71.78 203.37 78.49Q203.37 86.96 205.5 92.24Q207.64 97.52 211.77 99.94Q215.9 102.36 221.88 102.36Q224.74 102.36 227.42 101.6Q230.1 100.85 232.49 99.31Q234.88 97.78 236.76 95.44L237.74 96.17Q234.36 101.73 230.98 105.01Q227.6 108.28 223.91 109.71Q220.22 111.14 215.75 111.14Q208.68 111.14 203.14 108.08Q197.6 105.01 194.43 99Q191.26 93 191.26 84.36Q191.26 76.62 194.25 70.09Q197.24 63.56 202.96 59.59Q208.68 55.61 216.89 55.61ZM278.3 55.76Q280.8 55.76 282.26 57.22Q283.71 58.68 283.71 61.17Q283.71 64.24 281.79 66.22Q279.86 68.19 276.95 68.19Q275.5 68.19 274.2 67.88Q272.9 67.57 271.52 67.23Q270.14 66.89 268.42 66.89Q266.86 66.89 265.56 67.39Q264.26 67.88 263.02 68.74Q261.77 69.6 260.47 70.9L260.47 68.56Q264.52 64.14 267.31 61.59Q270.09 59.04 271.99 57.79Q273.88 56.54 275.37 56.15Q276.85 55.76 278.3 55.76ZM261.46 65.54L261.46 106.93L269.36 108.54L269.36 110L242.42 110L242.42 108.54L249.29 106.93L249.29 66.68Q248.61 66.22 247.68 65.57Q246.74 64.92 245.41 63.93Q244.09 62.94 242.11 61.48L242.11 60.34L261.04 55.14L261.46 55.14ZM393.48 75.63L393.85 77.97Q387.35 80.05 383.34 81.97Q379.34 83.9 377.23 85.82Q375.13 87.74 374.35 89.93Q373.57 92.11 373.57 94.76Q373.57 99.13 375.88 101.29Q378.2 103.45 381.63 103.45Q384.28 103.45 386.23 102.41Q388.18 101.37 389.25 99.34Q390.31 97.31 390.31 94.24L390.31 70.17Q390.31 65.12 387.82 62.52Q385.32 59.92 380.22 59.92Q377.68 59.92 375.31 60.24Q372.94 60.55 371.54 61.17L374.09 58.78Q373.88 61.22 373.52 63.36Q373.15 65.49 372.68 67.1Q372.22 68.71 371.49 69.54Q370.76 70.48 369.3 71.03Q367.85 71.57 366.24 71.57Q364.1 71.57 362.91 70.77Q361.71 69.96 361.71 68.4Q361.71 66.11 363.9 63.88Q366.08 61.64 369.59 59.77Q373.1 57.9 377.26 56.75Q381.42 55.61 385.42 55.61Q391.66 55.61 395.41 57.4Q399.15 59.2 400.87 62.5Q402.58 65.8 402.58 70.22L402.58 100.22Q402.58 101.78 403.08 102.75Q403.57 103.71 404.48 104.15Q405.39 104.59 406.64 104.59Q408.2 104.59 409.81 104.1Q411.42 103.6 413.14 102.46L413.14 104.28Q409.24 108.6 406.09 109.87Q402.95 111.14 399.41 111.14Q396.03 111.14 394.08 109.74Q392.13 108.34 391.25 105.55Q390.36 102.77 390.26 98.77L390.57 98.92Q389.64 102.62 387.63 105.37Q385.63 108.13 382.8 109.61Q379.96 111.09 376.58 111.09Q369.77 111.09 365.53 107.58Q361.3 104.07 361.3 97.57Q361.3 94.24 362.44 91.62Q363.58 88.99 366.91 86.63Q370.24 84.26 376.64 81.66Q383.03 79.06 393.48 75.63Z"/><path fill="var(--accent)" transform="translate(285.066 28.385) scale(0.70223)" d="M2 58 C12 47 27 49 40 76 C62 46 95 18 128 2 C100 26 68 68 50 112 C47 119 38 119 34 112 C25 92 13 70 2 58 Z"/></svg>
+    <div class="spacer"></div>
+    <div class="user-chip"><span class="avatar">PN</span></div>
+  </div>
+  <main class="content">
+    <h1 class="page-title">Milestones</h1>
+    <p class="count-line" style="margin:8px 0 0">4 milestones · 2 shown · 1 set by hand</p>
+    <div class="toolbar">
+      <label for="q4" class="eyebrow">Search</label>
+      <input id="q4" type="search" placeholder="Milestone or owner" aria-label="Search milestones">
+      <select id="s4" class="picker" style="flex:1" aria-label="Filter by status"><option>All statuses</option><option>On Track</option><option>At Risk</option><option>Off Track</option><option>Complete</option></select>
+      <button class="btn btn-primary" style="width:100%;justify-content:center"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>Add milestone</button>
+    </div>
+    <div class="m-list">
+      <div class="m-card">
+        <div class="top"><a class="g-title" href="#">Baseline literacy assessment complete</a>
+          <span class="status"><span class="dot off" aria-hidden="true"></span><span class="lbl">Off Track</span></span></div>
+        <div class="thermo-pair"><div class="thermo thermo--std"><i class="off" style="width:75%"></i></div><span class="num">3 of 4 tasks · 75%</span></div>
+        <div class="row"><span class="owner"><span class="avatar">PN</span>Priya Nair</span><span class="m-date">Target 20 Nov 2026</span></div>
+      </div>
+      <div class="m-card hand">
+        <div class="top"><a class="g-title" href="#">Reading intervention programme running</a>
+          <span class="status"><span class="dot risk" aria-hidden="true"></span><span class="lbl">At Risk</span><svg class="holdmark" width="20" height="8" viewBox="0 0 20 8" aria-hidden="true"><path d="M1 5.5 C4 2.5 7 6 10 3.5 S16 4.5 19 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span></div>
+        <div class="thermo-pair"><div class="thermo thermo--std"><i class="risk" style="width:20%"></i></div><span class="num">1 of 5 tasks · 20%</span></div>
+        <div class="row"><span class="owner"><span class="avatar">MW</span>Marcus Webb</span><span class="m-date">Target 26 Mar 2027</span></div>
+        <span class="computed">computed: On Track</span>
+      </div>
+      <div class="showmore"><button class="btn btn-secondary" style="width:100%;justify-content:center">Show more — 2 remaining</button></div>
+    </div>
+  </main>
+  <nav class="tabbar" aria-label="Main">
+    <a href="#"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-target"/></svg>Goals</a>
+    <a href="#" aria-current="page"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flag"/></svg>Milestones</a>
+    <a href="#"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>Tasks</a>
+    <a href="#"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-dots"/></svg>More</a>
+  </nav>
+</div>
+</figure>
+
+<figure class="fig">
+<figcaption>Milestones list · 480 · dark</figcaption>
+<div class="frame frame-m dark">
+  <div class="hdr">
+    <svg class="wordmark" viewBox="2.24 29.79 410.90 82.34" role="img" aria-label="Minerva"><path fill="currentColor" d="M21.53 65.96L21.53 106.98L28.18 108.54L28.18 110L2.5 110L2.5 108.54L9.36 106.93L9.36 66.68Q8.53 66.06 6.97 64.86Q5.41 63.67 2.24 61.48L2.24 60.34L21.11 55.14L21.53 55.14ZM53.46 71.36L53.46 106.98L60.06 108.54L60.06 110L34.58 110L34.58 108.54L41.24 106.98L41.24 73.24Q41.24 70.17 40.22 68.22Q39.21 66.27 37.13 65.31Q35.05 64.34 31.77 64.34Q28.55 64.34 25.45 65.23Q22.36 66.11 20.07 67.26L19.55 65.96Q23.4 62.68 26.18 60.65Q28.96 58.62 31.2 57.53Q33.44 56.44 35.44 56.08Q37.44 55.71 39.78 55.71Q44.46 55.71 47.5 57.4Q50.54 59.09 52 62.58Q53.46 66.06 53.46 71.36ZM85.33 71.42L85.33 106.93L92.2 108.54L92.2 110L66.51 110L66.51 108.54L73.11 106.98L73.11 73.24Q73.11 70.22 72.12 68.24Q71.14 66.27 69.03 65.31Q66.92 64.34 63.7 64.34Q60.42 64.34 57.36 65.23Q54.29 66.11 51.95 67.26L51.43 65.96Q55.28 62.68 58.11 60.65Q60.94 58.62 63.13 57.53Q65.31 56.44 67.34 56.08Q69.37 55.71 71.71 55.71Q78.78 55.71 82.06 59.53Q85.33 63.36 85.33 71.42ZM108.47 48.33Q104.94 48.33 102.86 45.96Q100.78 43.6 100.78 40.53Q100.78 37.56 102.86 35.43Q104.94 33.3 108.47 33.3Q112.11 33.3 114.09 35.43Q116.06 37.56 116.06 40.53Q116.06 43.6 114.09 45.96Q112.11 48.33 108.47 48.33ZM115.34 55.14L115.39 65.54L115.39 106.98L122.1 108.54L122.1 110L96.3 110L96.3 108.54L103.17 106.93L103.17 66.74Q102.6 66.27 101.53 65.49Q100.46 64.71 99.06 63.69Q97.66 62.68 96.1 61.48L96.1 60.34L114.92 55.14ZM145.44 66.06L145.44 106.98L152.15 108.54L152.15 110L126.41 110L126.41 108.54L133.28 106.93L133.28 66.68Q132.44 66.06 130.88 64.86Q129.32 63.67 126.15 61.48L126.15 60.34L145.03 55.14L145.44 55.14ZM160.32 108.54L167.13 106.98L167.13 74.07Q167.13 70.79 166.01 68.63Q164.89 66.48 162.63 65.44Q160.37 64.4 156.83 64.4Q153.14 64.4 149.81 65.36Q146.48 66.32 143.99 67.52L143.47 66.48Q147.52 63.04 150.49 60.91Q153.45 58.78 155.74 57.66Q158.03 56.54 160.19 56.13Q162.34 55.71 164.84 55.71Q172.38 55.71 175.84 59.77Q179.3 63.82 179.3 72.3L179.3 106.93L186.16 108.54L186.16 110L160.32 110ZM216.89 55.61Q222.72 55.61 226.95 57.95Q231.19 60.29 233.66 64.86Q236.13 69.44 236.6 75.99L201.92 75.99L201.92 72.66L230.2 72.66L224.85 74.85Q224.38 69.02 223.21 65.44Q222.04 61.85 220.09 60.16Q218.14 58.47 215.28 58.47Q211.54 58.47 208.83 60.68Q206.13 62.89 204.75 67.33Q203.37 71.78 203.37 78.49Q203.37 86.96 205.5 92.24Q207.64 97.52 211.77 99.94Q215.9 102.36 221.88 102.36Q224.74 102.36 227.42 101.6Q230.1 100.85 232.49 99.31Q234.88 97.78 236.76 95.44L237.74 96.17Q234.36 101.73 230.98 105.01Q227.6 108.28 223.91 109.71Q220.22 111.14 215.75 111.14Q208.68 111.14 203.14 108.08Q197.6 105.01 194.43 99Q191.26 93 191.26 84.36Q191.26 76.62 194.25 70.09Q197.24 63.56 202.96 59.59Q208.68 55.61 216.89 55.61ZM278.3 55.76Q280.8 55.76 282.26 57.22Q283.71 58.68 283.71 61.17Q283.71 64.24 281.79 66.22Q279.86 68.19 276.95 68.19Q275.5 68.19 274.2 67.88Q272.9 67.57 271.52 67.23Q270.14 66.89 268.42 66.89Q266.86 66.89 265.56 67.39Q264.26 67.88 263.02 68.74Q261.77 69.6 260.47 70.9L260.47 68.56Q264.52 64.14 267.31 61.59Q270.09 59.04 271.99 57.79Q273.88 56.54 275.37 56.15Q276.85 55.76 278.3 55.76ZM261.46 65.54L261.46 106.93L269.36 108.54L269.36 110L242.42 110L242.42 108.54L249.29 106.93L249.29 66.68Q248.61 66.22 247.68 65.57Q246.74 64.92 245.41 63.93Q244.09 62.94 242.11 61.48L242.11 60.34L261.04 55.14L261.46 55.14ZM393.48 75.63L393.85 77.97Q387.35 80.05 383.34 81.97Q379.34 83.9 377.23 85.82Q375.13 87.74 374.35 89.93Q373.57 92.11 373.57 94.76Q373.57 99.13 375.88 101.29Q378.2 103.45 381.63 103.45Q384.28 103.45 386.23 102.41Q388.18 101.37 389.25 99.34Q390.31 97.31 390.31 94.24L390.31 70.17Q390.31 65.12 387.82 62.52Q385.32 59.92 380.22 59.92Q377.68 59.92 375.31 60.24Q372.94 60.55 371.54 61.17L374.09 58.78Q373.88 61.22 373.52 63.36Q373.15 65.49 372.68 67.1Q372.22 68.71 371.49 69.54Q370.76 70.48 369.3 71.03Q367.85 71.57 366.24 71.57Q364.1 71.57 362.91 70.77Q361.71 69.96 361.71 68.4Q361.71 66.11 363.9 63.88Q366.08 61.64 369.59 59.77Q373.1 57.9 377.26 56.75Q381.42 55.61 385.42 55.61Q391.66 55.61 395.41 57.4Q399.15 59.2 400.87 62.5Q402.58 65.8 402.58 70.22L402.58 100.22Q402.58 101.78 403.08 102.75Q403.57 103.71 404.48 104.15Q405.39 104.59 406.64 104.59Q408.2 104.59 409.81 104.1Q411.42 103.6 413.14 102.46L413.14 104.28Q409.24 108.6 406.09 109.87Q402.95 111.14 399.41 111.14Q396.03 111.14 394.08 109.74Q392.13 108.34 391.25 105.55Q390.36 102.77 390.26 98.77L390.57 98.92Q389.64 102.62 387.63 105.37Q385.63 108.13 382.8 109.61Q379.96 111.09 376.58 111.09Q369.77 111.09 365.53 107.58Q361.3 104.07 361.3 97.57Q361.3 94.24 362.44 91.62Q363.58 88.99 366.91 86.63Q370.24 84.26 376.64 81.66Q383.03 79.06 393.48 75.63Z"/><path fill="var(--accent)" transform="translate(285.066 28.385) scale(0.70223)" d="M2 58 C12 47 27 49 40 76 C62 46 95 18 128 2 C100 26 68 68 50 112 C47 119 38 119 34 112 C25 92 13 70 2 58 Z"/></svg>
+    <div class="spacer"></div>
+    <div class="user-chip"><span class="avatar">PN</span></div>
+  </div>
+  <main class="content">
+    <h1 class="page-title">Milestones</h1>
+    <p class="count-line" style="margin:8px 0 0">4 milestones · 2 shown · 1 set by hand</p>
+    <div class="toolbar">
+      <label for="q5" class="eyebrow">Search</label>
+      <input id="q5" type="search" placeholder="Milestone or owner" aria-label="Search milestones">
+      <select id="s5" class="picker" style="flex:1" aria-label="Filter by status"><option>All statuses</option><option>On Track</option><option>At Risk</option><option>Off Track</option><option>Complete</option></select>
+      <button class="btn btn-primary" style="width:100%;justify-content:center"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg>Add milestone</button>
+    </div>
+    <div class="m-list">
+      <div class="m-card">
+        <div class="top"><a class="g-title" href="#">Baseline literacy assessment complete</a>
+          <span class="status"><span class="dot off" aria-hidden="true"></span><span class="lbl">Off Track</span></span></div>
+        <div class="thermo-pair"><div class="thermo thermo--std"><i class="off" style="width:75%"></i></div><span class="num">3 of 4 tasks · 75%</span></div>
+        <div class="row"><span class="owner"><span class="avatar">PN</span>Priya Nair</span><span class="m-date">Target 20 Nov 2026</span></div>
+      </div>
+      <div class="m-card hand">
+        <div class="top"><a class="g-title" href="#">Reading intervention programme running</a>
+          <span class="status"><span class="dot risk" aria-hidden="true"></span><span class="lbl">At Risk</span><svg class="holdmark" width="20" height="8" viewBox="0 0 20 8" aria-hidden="true"><path d="M1 5.5 C4 2.5 7 6 10 3.5 S16 4.5 19 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span></div>
+        <div class="thermo-pair"><div class="thermo thermo--std"><i class="risk" style="width:20%"></i></div><span class="num">1 of 5 tasks · 20%</span></div>
+        <div class="row"><span class="owner"><span class="avatar">MW</span>Marcus Webb</span><span class="m-date">Target 26 Mar 2027</span></div>
+        <span class="computed">computed: On Track</span>
+      </div>
+      <div class="showmore"><button class="btn btn-secondary" style="width:100%;justify-content:center">Show more — 2 remaining</button></div>
+    </div>
+  </main>
+  <nav class="tabbar" aria-label="Main">
+    <a href="#"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-target"/></svg>Goals</a>
+    <a href="#" aria-current="page"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flag"/></svg>Milestones</a>
+    <a href="#"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>Tasks</a>
+    <a href="#"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-dots"/></svg>More</a>
+  </nav>
+</div>
+</figure>
+
+<figure class="fig">
+<figcaption>Milestone detail · 480 · light · details first</figcaption>
+<div class="frame frame-m">
+  <div class="hdr">
+    <svg class="wordmark" viewBox="2.24 29.79 410.90 82.34" role="img" aria-label="Minerva"><path fill="currentColor" d="M21.53 65.96L21.53 106.98L28.18 108.54L28.18 110L2.5 110L2.5 108.54L9.36 106.93L9.36 66.68Q8.53 66.06 6.97 64.86Q5.41 63.67 2.24 61.48L2.24 60.34L21.11 55.14L21.53 55.14ZM53.46 71.36L53.46 106.98L60.06 108.54L60.06 110L34.58 110L34.58 108.54L41.24 106.98L41.24 73.24Q41.24 70.17 40.22 68.22Q39.21 66.27 37.13 65.31Q35.05 64.34 31.77 64.34Q28.55 64.34 25.45 65.23Q22.36 66.11 20.07 67.26L19.55 65.96Q23.4 62.68 26.18 60.65Q28.96 58.62 31.2 57.53Q33.44 56.44 35.44 56.08Q37.44 55.71 39.78 55.71Q44.46 55.71 47.5 57.4Q50.54 59.09 52 62.58Q53.46 66.06 53.46 71.36ZM85.33 71.42L85.33 106.93L92.2 108.54L92.2 110L66.51 110L66.51 108.54L73.11 106.98L73.11 73.24Q73.11 70.22 72.12 68.24Q71.14 66.27 69.03 65.31Q66.92 64.34 63.7 64.34Q60.42 64.34 57.36 65.23Q54.29 66.11 51.95 67.26L51.43 65.96Q55.28 62.68 58.11 60.65Q60.94 58.62 63.13 57.53Q65.31 56.44 67.34 56.08Q69.37 55.71 71.71 55.71Q78.78 55.71 82.06 59.53Q85.33 63.36 85.33 71.42ZM108.47 48.33Q104.94 48.33 102.86 45.96Q100.78 43.6 100.78 40.53Q100.78 37.56 102.86 35.43Q104.94 33.3 108.47 33.3Q112.11 33.3 114.09 35.43Q116.06 37.56 116.06 40.53Q116.06 43.6 114.09 45.96Q112.11 48.33 108.47 48.33ZM115.34 55.14L115.39 65.54L115.39 106.98L122.1 108.54L122.1 110L96.3 110L96.3 108.54L103.17 106.93L103.17 66.74Q102.6 66.27 101.53 65.49Q100.46 64.71 99.06 63.69Q97.66 62.68 96.1 61.48L96.1 60.34L114.92 55.14ZM145.44 66.06L145.44 106.98L152.15 108.54L152.15 110L126.41 110L126.41 108.54L133.28 106.93L133.28 66.68Q132.44 66.06 130.88 64.86Q129.32 63.67 126.15 61.48L126.15 60.34L145.03 55.14L145.44 55.14ZM160.32 108.54L167.13 106.98L167.13 74.07Q167.13 70.79 166.01 68.63Q164.89 66.48 162.63 65.44Q160.37 64.4 156.83 64.4Q153.14 64.4 149.81 65.36Q146.48 66.32 143.99 67.52L143.47 66.48Q147.52 63.04 150.49 60.91Q153.45 58.78 155.74 57.66Q158.03 56.54 160.19 56.13Q162.34 55.71 164.84 55.71Q172.38 55.71 175.84 59.77Q179.3 63.82 179.3 72.3L179.3 106.93L186.16 108.54L186.16 110L160.32 110ZM216.89 55.61Q222.72 55.61 226.95 57.95Q231.19 60.29 233.66 64.86Q236.13 69.44 236.6 75.99L201.92 75.99L201.92 72.66L230.2 72.66L224.85 74.85Q224.38 69.02 223.21 65.44Q222.04 61.85 220.09 60.16Q218.14 58.47 215.28 58.47Q211.54 58.47 208.83 60.68Q206.13 62.89 204.75 67.33Q203.37 71.78 203.37 78.49Q203.37 86.96 205.5 92.24Q207.64 97.52 211.77 99.94Q215.9 102.36 221.88 102.36Q224.74 102.36 227.42 101.6Q230.1 100.85 232.49 99.31Q234.88 97.78 236.76 95.44L237.74 96.17Q234.36 101.73 230.98 105.01Q227.6 108.28 223.91 109.71Q220.22 111.14 215.75 111.14Q208.68 111.14 203.14 108.08Q197.6 105.01 194.43 99Q191.26 93 191.26 84.36Q191.26 76.62 194.25 70.09Q197.24 63.56 202.96 59.59Q208.68 55.61 216.89 55.61ZM278.3 55.76Q280.8 55.76 282.26 57.22Q283.71 58.68 283.71 61.17Q283.71 64.24 281.79 66.22Q279.86 68.19 276.95 68.19Q275.5 68.19 274.2 67.88Q272.9 67.57 271.52 67.23Q270.14 66.89 268.42 66.89Q266.86 66.89 265.56 67.39Q264.26 67.88 263.02 68.74Q261.77 69.6 260.47 70.9L260.47 68.56Q264.52 64.14 267.31 61.59Q270.09 59.04 271.99 57.79Q273.88 56.54 275.37 56.15Q276.85 55.76 278.3 55.76ZM261.46 65.54L261.46 106.93L269.36 108.54L269.36 110L242.42 110L242.42 108.54L249.29 106.93L249.29 66.68Q248.61 66.22 247.68 65.57Q246.74 64.92 245.41 63.93Q244.09 62.94 242.11 61.48L242.11 60.34L261.04 55.14L261.46 55.14ZM393.48 75.63L393.85 77.97Q387.35 80.05 383.34 81.97Q379.34 83.9 377.23 85.82Q375.13 87.74 374.35 89.93Q373.57 92.11 373.57 94.76Q373.57 99.13 375.88 101.29Q378.2 103.45 381.63 103.45Q384.28 103.45 386.23 102.41Q388.18 101.37 389.25 99.34Q390.31 97.31 390.31 94.24L390.31 70.17Q390.31 65.12 387.82 62.52Q385.32 59.92 380.22 59.92Q377.68 59.92 375.31 60.24Q372.94 60.55 371.54 61.17L374.09 58.78Q373.88 61.22 373.52 63.36Q373.15 65.49 372.68 67.1Q372.22 68.71 371.49 69.54Q370.76 70.48 369.3 71.03Q367.85 71.57 366.24 71.57Q364.1 71.57 362.91 70.77Q361.71 69.96 361.71 68.4Q361.71 66.11 363.9 63.88Q366.08 61.64 369.59 59.77Q373.1 57.9 377.26 56.75Q381.42 55.61 385.42 55.61Q391.66 55.61 395.41 57.4Q399.15 59.2 400.87 62.5Q402.58 65.8 402.58 70.22L402.58 100.22Q402.58 101.78 403.08 102.75Q403.57 103.71 404.48 104.15Q405.39 104.59 406.64 104.59Q408.2 104.59 409.81 104.1Q411.42 103.6 413.14 102.46L413.14 104.28Q409.24 108.6 406.09 109.87Q402.95 111.14 399.41 111.14Q396.03 111.14 394.08 109.74Q392.13 108.34 391.25 105.55Q390.36 102.77 390.26 98.77L390.57 98.92Q389.64 102.62 387.63 105.37Q385.63 108.13 382.8 109.61Q379.96 111.09 376.58 111.09Q369.77 111.09 365.53 107.58Q361.3 104.07 361.3 97.57Q361.3 94.24 362.44 91.62Q363.58 88.99 366.91 86.63Q370.24 84.26 376.64 81.66Q383.03 79.06 393.48 75.63Z"/><path fill="var(--accent)" transform="translate(285.066 28.385) scale(0.70223)" d="M2 58 C12 47 27 49 40 76 C62 46 95 18 128 2 C100 26 68 68 50 112 C47 119 38 119 34 112 C25 92 13 70 2 58 Z"/></svg>
+    <div class="spacer"></div>
+    <div class="user-chip"><span class="avatar">PN</span></div>
+  </div>
+  <main class="content">
+    <div class="crumbs"><a href="#"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-left"/></svg> Milestones</a></div>
+    <h1 class="detail-title">Reading intervention programme running</h1>
+    <div style="display:flex;align-items:center;gap:14px;margin-top:12px;flex-wrap:wrap">
+      <span class="status"><span class="dot risk" aria-hidden="true"></span><span class="lbl">At Risk</span><svg class="holdmark" width="20" height="8" viewBox="0 0 20 8" aria-hidden="true"><path d="M1 5.5 C4 2.5 7 6 10 3.5 S16 4.5 19 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
+      <span class="computed">computed: On Track</span>
+    </div>
+    <div style="margin-top:12px;display:flex;gap:10px">
+      <button class="btn btn-secondary" style="flex:1;justify-content:center">Edit</button>
+      <button class="btn btn-delete" style="flex:1;justify-content:center"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button>
+    </div>
+    <div class="detail-grid">
+      <aside>
+        <section class="panel">
+          <div class="panel-head"><h2>Details</h2></div>
+          <div class="panel-body">
+            <ul class="meta-list">
+              <li><span>Progress</span><span class="num">1 of 5 · 20%</span></li>
+              <li><span>Target date</span><span class="num">26 Mar 2027</span></li>
+              <li><span>Owner</span><span>Marcus Webb</span></li>
+              <li><span>Created</span><span class="num">05 Oct 2026</span></li>
+              <li><span>Updated</span><span class="num">01 Dec 2026</span></li>
+            </ul>
+          </div>
+        </section>
+      </aside>
+      <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
+        <section class="panel">
+          <div class="panel-head"><h2>Description</h2></div>
+          <div class="panel-body desc">
+            <p>Small-group reading sessions run twice a week from January, led by trained staff, for every Year 7 pupil below the class expected range.</p>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>Linked tasks</h2><span class="num muted" style="font-size:12.5px">1 of 5 done</span></div>
+          <div class="task-row"><span class="t-name">Draft programme outline</span><span class="status"><span class="dot done" aria-hidden="true"></span><span class="lbl">Done</span></span></div>
+          <div class="task-row"><span class="t-name">Identify staff to lead groups</span><span class="status"><span class="dot on" aria-hidden="true"></span><span class="lbl">In Progress</span></span><span class="m-date">03 Dec 2026</span></div>
+          <div class="task-row"><span class="t-name">Book library sessions</span><span class="status"><span class="dot todo" aria-hidden="true"></span><span class="lbl">To Do</span></span><span class="badge">Blocked</span></div>
+          <div class="task-row"><span class="t-name">Order reading materials</span><span class="status"><span class="dot todo" aria-hidden="true"></span><span class="lbl">To Do</span></span></div>
+          <div class="task-row"><span class="t-name">Brief staff on group levels</span><span class="status"><span class="dot backlog" aria-hidden="true"></span><span class="lbl">Backlog</span></span></div>
+          <div class="detail-foot"><button class="btn btn-secondary" style="flex:1;justify-content:center">Link task</button></div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>Linked goals</h2></div>
+          <div class="goal-link">
+            <span class="status"><span class="dot risk" aria-hidden="true"></span><span class="lbl">At Risk</span></span>
+            <a class="g-title" href="#">Improve Year 7 literacy outcomes by mid-2027</a>
+          </div>
+          <div class="detail-foot"><button class="btn btn-secondary" style="flex:1;justify-content:center">Link goal</button></div>
+        </section>
+      </div>
+    </div>
+  </main>
+  <nav class="tabbar" aria-label="Main">
+    <a href="#"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-target"/></svg>Goals</a>
+    <a href="#" aria-current="page"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flag"/></svg>Milestones</a>
+    <a href="#"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>Tasks</a>
+    <a href="#"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-dots"/></svg>More</a>
+  </nav>
+</div>
+</figure>
+
+<figure class="fig">
+<figcaption>Milestone detail · 480 · dark · details first</figcaption>
+<div class="frame frame-m dark">
+  <div class="hdr">
+    <svg class="wordmark" viewBox="2.24 29.79 410.90 82.34" role="img" aria-label="Minerva"><path fill="currentColor" d="M21.53 65.96L21.53 106.98L28.18 108.54L28.18 110L2.5 110L2.5 108.54L9.36 106.93L9.36 66.68Q8.53 66.06 6.97 64.86Q5.41 63.67 2.24 61.48L2.24 60.34L21.11 55.14L21.53 55.14ZM53.46 71.36L53.46 106.98L60.06 108.54L60.06 110L34.58 110L34.58 108.54L41.24 106.98L41.24 73.24Q41.24 70.17 40.22 68.22Q39.21 66.27 37.13 65.31Q35.05 64.34 31.77 64.34Q28.55 64.34 25.45 65.23Q22.36 66.11 20.07 67.26L19.55 65.96Q23.4 62.68 26.18 60.65Q28.96 58.62 31.2 57.53Q33.44 56.44 35.44 56.08Q37.44 55.71 39.78 55.71Q44.46 55.71 47.5 57.4Q50.54 59.09 52 62.58Q53.46 66.06 53.46 71.36ZM85.33 71.42L85.33 106.93L92.2 108.54L92.2 110L66.51 110L66.51 108.54L73.11 106.98L73.11 73.24Q73.11 70.22 72.12 68.24Q71.14 66.27 69.03 65.31Q66.92 64.34 63.7 64.34Q60.42 64.34 57.36 65.23Q54.29 66.11 51.95 67.26L51.43 65.96Q55.28 62.68 58.11 60.65Q60.94 58.62 63.13 57.53Q65.31 56.44 67.34 56.08Q69.37 55.71 71.71 55.71Q78.78 55.71 82.06 59.53Q85.33 63.36 85.33 71.42ZM108.47 48.33Q104.94 48.33 102.86 45.96Q100.78 43.6 100.78 40.53Q100.78 37.56 102.86 35.43Q104.94 33.3 108.47 33.3Q112.11 33.3 114.09 35.43Q116.06 37.56 116.06 40.53Q116.06 43.6 114.09 45.96Q112.11 48.33 108.47 48.33ZM115.34 55.14L115.39 65.54L115.39 106.98L122.1 108.54L122.1 110L96.3 110L96.3 108.54L103.17 106.93L103.17 66.74Q102.6 66.27 101.53 65.49Q100.46 64.71 99.06 63.69Q97.66 62.68 96.1 61.48L96.1 60.34L114.92 55.14ZM145.44 66.06L145.44 106.98L152.15 108.54L152.15 110L126.41 110L126.41 108.54L133.28 106.93L133.28 66.68Q132.44 66.06 130.88 64.86Q129.32 63.67 126.15 61.48L126.15 60.34L145.03 55.14L145.44 55.14ZM160.32 108.54L167.13 106.98L167.13 74.07Q167.13 70.79 166.01 68.63Q164.89 66.48 162.63 65.44Q160.37 64.4 156.83 64.4Q153.14 64.4 149.81 65.36Q146.48 66.32 143.99 67.52L143.47 66.48Q147.52 63.04 150.49 60.91Q153.45 58.78 155.74 57.66Q158.03 56.54 160.19 56.13Q162.34 55.71 164.84 55.71Q172.38 55.71 175.84 59.77Q179.3 63.82 179.3 72.3L179.3 106.93L186.16 108.54L186.16 110L160.32 110ZM216.89 55.61Q222.72 55.61 226.95 57.95Q231.19 60.29 233.66 64.86Q236.13 69.44 236.6 75.99L201.92 75.99L201.92 72.66L230.2 72.66L224.85 74.85Q224.38 69.02 223.21 65.44Q222.04 61.85 220.09 60.16Q218.14 58.47 215.28 58.47Q211.54 58.47 208.83 60.68Q206.13 62.89 204.75 67.33Q203.37 71.78 203.37 78.49Q203.37 86.96 205.5 92.24Q207.64 97.52 211.77 99.94Q215.9 102.36 221.88 102.36Q224.74 102.36 227.42 101.6Q230.1 100.85 232.49 99.31Q234.88 97.78 236.76 95.44L237.74 96.17Q234.36 101.73 230.98 105.01Q227.6 108.28 223.91 109.71Q220.22 111.14 215.75 111.14Q208.68 111.14 203.14 108.08Q197.6 105.01 194.43 99Q191.26 93 191.26 84.36Q191.26 76.62 194.25 70.09Q197.24 63.56 202.96 59.59Q208.68 55.61 216.89 55.61ZM278.3 55.76Q280.8 55.76 282.26 57.22Q283.71 58.68 283.71 61.17Q283.71 64.24 281.79 66.22Q279.86 68.19 276.95 68.19Q275.5 68.19 274.2 67.88Q272.9 67.57 271.52 67.23Q270.14 66.89 268.42 66.89Q266.86 66.89 265.56 67.39Q264.26 67.88 263.02 68.74Q261.77 69.6 260.47 70.9L260.47 68.56Q264.52 64.14 267.31 61.59Q270.09 59.04 271.99 57.79Q273.88 56.54 275.37 56.15Q276.85 55.76 278.3 55.76ZM261.46 65.54L261.46 106.93L269.36 108.54L269.36 110L242.42 110L242.42 108.54L249.29 106.93L249.29 66.68Q248.61 66.22 247.68 65.57Q246.74 64.92 245.41 63.93Q244.09 62.94 242.11 61.48L242.11 60.34L261.04 55.14L261.46 55.14ZM393.48 75.63L393.85 77.97Q387.35 80.05 383.34 81.97Q379.34 83.9 377.23 85.82Q375.13 87.74 374.35 89.93Q373.57 92.11 373.57 94.76Q373.57 99.13 375.88 101.29Q378.2 103.45 381.63 103.45Q384.28 103.45 386.23 102.41Q388.18 101.37 389.25 99.34Q390.31 97.31 390.31 94.24L390.31 70.17Q390.31 65.12 387.82 62.52Q385.32 59.92 380.22 59.92Q377.68 59.92 375.31 60.24Q372.94 60.55 371.54 61.17L374.09 58.78Q373.88 61.22 373.52 63.36Q373.15 65.49 372.68 67.1Q372.22 68.71 371.49 69.54Q370.76 70.48 369.3 71.03Q367.85 71.57 366.24 71.57Q364.1 71.57 362.91 70.77Q361.71 69.96 361.71 68.4Q361.71 66.11 363.9 63.88Q366.08 61.64 369.59 59.77Q373.1 57.9 377.26 56.75Q381.42 55.61 385.42 55.61Q391.66 55.61 395.41 57.4Q399.15 59.2 400.87 62.5Q402.58 65.8 402.58 70.22L402.58 100.22Q402.58 101.78 403.08 102.75Q403.57 103.71 404.48 104.15Q405.39 104.59 406.64 104.59Q408.2 104.59 409.81 104.1Q411.42 103.6 413.14 102.46L413.14 104.28Q409.24 108.6 406.09 109.87Q402.95 111.14 399.41 111.14Q396.03 111.14 394.08 109.74Q392.13 108.34 391.25 105.55Q390.36 102.77 390.26 98.77L390.57 98.92Q389.64 102.62 387.63 105.37Q385.63 108.13 382.8 109.61Q379.96 111.09 376.58 111.09Q369.77 111.09 365.53 107.58Q361.3 104.07 361.3 97.57Q361.3 94.24 362.44 91.62Q363.58 88.99 366.91 86.63Q370.24 84.26 376.64 81.66Q383.03 79.06 393.48 75.63Z"/><path fill="var(--accent)" transform="translate(285.066 28.385) scale(0.70223)" d="M2 58 C12 47 27 49 40 76 C62 46 95 18 128 2 C100 26 68 68 50 112 C47 119 38 119 34 112 C25 92 13 70 2 58 Z"/></svg>
+    <div class="spacer"></div>
+    <div class="user-chip"><span class="avatar">PN</span></div>
+  </div>
+  <main class="content">
+    <div class="crumbs"><a href="#"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chev-left"/></svg> Milestones</a></div>
+    <h1 class="detail-title">Reading intervention programme running</h1>
+    <div style="display:flex;align-items:center;gap:14px;margin-top:12px;flex-wrap:wrap">
+      <span class="status"><span class="dot risk" aria-hidden="true"></span><span class="lbl">At Risk</span><svg class="holdmark" width="20" height="8" viewBox="0 0 20 8" aria-hidden="true"><path d="M1 5.5 C4 2.5 7 6 10 3.5 S16 4.5 19 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
+      <span class="computed">computed: On Track</span>
+    </div>
+    <div style="margin-top:12px;display:flex;gap:10px">
+      <button class="btn btn-secondary" style="flex:1;justify-content:center">Edit</button>
+      <button class="btn btn-delete" style="flex:1;justify-content:center"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-trash"/></svg>Delete</button>
+    </div>
+    <div class="detail-grid">
+      <aside>
+        <section class="panel">
+          <div class="panel-head"><h2>Details</h2></div>
+          <div class="panel-body">
+            <ul class="meta-list">
+              <li><span>Progress</span><span class="num">1 of 5 · 20%</span></li>
+              <li><span>Target date</span><span class="num">26 Mar 2027</span></li>
+              <li><span>Owner</span><span>Marcus Webb</span></li>
+              <li><span>Created</span><span class="num">05 Oct 2026</span></li>
+              <li><span>Updated</span><span class="num">01 Dec 2026</span></li>
+            </ul>
+          </div>
+        </section>
+      </aside>
+      <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
+        <section class="panel">
+          <div class="panel-head"><h2>Description</h2></div>
+          <div class="panel-body desc">
+            <p>Small-group reading sessions run twice a week from January, led by trained staff, for every Year 7 pupil below the class expected range.</p>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>Linked tasks</h2><span class="num muted" style="font-size:12.5px">1 of 5 done</span></div>
+          <div class="task-row"><span class="t-name">Draft programme outline</span><span class="status"><span class="dot done" aria-hidden="true"></span><span class="lbl">Done</span></span></div>
+          <div class="task-row"><span class="t-name">Identify staff to lead groups</span><span class="status"><span class="dot on" aria-hidden="true"></span><span class="lbl">In Progress</span></span><span class="m-date">03 Dec 2026</span></div>
+          <div class="task-row"><span class="t-name">Book library sessions</span><span class="status"><span class="dot todo" aria-hidden="true"></span><span class="lbl">To Do</span></span><span class="badge">Blocked</span></div>
+          <div class="task-row"><span class="t-name">Order reading materials</span><span class="status"><span class="dot todo" aria-hidden="true"></span><span class="lbl">To Do</span></span></div>
+          <div class="task-row"><span class="t-name">Brief staff on group levels</span><span class="status"><span class="dot backlog" aria-hidden="true"></span><span class="lbl">Backlog</span></span></div>
+          <div class="detail-foot"><button class="btn btn-secondary" style="flex:1;justify-content:center">Link task</button></div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>Linked goals</h2></div>
+          <div class="goal-link">
+            <span class="status"><span class="dot risk" aria-hidden="true"></span><span class="lbl">At Risk</span></span>
+            <a class="g-title" href="#">Improve Year 7 literacy outcomes by mid-2027</a>
+          </div>
+          <div class="detail-foot"><button class="btn btn-secondary" style="flex:1;justify-content:center">Link goal</button></div>
+        </section>
+      </div>
+    </div>
+  </main>
+  <nav class="tabbar" aria-label="Main">
+    <a href="#"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-target"/></svg>Goals</a>
+    <a href="#" aria-current="page"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flag"/></svg>Milestones</a>
+    <a href="#"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>Tasks</a>
+    <a href="#"><svg class="od-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-dots"/></svg>More</a>
+  </nav>
+</div>
+</figure>
+
+</div>
+</div>
+
+</body>
+</html>

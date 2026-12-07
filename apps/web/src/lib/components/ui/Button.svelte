@@ -51,7 +51,9 @@
 		justify-content: center;
 		gap: var(--minerva-space-2);
 		min-height: var(--minerva-control-h);
-		padding: 8px 16px;
+		/* Height is the density token alone (44px touch, 36px on desktop);
+		   flex centring replaces the old vertical padding. */
+		padding: 0 16px;
 		border: var(--minerva-border-w) solid transparent;
 		border-radius: var(--minerva-radius);
 		font-family: inherit;
@@ -77,7 +79,7 @@
 		background: var(--minerva-accent);
 		color: var(--minerva-surface);
 		font-size: 18px;
-		padding: 9px 20px;
+		padding: 0 20px;
 	}
 
 	:global(.primary:hover) {
@@ -93,7 +95,7 @@
 	}
 
 	:global(.ghost) {
-		padding: 8px 10px;
+		padding: 0 10px;
 	}
 
 	:global(.ghost:hover) {

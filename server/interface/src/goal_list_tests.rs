@@ -17,14 +17,17 @@ use actix_web::web;
 use application::auth::SessionService;
 use application::goal_list::GoalListService;
 use application::pagination::PageRequest;
-use application::ports::{GoalRepository, SessionRepository, UserRepository};
+use application::ports::{
+    GoalMilestoneRepository, GoalRepository, SessionRepository, TaskRepository, UserRepository,
+};
 use chrono::{DateTime, NaiveDate, Utc};
 use diesel::prelude::*;
 use domain::{Goal, GoalId, Role, Status, User, UserId};
 use infrastructure::Sha256SessionTokens;
 use infrastructure::db::PgPool;
 use infrastructure::repositories::{
-    PostgresGoalRepository, PostgresSessionRepository, PostgresUserRepository,
+    PostgresGoalMilestoneRepository, PostgresGoalRepository, PostgresSessionRepository,
+    PostgresTaskRepository, PostgresUserRepository,
 };
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -79,9 +82,16 @@ macro_rules! test_app {
         );
         // The list goes through the service (roadmap 3.10), like in `main.rs`.
         let list = GoalListService::new(Arc::new(PostgresGoalRepository::new(pool.clone())));
+        // Goal responses carry read-time progress aggregates (roadmap 3.17).
+        let task_counts: Arc<dyn TaskRepository> =
+            Arc::new(PostgresTaskRepository::new(pool.clone()));
+        let goal_links: Arc<dyn GoalMilestoneRepository> =
+            Arc::new(PostgresGoalMilestoneRepository::new(pool.clone()));
         init_service(
             App::new()
                 .app_data(web::Data::new(PostgresGoalRepository::new(pool.clone())))
+                .app_data(web::Data::from(task_counts))
+                .app_data(web::Data::from(goal_links))
                 .app_data(users_data)
                 .app_data(web::Data::new(session_service))
                 .app_data(web::Data::new(list))
@@ -277,9 +287,9 @@ async fn the_list_answers_with_the_page_envelope_and_standard_goal_items() {
     assert_eq!(json["limit"], PageRequest::DEFAULT_PAGE_LIMIT);
     assert_eq!(json["offset"], 0);
 
-    // ...and each item is the standard goal shape — no new fields. The status
-    // is the effective one, with its source and the automatic value
-    // underneath alongside.
+    // ...and each item is the standard goal shape. The status is the effective
+    // one, with its source and the automatic value underneath, plus the
+    // read-time progress aggregates (roadmap 3.17, D23).
     let item = &json["items"][0];
     assert_eq!(item["id"], created.id.0.to_string());
     assert_eq!(item["status"], "on_track");
@@ -292,10 +302,13 @@ async fn the_list_answers_with_the_page_envelope_and_standard_goal_items() {
             "created_at",
             "description",
             "id",
+            "milestone_count",
             "owner",
+            "percent_complete",
             "status",
             "status_source",
             "target_date",
+            "task_counts",
             "title",
             "updated_at"
         ]

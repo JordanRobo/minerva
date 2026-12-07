@@ -65,7 +65,6 @@
 
 	<Header
 		user={user}
-		initials={initials}
 		signOutError={signOutError}
 		onOpenSheet={() => (sheetOpen = true)}
 		onSignOut={signOut}

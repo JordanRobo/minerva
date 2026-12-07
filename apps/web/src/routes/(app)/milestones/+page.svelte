@@ -378,7 +378,7 @@
 	/* The hand-set hold (DESIGN.md): 13% pen-blue over the panel, the
 	   dashboard's manual-row treatment — a person set this status by hand. */
 	tr.manual {
-		background: color-mix(in oklch, var(--minerva-manual) 13%, transparent);
+		background: var(--minerva-manual-wash);
 	}
 
 	.mname {

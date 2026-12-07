@@ -20,8 +20,8 @@ use application::goal_milestone_links::GoalMilestoneLinkService;
 use application::goal_service::GoalService;
 use application::milestone_service::MilestoneService;
 use application::ports::{
-    GoalRepository, MilestoneRepository, NoopStatusSnapshotTrigger, SessionRepository,
-    StatusSnapshotTrigger, SystemClock, TaskRepository, UserRepository,
+    GoalMilestoneRepository, GoalRepository, MilestoneRepository, NoopStatusSnapshotTrigger,
+    SessionRepository, StatusSnapshotTrigger, SystemClock, TaskRepository, UserRepository,
 };
 use application::status_computation::{StatusComputationService, StatusRecomputation};
 use application::status_override::StatusOverrideService;
@@ -105,10 +105,13 @@ macro_rules! test_app {
         // like in `main.rs`.
         let task_counts: Arc<dyn TaskRepository> =
             Arc::new(PostgresTaskRepository::new(pool.clone()));
+        let goal_links: Arc<dyn GoalMilestoneRepository> =
+            Arc::new(PostgresGoalMilestoneRepository::new(pool.clone()));
         init_service(
             App::new()
                 .app_data(web::Data::new(PostgresTaskRepository::new(pool.clone())))
                 .app_data(web::Data::from(task_counts))
+                .app_data(web::Data::from(goal_links))
                 .app_data(web::Data::new(PostgresMilestoneRepository::new(
                     pool.clone(),
                 )))

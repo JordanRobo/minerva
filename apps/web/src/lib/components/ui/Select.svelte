@@ -87,7 +87,7 @@
 		align-items: center;
 		gap: var(--minerva-space-2);
 		min-height: var(--minerva-control-h);
-		padding: 6px 10px 6px 12px;
+		padding: 0 10px 0 12px;
 		border: var(--minerva-border-w) solid var(--minerva-border);
 		border-radius: var(--minerva-radius);
 		background: var(--minerva-surface);
@@ -140,14 +140,14 @@
 		border-radius: var(--minerva-radius);
 		background: var(--minerva-surface);
 		color: var(--minerva-fg);
-		box-shadow: 0 12px 32px color-mix(in oklch, var(--minerva-fg) 14%, transparent);
+		box-shadow: var(--minerva-shadow-float);
 	}
 
 	.minerva-select-item {
 		display: flex;
 		align-items: center;
 		gap: var(--minerva-space-2);
-		min-height: var(--minerva-control-h); /* ≥44px touch target */
+		min-height: var(--minerva-control-h); /* density token: 44px touch, 36px desktop */
 		padding: 6px 14px;
 		font-size: 14.5px;
 		cursor: pointer;

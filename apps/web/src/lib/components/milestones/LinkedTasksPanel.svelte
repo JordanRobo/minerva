@@ -134,7 +134,7 @@
 		background: var(--minerva-surface);
 		border: var(--minerva-border-w) solid var(--minerva-border);
 		border-radius: var(--minerva-radius);
-		box-shadow: 0 1px 3px color-mix(in oklch, var(--minerva-fg) 6%, transparent);
+		box-shadow: var(--minerva-shadow-panel);
 		padding: var(--minerva-space-5);
 	}
 

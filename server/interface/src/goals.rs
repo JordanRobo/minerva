@@ -9,10 +9,12 @@ use application::assignment::AssignmentService;
 use application::goal_list::GoalListService;
 use application::goal_service::GoalService;
 use application::pagination::{PageRequest, PageRequestError};
-use application::ports::{GoalListFilter, GoalRepository, UserRepository};
+use application::ports::{
+    GoalListFilter, GoalMilestoneRepository, GoalRepository, TaskRepository, UserRepository,
+};
 use application::status_override::StatusOverrideService;
 use chrono::{DateTime, NaiveDate, Utc};
-use domain::{Goal, GoalId, Status, StatusSource, UserId};
+use domain::{Goal, GoalId, Status, StatusSource, UserId, percent_complete};
 use infrastructure::repositories::PostgresGoalRepository;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
@@ -24,8 +26,21 @@ use crate::access::{EditAccess, ViewAccess};
 use crate::error::{
     ApiError, assignment_error_response, repo_error_response, status_override_error_response,
 };
+use crate::goal_progress::{GoalProgress, load_goal_progress};
 use crate::openapi::{StatusDoc, StatusSourceDoc};
 use crate::people::{OwnerRequest, PersonSummary, resolve_summaries};
+
+/// Resolve the progress rollups for the given goals from the two batched
+/// lookups (roadmap 3.17, D23), mapping a repository failure to an API error.
+pub(crate) async fn goal_progress_for(
+    links: &dyn GoalMilestoneRepository,
+    tasks: &dyn TaskRepository,
+    goals: &[Goal],
+) -> Result<GoalProgress, ApiError> {
+    load_goal_progress(links, tasks, goals)
+        .await
+        .map_err(repo_error_response)
+}
 
 /// JSON shape of a goal in responses.
 #[derive(Serialize, ToSchema)]
@@ -47,6 +62,17 @@ pub struct GoalResponse {
     #[schema(value_type = StatusDoc)]
     pub automatic_status: Status,
     pub target_date: Option<NaiveDate>,
+    /// How many milestones the goal links (roadmap 3.17, D23), resolved at
+    /// read time — never stored.
+    pub milestone_count: u32,
+    /// How many tasks sit across the goal's linked milestones and how many are
+    /// done (roadmap 3.17, D23). Read-time only; a milestone shared with other
+    /// goals counts in full here too.
+    pub task_counts: GoalTaskCounts,
+    /// The share of the goal's tasks that are done, as a percentage from 0 to
+    /// 100 (0 with no tasks). Read-time only; D21 keeps the snapshot history
+    /// free of goal percentages.
+    pub percent_complete: u8,
     /// The person the goal is owned by, or null when unowned (D17). A
     /// deactivated owner still appears, with `active` false.
     pub owner: Option<PersonSummary>,
@@ -54,13 +80,28 @@ pub struct GoalResponse {
     pub updated_at: DateTime<Utc>,
 }
 
+/// How many tasks sit across a goal's linked milestones and how many are done
+/// (roadmap 3.17, D23).
+#[derive(Serialize, ToSchema)]
+pub struct GoalTaskCounts {
+    pub total: u32,
+    pub done: u32,
+}
+
 /// Build the response for one goal, looking its owner up in the batch
-/// resolved by [`resolve_summaries`] — one user query per response or page,
-/// never one per row (D17). `pub(crate)` so the goal–milestone link lists
-/// reuse it.
-pub(crate) fn goal_response(goal: &Goal, people: &HashMap<Uuid, PersonSummary>) -> GoalResponse {
+/// resolved by [`resolve_summaries`] and its progress in the batch resolved by
+/// [`load_goal_progress`] — two user/link/lookup queries per response or page,
+/// never one per row (D17, roadmap 3.17). `pub(crate)` so the goal–milestone
+/// link lists reuse it.
+pub(crate) fn goal_response(
+    goal: &Goal,
+    people: &HashMap<Uuid, PersonSummary>,
+    progress: &GoalProgress,
+) -> GoalResponse {
     // The wire shape reports the effective status and where it came
-    // from, plus the automatic value underneath any manual setting.
+    // from, plus the automatic value underneath any manual setting. The
+    // progress figures are summed from the goal's linked milestones (D23).
+    let rollup = progress.rollup(goal.id);
     let mut response = GoalResponse {
         id: goal.id.0,
         title: goal.title.clone(),
@@ -69,6 +110,12 @@ pub(crate) fn goal_response(goal: &Goal, people: &HashMap<Uuid, PersonSummary>) 
         status_source: goal.status_source(),
         automatic_status: goal.status,
         target_date: goal.target_date,
+        milestone_count: rollup.milestone_count,
+        task_counts: GoalTaskCounts {
+            total: rollup.total,
+            done: rollup.done,
+        },
+        percent_complete: (percent_complete(rollup.total, rollup.done) * 100.0).round() as u8,
         owner: None,
         created_at: goal.created_at,
         updated_at: goal.updated_at,
@@ -346,6 +393,8 @@ pub async fn create_goal(
     service: web::Data<GoalService>,
     assignment: web::Data<AssignmentService>,
     users: web::Data<dyn UserRepository>,
+    links: web::Data<dyn GoalMilestoneRepository>,
+    tasks: web::Data<dyn TaskRepository>,
     _access: EditAccess,
     body: web::Json<CreateGoalRequest>,
 ) -> Result<HttpResponse, ApiError> {
@@ -382,7 +431,12 @@ pub async fn create_goal(
             let people = resolve_summaries(users.as_ref(), [goal.owner_id])
                 .await
                 .map_err(repo_error_response)?;
-            Ok(HttpResponse::Created().json(goal_response(&goal, &people)))
+            Ok(HttpResponse::Created().json(goal_response(
+                &goal,
+                &people,
+                &goal_progress_for(links.as_ref(), tasks.as_ref(), std::slice::from_ref(&goal))
+                    .await?,
+            )))
         }
         Err(err) => Err(repo_error_response(err)),
     }
@@ -417,6 +471,8 @@ pub async fn list_goals(
     query: web::Query<GoalListQuery>,
     service: web::Data<GoalListService>,
     users: web::Data<dyn UserRepository>,
+    links: web::Data<dyn GoalMilestoneRepository>,
+    tasks: web::Data<dyn TaskRepository>,
     _access: ViewAccess,
 ) -> Result<HttpResponse, ApiError> {
     let (filter, page_request) = parse_goal_list_query(&query.0)?;
@@ -427,11 +483,13 @@ pub async fn list_goals(
                 resolve_summaries(users.as_ref(), page.items.iter().map(|goal| goal.owner_id))
                     .await
                     .map_err(repo_error_response)?;
+            // Two batched lookups for the whole page's progress (roadmap 3.17, D23).
+            let progress = goal_progress_for(links.as_ref(), tasks.as_ref(), &page.items).await?;
             Ok(HttpResponse::Ok().json(GoalPage {
                 items: page
                     .items
                     .iter()
-                    .map(|goal| goal_response(goal, &people))
+                    .map(|goal| goal_response(goal, &people, &progress))
                     .collect(),
                 total: page.total,
                 limit: page.limit,
@@ -460,6 +518,8 @@ pub async fn list_goals(
 pub async fn get_goal(
     goals: web::Data<PostgresGoalRepository>,
     users: web::Data<dyn UserRepository>,
+    links: web::Data<dyn GoalMilestoneRepository>,
+    tasks: web::Data<dyn TaskRepository>,
     _access: ViewAccess,
     path: web::Path<Uuid>,
 ) -> Result<HttpResponse, ApiError> {
@@ -468,7 +528,12 @@ pub async fn get_goal(
             let people = resolve_summaries(users.as_ref(), [goal.owner_id])
                 .await
                 .map_err(repo_error_response)?;
-            Ok(HttpResponse::Ok().json(goal_response(&goal, &people)))
+            Ok(HttpResponse::Ok().json(goal_response(
+                &goal,
+                &people,
+                &goal_progress_for(links.as_ref(), tasks.as_ref(), std::slice::from_ref(&goal))
+                    .await?,
+            )))
         }
         Ok(None) => Err(ApiError::not_found()),
         Err(err) => Err(repo_error_response(err)),
@@ -497,6 +562,8 @@ pub async fn get_goal(
 pub async fn update_goal(
     goals: web::Data<PostgresGoalRepository>,
     users: web::Data<dyn UserRepository>,
+    links: web::Data<dyn GoalMilestoneRepository>,
+    tasks: web::Data<dyn TaskRepository>,
     _access: EditAccess,
     path: web::Path<Uuid>,
     body: web::Json<GoalRequest>,
@@ -523,7 +590,16 @@ pub async fn update_goal(
                     let people = resolve_summaries(users.as_ref(), [goal.owner_id])
                         .await
                         .map_err(repo_error_response)?;
-                    Ok(HttpResponse::Ok().json(goal_response(&goal, &people)))
+                    Ok(HttpResponse::Ok().json(goal_response(
+                        &goal,
+                        &people,
+                        &goal_progress_for(
+                            links.as_ref(),
+                            tasks.as_ref(),
+                            std::slice::from_ref(&goal),
+                        )
+                        .await?,
+                    )))
                 }
                 Err(err) => Err(repo_error_response(err)),
             }
@@ -584,6 +660,8 @@ pub async fn delete_goal(
 pub async fn set_goal_status_override(
     overrides: web::Data<StatusOverrideService>,
     users: web::Data<dyn UserRepository>,
+    links: web::Data<dyn GoalMilestoneRepository>,
+    tasks: web::Data<dyn TaskRepository>,
     _access: EditAccess,
     path: web::Path<Uuid>,
     body: web::Json<StatusOverrideRequest>,
@@ -596,7 +674,12 @@ pub async fn set_goal_status_override(
             let people = resolve_summaries(users.as_ref(), [goal.owner_id])
                 .await
                 .map_err(repo_error_response)?;
-            Ok(HttpResponse::Ok().json(goal_response(&goal, &people)))
+            Ok(HttpResponse::Ok().json(goal_response(
+                &goal,
+                &people,
+                &goal_progress_for(links.as_ref(), tasks.as_ref(), std::slice::from_ref(&goal))
+                    .await?,
+            )))
         }
         Err(err) => Err(status_override_error_response(err)),
     }
@@ -623,6 +706,8 @@ pub async fn set_goal_status_override(
 pub async fn clear_goal_status_override(
     overrides: web::Data<StatusOverrideService>,
     users: web::Data<dyn UserRepository>,
+    links: web::Data<dyn GoalMilestoneRepository>,
+    tasks: web::Data<dyn TaskRepository>,
     _access: EditAccess,
     path: web::Path<Uuid>,
 ) -> Result<HttpResponse, ApiError> {
@@ -631,7 +716,12 @@ pub async fn clear_goal_status_override(
             let people = resolve_summaries(users.as_ref(), [goal.owner_id])
                 .await
                 .map_err(repo_error_response)?;
-            Ok(HttpResponse::Ok().json(goal_response(&goal, &people)))
+            Ok(HttpResponse::Ok().json(goal_response(
+                &goal,
+                &people,
+                &goal_progress_for(links.as_ref(), tasks.as_ref(), std::slice::from_ref(&goal))
+                    .await?,
+            )))
         }
         Err(err) => Err(status_override_error_response(err)),
     }
@@ -664,6 +754,8 @@ pub async fn clear_goal_status_override(
 pub async fn set_goal_owner(
     assignment: web::Data<AssignmentService>,
     users: web::Data<dyn UserRepository>,
+    links: web::Data<dyn GoalMilestoneRepository>,
+    tasks: web::Data<dyn TaskRepository>,
     _access: EditAccess,
     path: web::Path<Uuid>,
     body: web::Json<OwnerRequest>,
@@ -676,7 +768,12 @@ pub async fn set_goal_owner(
             let people = resolve_summaries(users.as_ref(), [goal.owner_id])
                 .await
                 .map_err(repo_error_response)?;
-            Ok(HttpResponse::Ok().json(goal_response(&goal, &people)))
+            Ok(HttpResponse::Ok().json(goal_response(
+                &goal,
+                &people,
+                &goal_progress_for(links.as_ref(), tasks.as_ref(), std::slice::from_ref(&goal))
+                    .await?,
+            )))
         }
         Err(err) => Err(assignment_error_response(err)),
     }
@@ -702,6 +799,8 @@ pub async fn set_goal_owner(
 pub async fn clear_goal_owner(
     assignment: web::Data<AssignmentService>,
     users: web::Data<dyn UserRepository>,
+    links: web::Data<dyn GoalMilestoneRepository>,
+    tasks: web::Data<dyn TaskRepository>,
     _access: EditAccess,
     path: web::Path<Uuid>,
 ) -> Result<HttpResponse, ApiError> {
@@ -710,7 +809,12 @@ pub async fn clear_goal_owner(
             let people = resolve_summaries(users.as_ref(), [goal.owner_id])
                 .await
                 .map_err(repo_error_response)?;
-            Ok(HttpResponse::Ok().json(goal_response(&goal, &people)))
+            Ok(HttpResponse::Ok().json(goal_response(
+                &goal,
+                &people,
+                &goal_progress_for(links.as_ref(), tasks.as_ref(), std::slice::from_ref(&goal))
+                    .await?,
+            )))
         }
         Err(err) => Err(assignment_error_response(err)),
     }

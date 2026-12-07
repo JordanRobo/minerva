@@ -9,6 +9,7 @@
 	import ErrorState from '#lib/components/states/ErrorState.svelte';
 	import StatusMark from '#lib/components/ui/StatusMark.svelte';
 	import HoldMark from '#lib/components/ui/HoldMark.svelte';
+	import Avatar from '#lib/components/ui/Avatar.svelte';
 	import AddGoalPanel from '#lib/components/goals/AddGoalPanel.svelte';
 	import { apiRequest } from '#lib/api';
 	import { goto } from '$app/navigation';
@@ -211,6 +212,8 @@
 							<th scope="col">Status</th>
 							<th scope="col">Target date</th>
 							<th scope="col">Owner</th>
+							<th scope="col" class="c-miles">Milestones</th>
+							<th scope="col">Progress</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -239,10 +242,31 @@
 								</td>
 								<td data-label="Owner">
 									{#if g.owner}
-										{personLabel(g.owner)}
+										<span class="owner-line"
+											><Avatar name={g.owner.display_name} />{personLabel(g.owner)}</span
+										>
 									{:else}
 										<span class="none">No owner</span>
 									{/if}
+								</td>
+								<td class="c-miles" data-label="Milestones">
+									<span class="fig">{g.milestone_count}</span>
+								</td>
+								<td class="c-prog" data-label="Progress">
+									<!-- Roadmap 3.17: a goal's fill is the sum of its linked
+									     milestones' task counts; a shared milestone counts in
+									     full. Tinted by the effective status. -->
+									<span
+										class="mprog"
+										><span
+											class="fill fill--slim"
+											style={`--pct:${g.percent_complete}%`}
+											data-status={g.status}><span class="fill-bar"></span></span
+										><span class="fig"
+											>{g.task_counts.done} of {g.task_counts.total} -
+											{g.percent_complete}%</span
+										></span
+									>
 								</td>
 							</tr>
 						{/each}
@@ -283,6 +307,8 @@
 	.count {
 		margin: 0 0 var(--minerva-space-3);
 		font-size: 13px;
+		font-weight: 500;
+		line-height: 1;
 		color: var(--minerva-fg-muted);
 	}
 
@@ -312,6 +338,7 @@
 		background: var(--minerva-surface);
 		border: var(--minerva-border-w) solid var(--minerva-border);
 		border-radius: var(--minerva-radius);
+		box-shadow: var(--minerva-shadow-panel);
 		overflow-x: auto;
 	}
 
@@ -332,20 +359,21 @@
 	}
 
 	td {
-		padding: 14px 16px;
+		padding: 8px 12px;
+		height: 44px;
 		border-bottom: var(--minerva-border-w) solid var(--minerva-border);
-		vertical-align: top;
+		vertical-align: middle;
 	}
 
 	tbody tr:last-child td {
 		border-bottom: 0;
 	}
 
-	/* The hand-set hold (DESIGN.md): 13% pen-blue over the panel, the
+	/* The hand-set hold (DESIGN.md): the manual wash token, the
 	   milestones list's manual-row treatment — a person set this status by
 	   hand. */
 	tr.manual {
-		background: color-mix(in oklch, var(--minerva-manual) 13%, transparent);
+		background: var(--minerva-manual-wash);
 	}
 
 	.gname {
@@ -366,10 +394,46 @@
 		gap: 2px;
 	}
 
+	/* The "computed …" reference under a hand-set status — mono, slate, so it
+	   reads as a derived figure rather than the headline. */
 	.computed {
-		font-size: 11.5px;
+		font-size: 12px;
+		font-weight: 500;
 		color: var(--minerva-fg-muted);
 		white-space: nowrap;
+	}
+
+	/* The reinstated Milestones count: a single tabular figure, centred. */
+	.c-miles {
+		text-align: center;
+	}
+
+	.c-miles .fig {
+		display: inline-block;
+	}
+
+	/* The reinstated Progress column: a slim thermo beside the figures (the
+	   base.css .fill system). */
+	.mprog {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		min-width: 132px;
+	}
+
+	.mprog .fill {
+		flex: 1 1 auto;
+		min-width: 56px;
+	}
+
+	.mprog .fig {
+		white-space: nowrap;
+	}
+
+	.owner-line {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
 	}
 
 	.none {
@@ -406,22 +470,35 @@
 		tr {
 			border: var(--minerva-border-w) solid var(--minerva-border);
 			border-radius: var(--minerva-radius);
-			padding: 6px 4px;
-			margin-bottom: 12px;
+			box-shadow: var(--minerva-shadow-panel);
+			padding: 14px;
+			margin-bottom: var(--minerva-space-3);
 		}
 
 		tbody tr:last-child {
 			margin-bottom: 0;
 		}
 
+		/* Card pattern (audit B8): 14px inset, 10px between rows, no fixed
+		   row height — each field row is only as tall as its content. */
 		td {
 			display: flex;
 			align-items: center;
 			justify-content: space-between;
 			flex-wrap: wrap;
 			gap: 4px 12px;
-			padding: 7px 12px;
+			height: auto;
+			padding: 0;
+			margin-bottom: 10px;
 			border-bottom: 0;
+		}
+
+		td:last-child {
+			margin-bottom: 0;
+		}
+
+		.gname {
+			font-size: 15px;
 		}
 
 		td::before {

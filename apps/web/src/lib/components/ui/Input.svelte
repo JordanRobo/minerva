@@ -14,7 +14,7 @@
 	.input {
 		width: 100%;
 		min-height: var(--minerva-control-h);
-		padding: 10px 14px;
+		padding: 0 14px;
 		border: var(--minerva-border-w) solid var(--minerva-border);
 		border-radius: var(--minerva-radius);
 		background: var(--minerva-surface);

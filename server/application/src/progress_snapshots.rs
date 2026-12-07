@@ -502,6 +502,13 @@ mod tests {
                 offset: page.offset,
             })
         }
+
+        async fn milestone_ids_for_goals(
+            &self,
+            goal_ids: &[GoalId],
+        ) -> Result<HashMap<GoalId, Vec<MilestoneId>>, RepositoryError> {
+            Ok(goal_ids.iter().map(|goal| (*goal, Vec::new())).collect())
+        }
     }
 
     fn test_goal(status: Status) -> Goal {

@@ -5,7 +5,7 @@
 
 use actix_web::{HttpResponse, web};
 use application::goal_milestone_links::GoalMilestoneLinkService;
-use application::ports::{TaskRepository, UserRepository};
+use application::ports::{GoalMilestoneRepository, TaskRepository, UserRepository};
 use domain::{GoalId, MilestoneId};
 use serde::Deserialize;
 use serde::de::Deserializer;
@@ -14,7 +14,9 @@ use uuid::Uuid;
 
 use crate::access::{EditAccess, ViewAccess};
 use crate::error::{ApiError, goal_milestone_link_error_response, repo_error_response};
-use crate::goals::{GoalPage, collect_list_query, goal_response, parse_page_request};
+use crate::goals::{
+    GoalPage, collect_list_query, goal_progress_for, goal_response, parse_page_request,
+};
 use crate::milestones::{MilestonePage, milestone_response};
 use crate::people::resolve_summaries;
 
@@ -209,6 +211,8 @@ pub async fn list_goal_milestones(
 pub async fn list_milestone_goals(
     links: web::Data<GoalMilestoneLinkService>,
     users: web::Data<dyn UserRepository>,
+    goal_links: web::Data<dyn GoalMilestoneRepository>,
+    tasks: web::Data<dyn TaskRepository>,
     _access: ViewAccess,
     path: web::Path<Uuid>,
     query: web::Query<LinkListQuery>,
@@ -224,11 +228,14 @@ pub async fn list_milestone_goals(
                 resolve_summaries(users.as_ref(), page.items.iter().map(|goal| goal.owner_id))
                     .await
                     .map_err(repo_error_response)?;
+            // Two batched lookups for the whole page's progress (roadmap 3.17, D23).
+            let progress =
+                goal_progress_for(goal_links.as_ref(), tasks.as_ref(), &page.items).await?;
             Ok(HttpResponse::Ok().json(GoalPage {
                 items: page
                     .items
                     .iter()
-                    .map(|goal| goal_response(goal, &people))
+                    .map(|goal| goal_response(goal, &people, &progress))
                     .collect(),
                 total: page.total,
                 limit: page.limit,

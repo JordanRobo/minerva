@@ -293,8 +293,8 @@ mod tests {
     use application::goal_service::GoalService;
     use application::milestone_list::MilestoneListService;
     use application::ports::{
-        GoalRepository, PasswordHasher, SessionRepository, SessionTokens, SsoGroupRuleRepository,
-        SystemClock, UserRepository,
+        GoalMilestoneRepository, GoalRepository, PasswordHasher, SessionRepository, SessionTokens,
+        SsoGroupRuleRepository, SystemClock, TaskRepository, UserRepository,
     };
     use application::status_computation::{StatusComputationService, StatusRecomputation};
     use chrono::Utc;
@@ -394,6 +394,11 @@ mod tests {
                     Arc::new(PostgresTaskRepository::new(pool.clone())),
                     Arc::new(SystemClock),
                 ));
+            // Goal responses carry read-time progress aggregates (roadmap 3.17).
+            let goal_links: Arc<dyn GoalMilestoneRepository> =
+                Arc::new(PostgresGoalMilestoneRepository::new(pool.clone()));
+            let task_counts: Arc<dyn TaskRepository> =
+                Arc::new(PostgresTaskRepository::new(pool.clone()));
             init_service(
                 App::new()
                     .app_data(web::Data::new(PostgresGoalRepository::new(pool.clone())))
@@ -404,6 +409,8 @@ mod tests {
                         pool.clone(),
                     )))
                     .app_data(web::Data::new(PostgresTaskRepository::new(pool.clone())))
+                    .app_data(web::Data::from(task_counts))
+                    .app_data(web::Data::from(goal_links))
                     .app_data(web::Data::new(PostgresTaskRelationRepository::new(
                         pool.clone(),
                     )))

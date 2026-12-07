@@ -133,7 +133,7 @@
 	.minerva-combobox-input {
 		width: 100%;
 		min-height: var(--minerva-control-h);
-		padding: 10px 44px 10px 14px;
+		padding: 0 44px 0 14px;
 		border: var(--minerva-border-w) solid var(--minerva-border);
 		border-radius: var(--minerva-radius);
 		background: var(--minerva-surface);
@@ -200,14 +200,14 @@
 		border-radius: var(--minerva-radius);
 		background: var(--minerva-surface);
 		color: var(--minerva-fg);
-		box-shadow: 0 12px 32px color-mix(in oklch, var(--minerva-fg) 14%, transparent);
+		box-shadow: var(--minerva-shadow-float);
 	}
 
 	.minerva-combobox-item {
 		display: flex;
 		align-items: center;
 		gap: var(--minerva-space-2);
-		min-height: var(--minerva-control-h); /* ≥44px touch target */
+		min-height: var(--minerva-control-h); /* density token: 44px touch, 36px desktop */
 		padding: 6px 14px;
 		font-size: 14.5px;
 		cursor: pointer;

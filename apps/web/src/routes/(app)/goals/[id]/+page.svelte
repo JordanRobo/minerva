@@ -7,6 +7,7 @@
 	import ErrorState from '#lib/components/states/ErrorState.svelte';
 	import StatusMark from '#lib/components/ui/StatusMark.svelte';
 	import HoldMark from '#lib/components/ui/HoldMark.svelte';
+	import Avatar from '#lib/components/ui/Avatar.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
@@ -38,8 +39,9 @@
 	// counter, panels that fail only inside themselves, dirty-form navigation
 	// veto. Read-only users get exactly the 4.4 step 2 page — nothing editable in
 	// the DOM. There is no status field in the edit form (D19); the manual
-	// override is the shared StatusOverrideControl in the Details Status row
-	// (roadmap 4.4 step 3), hidden while editing so a dirty form never races it.
+	// override is the shared StatusOverrideControl on the handset strip above
+	// the grid (roadmap 4.4 step 3, restyled per audit B6), hidden while editing
+	// so a dirty form never races it.
 	// Step 6 adds delete: a ConfirmDialog at the foot of the Details panel whose
 	// consequences come from LIVE verification of the database (goal_milestones
 	// and progress_snapshots cascade with the goal; the milestones themselves and
@@ -442,51 +444,81 @@
 	     4.3 fix-forward rule). -->
 	<ErrorState level={2} title="Couldn't load this goal" onretry={() => load(params.id)} />
 {:else if goal}
-	<!-- DOM order is the mobile layout (details above everything); at 900px
-	     grid-template-areas swaps them into two columns (the milestone detail's
-	     shape: main column + fixed 320px details). -->
+	<!-- The handset strip (audit B6): the manual-status explanation and the
+	     shared override control, above the grid — the pen wash only ever when
+	     the status is actually hand-set. Edit roles always carry the control
+	     (hidden while editing, the same one-writer rule as before); Read-only
+	     sees the strip only when there is a hold to explain. -->
+	{#if goal.status_source === 'manual' || (canEdit && !editing)}
+		<div class="handset" class:manual={goal.status_source === 'manual'}>
+			{#if goal.status_source === 'manual'}
+				<HoldMark />
+				<span class="handset-txt">
+					Manually set to <b>{statusLabel(goal.status)}</b>
+					<span class="computed fig">· computed: {statusLabel(goal.automatic_status)}</span>
+				</span>
+			{:else}
+				<span class="handset-txt">Status is computed from its milestones.</span>
+			{/if}
+			{#if canEdit && !editing}
+				<div class="handset-actions">
+					<StatusOverrideControl
+						kind="goal"
+						id={goal.id}
+						status={goal.status}
+						statusSource={goal.status_source}
+						automaticStatus={goal.automatic_status}
+						title={goal.title}
+						disabled={saving || pickerPending || linkBusy}
+						bind:busy={overrideBusy}
+						onchange={(g) => {
+							goal = g as Goal;
+							// The response carries the owner as it stands now; keep
+							// the picker in step (the save's rule).
+							syncOwner();
+						}}
+						onmissing={() => {
+							goal = null;
+							notFound = true;
+							exitEdit();
+						}}
+					/>
+				</div>
+			{/if}
+		</div>
+	{/if}
+
+	<!-- "The fill" (roadmap 3.17, D23): the goal's headline progress, summed
+	     over its linked milestones, above the panel grid. -->
+	<div class="headline-fill">
+		<span class="eyebrow">The fill</span>
+		<div class="headline-bar">
+			<span
+				class="fill fill--head"
+				style={`--pct:${goal.percent_complete}%`}
+				data-status={goal.status}><span class="fill-bar"></span></span
+			><span class="fig headline-fig"
+				>{goal.task_counts.done} of {goal.task_counts.total} tasks -
+				{goal.percent_complete}%</span
+			>
+		</div>
+	</div>
+
+	<!-- DOM order is the mobile layout (details first, description, milestones);
+	     at 900px grid-template-areas places Milestones in the wide main column
+	     and Description + Details in the fixed 320px aside (roadmap 4.4 restyle). -->
 	<div class="detail">
 		<aside class="panel details" aria-labelledby="goal-details-heading">
 			<h2 id="goal-details-heading">Details</h2>
+			<div class="panel-body">
 			<dl>
-				<div class="row" class:manual={goal.status_source === 'manual'}>
+				<div class="row">
 					<dt>Status</dt>
 					<dd>
 						<span class="status-line">
 							<StatusMark status={goal.status} />
 							{#if goal.status_source === 'manual'}<HoldMark />{/if}
 						</span>
-						{#if goal.status_source === 'manual'}
-							<p class="hold-sentence">
-								Set by hand. The computed status is {statusLabel(goal.automatic_status)}.
-							</p>
-						{/if}
-						{#if canEdit && !editing}
-							<!-- Hidden while editing (like Delete on the milestone page): the
-							     override form and the edit form must never be in flight
-							     together. -->
-							<StatusOverrideControl
-								kind="goal"
-								id={goal.id}
-								status={goal.status}
-								statusSource={goal.status_source}
-								automaticStatus={goal.automatic_status}
-								title={goal.title}
-								disabled={saving || pickerPending || linkBusy}
-								bind:busy={overrideBusy}
-								onchange={(g) => {
-									goal = g as Goal;
-									// The response carries the owner as it stands now; keep
-									// the picker in step (the save's rule).
-									syncOwner();
-								}}
-								onmissing={() => {
-									goal = null;
-									notFound = true;
-									exitEdit();
-								}}
-							/>
-						{/if}
 					</dd>
 				</div>
 				<div class="row">
@@ -524,16 +556,21 @@
 									<Button variant="secondary" onclick={loadPeople}>Try again</Button>
 								</div>
 							{:else}
-								<Select
-									id="goal-owner"
-									bind:value={ownerValue}
-									options={ownerOptions}
-									disabled={pickerPending || saving || overrideBusy || linkBusy}
-									onchange={onOwnerPick}
-								/>
+								<div class="owner-line">
+									{#if goal.owner}<Avatar name={goal.owner.display_name} />{:else}<span class="avatar-spacer" aria-hidden="true"></span>{/if}
+									<Select
+										id="goal-owner"
+										bind:value={ownerValue}
+										options={ownerOptions}
+										disabled={pickerPending || saving || overrideBusy || linkBusy}
+										onchange={onOwnerPick}
+									/>
+								</div>
 							{/if}
 						{:else if goal.owner}
-							{personLabel(goal.owner)}
+							<span class="owner-line"
+								><Avatar name={goal.owner.display_name} />{personLabel(goal.owner)}</span
+							>
 						{:else}
 							<span class="none">No owner</span>
 						{/if}
@@ -565,10 +602,12 @@
 					</Button>
 				</div>
 			{/if}
+			</div>
 		</aside>
 
 		<section class="panel description-panel" aria-labelledby="goal-description-heading">
 			<h2 id="goal-description-heading">{editing ? 'Edit goal' : 'Description'}</h2>
+			<div class="panel-body">
 			{#if editing}
 				<div class="edit-form">
 					<Field
@@ -595,6 +634,7 @@
 			{:else}
 				<p class="none">No description</p>
 			{/if}
+			</div>
 		</section>
 
 		<div class="linked-milestones">
@@ -670,18 +710,19 @@
 	.detail {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
-		gap: var(--minerva-space-4);
+		gap: 20px;
 		align-items: start;
 	}
 
 	@media (min-width: 900px) {
-		/* Description + linked milestones take the main column; details is a
-		   fixed-width side panel. minmax(0, …) keeps long text from widening
-		   the grid past the viewport (the board's min-width: 0 lesson). */
+		/* Milestones take the wide main column; Description + Details share the
+		   fixed 320px aside (Description above Details). minmax(0, …) keeps long
+		   text from widening the grid past the viewport (the board's min-width:
+		   0 lesson). */
 		.detail {
 			grid-template-columns: minmax(0, 1fr) 320px;
 			grid-template-areas:
-				'description details'
+				'milestones description'
 				'milestones details';
 		}
 
@@ -703,17 +744,56 @@
 		background: var(--minerva-surface);
 		border: var(--minerva-border-w) solid var(--minerva-border);
 		border-radius: var(--minerva-radius);
-		box-shadow: 0 1px 3px color-mix(in oklch, var(--minerva-fg) 6%, transparent);
-		padding: var(--minerva-space-5);
+		box-shadow: var(--minerva-shadow-panel);
 	}
 
+	/* Head bar (audit B7): the heading wears a full-width bordered bar; the
+	   content sits in its own padded body. */
 	.panel h2 {
 		margin: 0;
-		font-size: 17px;
+		padding: 12px 16px;
+		border-bottom: var(--minerva-border-w) solid var(--minerva-border);
+		font-size: 16px;
+	}
+
+	.panel-body {
+		padding: var(--minerva-space-4);
+	}
+
+	/* "The fill" headline bar (roadmap 3.17): eyebrow, the tall thermo, figures. */
+	.headline-fill {
+		margin-bottom: var(--minerva-space-5);
+	}
+
+	.headline-fill .eyebrow {
+		font-size: 11px;
+		font-weight: 600;
+		text-transform: uppercase;
+		letter-spacing: 0.1em;
+		color: var(--minerva-fg-muted);
+	}
+
+	.headline-bar {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		margin-top: 8px;
+		max-width: 520px;
+	}
+
+	.headline-bar .fill {
+		flex: 1 1 auto;
+		min-width: 120px;
+	}
+
+	.headline-fig {
+		font-size: 15px;
+		font-weight: 600;
+		white-space: nowrap;
 	}
 
 	.description-panel p {
-		margin: var(--minerva-space-3) 0 0;
+		margin: 0;
 	}
 
 	/* Line breaks kept, long lines wrapped — plain text only. */
@@ -727,7 +807,7 @@
 	}
 
 	dl {
-		margin: var(--minerva-space-3) 0 0;
+		margin: 0;
 		display: grid;
 		gap: var(--minerva-space-3);
 	}
@@ -737,7 +817,7 @@
 		font-size: 11px;
 		font-weight: 600;
 		text-transform: uppercase;
-		letter-spacing: 0.08em;
+		letter-spacing: 0.1em;
 		color: var(--minerva-fg-muted);
 	}
 
@@ -747,24 +827,10 @@
 		min-width: 0;
 	}
 
-	/* The hand-set hold (DESIGN.md): the list's 13% pen-blue over the row
-	   that carries it — a person set this status by hand. */
-	.row.manual {
-		background: color-mix(in oklch, var(--minerva-manual) 13%, transparent);
-		border-radius: var(--minerva-radius);
-		padding: 10px 12px;
-	}
-
 	.status-line {
 		display: inline-flex;
 		align-items: center;
 		gap: var(--minerva-space-3);
-	}
-
-	.hold-sentence {
-		margin: 6px 0 0;
-		font-size: 13.5px;
-		color: var(--minerva-fg-muted);
 	}
 
 	/* Picker loading/retry states in the details rows (the AddTaskPanel
@@ -791,7 +857,6 @@
 	.edit-form {
 		display: grid;
 		gap: var(--minerva-space-4);
-		margin-top: var(--minerva-space-3);
 	}
 
 	/* The clear action row under the panels while editing. */
@@ -819,6 +884,65 @@
 
 	.notices {
 		margin-bottom: var(--minerva-space-4);
+	}
+
+	/* The handset strip (audit B6): manual explanation + override control.
+	   Pen wash only when the status is actually hand-set — a computed goal's
+	   strip is a plain surface bar. */
+	.handset {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		flex-wrap: wrap;
+		padding: 10px 14px;
+		margin-bottom: var(--minerva-space-4);
+		border-radius: var(--minerva-radius);
+		background: var(--minerva-surface);
+		border: var(--minerva-border-w) solid var(--minerva-border);
+	}
+
+	.handset.manual {
+		background: var(--minerva-manual-wash);
+		border-color: transparent;
+	}
+
+	.handset-txt {
+		font-size: 13.5px;
+	}
+
+	.handset-txt b {
+		font-weight: 700;
+	}
+
+	.handset .computed {
+		font-size: 12px;
+		font-weight: 500;
+		color: var(--minerva-fg-muted);
+	}
+
+	.handset-actions {
+		margin-left: auto;
+		display: flex;
+		align-items: center;
+		gap: 10px;
+	}
+
+	.owner-line {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+	}
+
+	.owner-line > :last-child {
+		flex: 1 1 auto;
+		min-width: 0;
+	}
+
+	.avatar-spacer {
+		width: 24px;
+		height: 24px;
+		flex: 0 0 auto;
 	}
 
 	/* The destructive foot of the Details panel: a full-width hairline sets it

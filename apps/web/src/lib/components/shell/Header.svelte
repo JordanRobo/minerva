@@ -3,6 +3,7 @@
 	import Icon from '#lib/components/icons/Icon.svelte';
 	import { roleLabel } from '#lib/nav';
 	import type { CurrentUser } from '#lib/server/api';
+	import Avatar from '#lib/components/ui/Avatar.svelte';
 	import Wordmark from './Wordmark.svelte';
 	import ThemeToggle from './ThemeToggle.svelte';
 
@@ -11,19 +12,18 @@
 	// desktop, the avatar button that opens the mobile sheet below 900px.
 	let {
 		user,
-		initials,
 		signOutError,
 		onOpenSheet,
 		onSignOut
 	}: {
 		user: CurrentUser;
-		initials: string;
 		signOutError: string | null;
 		onOpenSheet: () => void;
 		onSignOut: () => void;
 	} = $props();
 
 	const name = $derived(user.display_name || user.email);
+	const avatarName = $derived(user.display_name.trim() || user.email);
 </script>
 
 <header class="header">
@@ -39,7 +39,7 @@
 			<Popover.Trigger>
 				{#snippet child({ props })}
 					<button class="userchip" {...props}>
-						<span class="avatar" aria-hidden="true">{initials}</span>
+						<Avatar name={avatarName} size={30} />
 						<span class="uchip-text">
 							<span class="uchip-name">{name}</span>
 							<span class="uchip-role">{roleLabel(user.role)}</span>
@@ -80,7 +80,7 @@
 	<!-- Below 900px the chip gives way to the avatar button that opens the
 	     bottom sheet (UserSheet). -->
 	<button class="avatar-btn" type="button" aria-label="Account menu" onclick={onOpenSheet}>
-		<span class="avatar" aria-hidden="true">{initials}</span>
+		<Avatar name={avatarName} size={30} />
 	</button>
 </header>
 
@@ -117,20 +117,6 @@
 		background: color-mix(in oklch, var(--minerva-fg) 6%, transparent);
 	}
 
-	.avatar {
-		width: 30px;
-		height: 30px;
-		flex: 0 0 auto;
-		border-radius: 50%;
-		display: grid;
-		place-items: center;
-		border: var(--minerva-border-w) solid var(--minerva-border);
-		background: color-mix(in oklch, var(--minerva-accent) 14%, transparent);
-		font-size: 11px;
-		font-weight: 600;
-		color: var(--minerva-accent);
-	}
-
 	.uchip-text {
 		min-width: 0;
 	}
@@ -163,7 +149,7 @@
 		background: var(--minerva-surface);
 		border: var(--minerva-border-w) solid var(--minerva-border);
 		border-radius: var(--minerva-radius);
-		box-shadow: 0 12px 32px color-mix(in oklch, var(--minerva-fg) 14%, transparent);
+		box-shadow: var(--minerva-shadow-float);
 		padding: var(--minerva-space-2);
 	}
 
@@ -223,10 +209,12 @@
 		margin: 0;
 	}
 
+	/* Icon-only control: keeps the 44px touch square at desktop density,
+	   where the token itself drops to 36px. */
 	.avatar-btn {
 		margin-left: auto;
-		width: var(--minerva-control-h);
-		height: var(--minerva-control-h);
+		width: 44px;
+		height: 44px;
 		display: grid;
 		place-items: center;
 		border-radius: 50%;

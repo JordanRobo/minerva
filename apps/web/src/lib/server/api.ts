@@ -250,6 +250,11 @@ export interface Goal {
 	status_source: StatusSource;
 	target_date: string | null;
 	owner: PersonSummary | null;
+	// Read-time progress rollup (roadmap 3.17, D23), added to every goal
+	// response: a milestone shared across goals counts in full under each.
+	percent_complete: number;
+	task_counts: TaskCounts;
+	milestone_count: number;
 	created_at: string;
 	updated_at: string;
 }

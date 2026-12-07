@@ -44,6 +44,7 @@
 		background: var(--minerva-surface);
 		border: var(--minerva-border-w) solid var(--minerva-border);
 		border-radius: var(--minerva-radius);
+		box-shadow: var(--minerva-shadow-panel);
 		text-align: center;
 	}
 

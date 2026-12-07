@@ -1,5 +1,7 @@
 //! Persistence port for the goal–milestone relation.
 
+use std::collections::HashMap;
+
 use domain::{Goal, GoalId, GoalMilestone, Milestone, MilestoneId};
 
 use crate::pagination::{Page, PageRequest};
@@ -45,4 +47,13 @@ pub trait GoalMilestoneRepository: Send + Sync {
         milestone_id: MilestoneId,
         page: &PageRequest,
     ) -> Result<Page<Goal>, RepositoryError>;
+
+    /// The milestone ids linked to each of the given goals, in ONE query
+    /// (roadmap 3.17, D23): every requested goal is a key, with an empty vec
+    /// when it links nothing; empty input answers an empty map. Order within a
+    /// goal's vec is unspecified — the only caller sums task counts.
+    async fn milestone_ids_for_goals(
+        &self,
+        goal_ids: &[GoalId],
+    ) -> Result<HashMap<GoalId, Vec<MilestoneId>>, RepositoryError>;
 }

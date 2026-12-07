@@ -55,7 +55,19 @@
 	--minerva-space-6: 24px;
 	--minerva-space-7: 32px;
 	--minerva-space-8: 48px;
+	/* Control density (audit A1): 44px touch height everywhere; 36px from the
+	   desktop breakpoint up (see the override below the :root block). */
 	--minerva-control-h: 44px;
+
+	/* The two-entry shadow vocabulary (DESIGN.md), one home each: panel — the
+	   hairline lift under resting cards, tables and board columns; float — the
+	   soft shadow of dialogs, popovers, menus, sheets and listboxes. */
+	--minerva-shadow-panel: 0 1px 3px color-mix(in oklch, var(--minerva-fg) 6%, transparent);
+	--minerva-shadow-float: 0 12px 32px color-mix(in oklch, var(--minerva-fg) 14%, transparent);
+
+	/* The hand-set row wash — pen over the panel card. One home for the
+	   signature instead of per-component color-mix() copies (audit A3). */
+	--minerva-manual-wash: color-mix(in oklch, var(--minerva-manual) 10%, var(--minerva-surface));
 
 	/* Motion */
 	--minerva-motion-fast: 0.1s;
@@ -84,4 +96,13 @@
 
 	--minerva-manual: #7ea6e8;
 	--minerva-error-text: color-mix(in oklch, var(--minerva-status-off-track) 65%, var(--minerva-fg));
+	--minerva-manual-wash: color-mix(in oklch, var(--minerva-manual) 13%, var(--minerva-surface));
+}
+
+/* Desktop density (audit A1): controls tighten to 36px from the app's one
+   breakpoint up; below it every control keeps the 44px touch target. */
+@media (min-width: 900px) {
+	:root {
+		--minerva-control-h: 36px;
+	}
 }

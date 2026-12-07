@@ -17,6 +17,7 @@
 	import BoardColumn from '#lib/components/board/BoardColumn.svelte';
 	import StatusMark from '#lib/components/ui/StatusMark.svelte';
 	import HoldMark from '#lib/components/ui/HoldMark.svelte';
+	import Avatar from '#lib/components/ui/Avatar.svelte';
 	import type { Task } from '#lib/server/api';
 	import { can } from '#lib/permissions';
 	import type { PageProps } from './$types';
@@ -193,6 +194,21 @@
 		<span><HoldMark /> <StatusMark status="at_risk" /></span>
 		<span><HoldMark /> <StatusMark status="off_track" /></span>
 		<span><HoldMark /> <StatusMark status="complete" /></span>
+	</div>
+</section>
+
+<section class="section">
+	<h2>Avatar</h2>
+	<p class="demo-note">
+		The person mark (audit A5): initials drawn from a display name (two words → first + last initial, one word → first two letters) in a solid
+		accent circle with on-accent mono ink, at the two shared sizes 24 and 30. Decorative — the name beside it carries the meaning; the header's
+		user chip uses the 30px mark. Check both sizes against light and dark.
+	</p>
+	<div class="row">
+		<Avatar name="Ada Lovelace" size={24} />
+		<Avatar name="Ada Lovelace" size={30} />
+		<Avatar name="Grace Brewster Murray Hopper" size={24} />
+		<Avatar name="Katherine" size={24} />
 	</div>
 </section>
 
@@ -614,7 +630,7 @@
 		background: var(--minerva-surface);
 		border: var(--minerva-border-w) solid var(--minerva-border);
 		border-radius: var(--minerva-radius);
-		box-shadow: 0 12px 32px color-mix(in oklch, var(--minerva-fg) 14%, transparent);
+		box-shadow: var(--minerva-shadow-float);
 		padding: var(--minerva-space-3);
 	}
 

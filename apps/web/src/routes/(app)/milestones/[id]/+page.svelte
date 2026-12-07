@@ -689,7 +689,7 @@
 		background: var(--minerva-surface);
 		border: var(--minerva-border-w) solid var(--minerva-border);
 		border-radius: var(--minerva-radius);
-		box-shadow: 0 1px 3px color-mix(in oklch, var(--minerva-fg) 6%, transparent);
+		box-shadow: var(--minerva-shadow-panel);
 		padding: var(--minerva-space-5);
 	}
 
@@ -733,10 +733,10 @@
 		min-width: 0;
 	}
 
-	/* The hand-set hold (DESIGN.md): the list's 13% pen-blue over the row that
+	/* The hand-set hold (DESIGN.md): the manual wash token over the row that
 	   carries it — a person set this status by hand. */
 	.row.manual {
-		background: color-mix(in oklch, var(--minerva-manual) 13%, transparent);
+		background: var(--minerva-manual-wash);
 		border-radius: var(--minerva-radius);
 		padding: 10px 12px;
 	}
