@@ -105,7 +105,9 @@ route group; signed-out screens live in the `(auth)` route group
   ConfirmDialog, LinkDialog, SidePanel, PageHeader, Banner, Skeleton,
   PageSkeleton, StatusMark — the Status Square & Label signature (a solid
   10×10 square in the status hue beside an ink small-caps label, never
-  coloured text), HoldMark — the Alert-Hold amber "set by hand" square),
+  coloured text), HoldMark — the Alert-Hold amber "set by hand" square,
+  Avatar — the 24px initials chip (a solid accent circle with on-accent
+  mono initials, rendered muted when the person is deactivated),
   `states/` (StateCard, EmptyState, ErrorState, AccessDenied, RouteError),
   `board/` (BoardColumn — one task-board column: its cards, their Move
   menus and the drag zone; AddTaskPanel — the create-task form in a
@@ -123,7 +125,12 @@ route group; signed-out screens live in the `(auth)` route group
   UI Tabs, each card's move menu is Bits UI DropdownMenu and the dividers
   are Bits UI Separator —
   all styled with CSS on the `--minerva-*` tokens (shared floating chrome
-  in `src/lib/styles/dialogs.css`); custom components remain only where no
+  in `src/lib/styles/dialogs.css`); the shared control height is one
+  responsive density token `--minerva-control-h` — 44px by default (the
+  touch target), 36px from the 900px breakpoint up — and the hand-set
+  signature, panel depth and overlay depth are tokens too
+  (`--minerva-manual-wash`, `--minerva-shadow-panel`, `--minerva-shadow-float`)
+  rather than per-page `color-mix()`/`box-shadow` literals; custom components remain only where no
   primitive exists (Input, Textarea, FormAlert, Banner, PageHeader,
   Skeletons, the states family, Icon, shell layout and nav). `Button` renders an `<a>`
   when given an `href`, else a `<button type="button">`; a disabled link is
@@ -1162,7 +1169,14 @@ corrected by the next tick.
 `automatic_status`, the stored computed value even while an override is
 active. Milestone responses additionally carry `task_counts: {total, done}`
 and `percent_complete` (0–100), resolved with one batched counts lookup per
-response or page, like person summaries. The automatic status is no longer
+response or page, like person summaries. Goal responses (roadmap 3.17, D23)
+additionally carry `milestone_count` (u32), `task_counts: {total, done}` and
+`percent_complete` (0–100) as READ-TIME rollups over the goal's linked
+milestones — a goal's progress is the sum of its milestones' task counts, a
+milestone shared across goals counting in full under each — resolved with
+exactly two lookups per response or page (`milestone_ids_for_goals`, then one
+`task_counts_for_milestones` over the deduplicated union), never stored or
+snapshotted. The automatic status is no longer
 client-writable: the create and update request bodies have no `status` field,
 and because those DTOs derive `Deserialize` without `deny_unknown_fields`, a
 `status` sent by a client is silently ignored rather than rejected. New goals
