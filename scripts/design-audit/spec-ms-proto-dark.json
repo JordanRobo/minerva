@@ -1,0 +1,181 @@
+[
+  {
+    "label": "title",
+    "selector": ".dark .page-title",
+    "props": [
+      "fontSize",
+      "fontWeight",
+      "letterSpacing",
+      "lineHeight",
+      "color"
+    ]
+  },
+  {
+    "label": "countline",
+    "selector": ".dark .count-line",
+    "props": [
+      "fontSize",
+      "fontWeight",
+      "color",
+      "margin"
+    ]
+  },
+  {
+    "label": "search",
+    "selector": ".dark .searchwrap input",
+    "props": [
+      "height",
+      "fontSize",
+      "borderRadius",
+      "border",
+      "backgroundColor",
+      "paddingLeft"
+    ]
+  },
+  {
+    "label": "picker",
+    "selector": ".dark select.picker",
+    "props": [
+      "height",
+      "fontSize",
+      "borderRadius",
+      "border"
+    ]
+  },
+  {
+    "label": "btnPrimary",
+    "selector": ".dark .btn.btn-primary",
+    "props": [
+      "height",
+      "fontSize",
+      "fontWeight",
+      "padding",
+      "borderRadius",
+      "backgroundColor",
+      "color"
+    ]
+  },
+  {
+    "label": "rowTitle",
+    "selector": ".dark .g-title",
+    "props": [
+      "fontSize",
+      "fontWeight",
+      "color"
+    ]
+  },
+  {
+    "label": "dot",
+    "selector": ".dark .status .dot",
+    "props": [
+      "width",
+      "height",
+      "borderRadius",
+      "backgroundColor"
+    ]
+  },
+  {
+    "label": "lbl",
+    "selector": ".dark .status .lbl",
+    "props": [
+      "fontSize",
+      "fontWeight",
+      "letterSpacing",
+      "color"
+    ]
+  },
+  {
+    "label": "thermo",
+    "selector": ".dark .thermo",
+    "props": [
+      "width",
+      "height",
+      "backgroundColor",
+      "borderRadius"
+    ]
+  },
+  {
+    "label": "thermoFill",
+    "selector": ".dark .thermo i",
+    "props": [
+      "height",
+      "backgroundColor"
+    ]
+  },
+  {
+    "label": "num",
+    "selector": ".dark .thermo-pair .num",
+    "props": [
+      "fontSize",
+      "color",
+      "fontVariantNumeric"
+    ]
+  },
+  {
+    "label": "avatar",
+    "selector": ".dark .owner .avatar",
+    "props": [
+      "width",
+      "height",
+      "fontSize",
+      "borderRadius",
+      "backgroundColor",
+      "color"
+    ]
+  },
+  {
+    "label": "handRow",
+    "selector": ".dark tr.hand",
+    "props": [
+      "backgroundColor"
+    ]
+  },
+  {
+    "label": "computed",
+    "selector": ".dark .computed",
+    "props": [
+      "fontSize",
+      "color"
+    ]
+  },
+  {
+    "label": "panel",
+    "selector": ".dark .panel",
+    "props": [
+      "backgroundColor",
+      "border",
+      "borderRadius",
+      "boxShadow"
+    ]
+  },
+  {
+    "label": "panelHead",
+    "selector": ".dark .panel-head h2",
+    "props": [
+      "fontSize",
+      "fontWeight",
+      "letterSpacing",
+      "color"
+    ]
+  },
+  {
+    "label": "taskRow",
+    "selector": ".dark .task-row",
+    "props": [
+      "height",
+      "borderBottom",
+      "fontSize"
+    ]
+  },
+  {
+    "label": "badge",
+    "selector": ".dark .badge",
+    "props": [
+      "fontSize",
+      "padding",
+      "borderRadius",
+      "backgroundColor",
+      "color"
+    ]
+  }
+]

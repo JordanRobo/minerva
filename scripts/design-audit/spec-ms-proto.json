@@ -1,0 +1,20 @@
+[
+ {"label":"title","selector":".page-title","props":["fontSize","fontWeight","letterSpacing","lineHeight","color"]},
+ {"label":"countline","selector":".count-line","props":["fontSize","fontWeight","color","margin"]},
+ {"label":"search","selector":".searchwrap input","props":["height","fontSize","borderRadius","border","backgroundColor","paddingLeft"]},
+ {"label":"picker","selector":"select.picker","props":["height","fontSize","borderRadius","border"]},
+ {"label":"btnPrimary","selector":".btn.btn-primary","props":["height","fontSize","fontWeight","padding","borderRadius","backgroundColor","color"]},
+ {"label":"rowTitle","selector":".g-title","props":["fontSize","fontWeight","color"]},
+ {"label":"dot","selector":".status .dot","props":["width","height","borderRadius","backgroundColor"]},
+ {"label":"lbl","selector":".status .lbl","props":["fontSize","fontWeight","letterSpacing","color"]},
+ {"label":"thermo","selector":".thermo","props":["width","height","backgroundColor","borderRadius"]},
+ {"label":"thermoFill","selector":".thermo i","props":["height","backgroundColor"]},
+ {"label":"num","selector":".thermo-pair .num","props":["fontSize","color","fontVariantNumeric"]},
+ {"label":"avatar","selector":".owner .avatar","props":["width","height","fontSize","borderRadius","backgroundColor","color"]},
+ {"label":"handRow","selector":"tr.hand","props":["backgroundColor"]},
+ {"label":"computed","selector":".computed","props":["fontSize","color"]},
+ {"label":"panel","selector":".panel","props":["backgroundColor","border","borderRadius","boxShadow"]},
+ {"label":"panelHead","selector":".panel-head h2","props":["fontSize","fontWeight","letterSpacing","color"]},
+ {"label":"taskRow","selector":".task-row","props":["height","borderBottom","fontSize"]},
+ {"label":"badge","selector":".badge","props":["fontSize","padding","borderRadius","backgroundColor","color"]}
+]
