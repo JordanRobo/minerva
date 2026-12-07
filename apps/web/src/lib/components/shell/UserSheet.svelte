@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { Dialog, Separator } from 'bits-ui';
-	import Icon from '$lib/components/icons/Icon.svelte';
-	import { adminEntry, roleLabel } from '$lib/nav';
+	import Icon from '#lib/components/icons/Icon.svelte';
+	import { adminEntry, roleLabel } from '#lib/nav';
 	import ThemeToggle from './ThemeToggle.svelte';
-	import type { CurrentUser } from '$lib/server/api';
+	import type { CurrentUser } from '#lib/server/api';
 
 	// Mobile bottom sheet on Bits UI Dialog (D18): the primitive brings the
 	// focus trap, Escape, outside-click and focus return to the trigger — no
@@ -108,7 +108,7 @@
 		border-radius: var(--minerva-radius) var(--minerva-radius) 0 0;
 		background: var(--minerva-surface);
 		color: var(--minerva-fg);
-		box-shadow: 0 12px 32px color-mix(in oklch, var(--minerva-fg) 14%, transparent);
+		box-shadow: var(--minerva-shadow-float);
 		padding: var(--minerva-space-2) var(--minerva-space-4)
 			calc(var(--minerva-space-4) + env(safe-area-inset-bottom));
 	}

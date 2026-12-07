@@ -5,10 +5,13 @@ use application::ports::{GoalMilestoneRepository, RepositoryError};
 use diesel::prelude::*;
 use domain::{Goal, GoalId, GoalMilestone, Milestone, MilestoneId};
 
+use std::collections::HashMap;
+
 use crate::db::{PgPool, run_on_postgres};
 use crate::error::map_diesel_error;
 use crate::repositories::mapping::{GoalRow, MilestoneRow, goal_from_row, milestone_from_row};
 use crate::schema::{goal_milestones, goals, milestones};
+use uuid::Uuid;
 
 /// [`GoalMilestoneRepository`] backed by Postgres through Diesel.
 pub struct PostgresGoalMilestoneRepository {
@@ -247,6 +250,37 @@ impl GoalMilestoneRepository for PostgresGoalMilestoneRepository {
                 limit: page.limit,
                 offset: page.offset,
             })
+        })
+        .await
+    }
+
+    async fn milestone_ids_for_goals(
+        &self,
+        goal_ids: &[GoalId],
+    ) -> Result<HashMap<GoalId, Vec<MilestoneId>>, RepositoryError> {
+        if goal_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let pool = self.pool.clone();
+        let seed: Vec<GoalId> = goal_ids.to_vec();
+        let ids: Vec<Uuid> = seed.iter().map(|goal| goal.0).collect();
+        run_on_postgres(pool, move |conn| {
+            let rows: Vec<(Uuid, Uuid)> = goal_milestones::table
+                .filter(goal_milestones::goal_id.eq_any(&ids))
+                .select((goal_milestones::goal_id, goal_milestones::milestone_id))
+                .load(conn)
+                .map_err(map_diesel_error)?;
+            // Seed every requested goal with an empty vec so a goal that links
+            // nothing is still present (roadmap 3.17, D23).
+            let mut grouped: HashMap<GoalId, Vec<MilestoneId>> =
+                seed.into_iter().map(|goal| (goal, Vec::new())).collect();
+            for (goal_id, milestone_id) in rows {
+                grouped
+                    .entry(GoalId(goal_id))
+                    .or_default()
+                    .push(MilestoneId(milestone_id));
+            }
+            Ok(grouped)
         })
         .await
     }

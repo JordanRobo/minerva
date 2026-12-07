@@ -6,10 +6,10 @@
 	import Select from '../ui/Select.svelte';
 	import Button from '../ui/Button.svelte';
 	import FormAlert from '../ui/FormAlert.svelte';
-	import { apiRequest } from '$lib/api';
-	import type { Milestone, PersonSummary } from '$lib/server/api';
-	import { dateValidationError } from '$lib/task-form';
-	import { milestoneTitleValidationError, milestoneCreateErrorMessage } from '$lib/milestone-form';
+	import { apiRequest } from '#lib/api';
+	import type { Milestone, PersonSummary } from '#lib/server/api';
+	import { dateValidationError } from '#lib/task-form';
+	import { milestoneTitleValidationError, milestoneCreateErrorMessage } from '#lib/milestone-form';
 
 	// Roadmap 4.7 step 1: the milestone create form in a SidePanel, modelled on
 	// board/AddTaskPanel. There is no status field — the server computes it

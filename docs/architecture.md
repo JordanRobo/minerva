@@ -55,9 +55,7 @@ over the internal service URL, not the public origin: `apiFetch`
 incoming request's `Cookie` header — SvelteKit's automatic cookie forwarding
 does not apply to a foreign URL — and its `Set-Cookie` is never copied back
 to the browser; sign-in and sign-out are the browser's job, calling
-`/api/*` through the proxy. `ORIGIN` tells the adapter-node server its
-public origin (without it SvelteKit rejects form-action POSTs as cross-site),
-and `server.web_base_url` is that same public origin, so absolute URLs
+`/api/*` through the proxy. `server.web_base_url` is the public origin, so absolute URLs
 (OIDC redirect, invite links) point at the proxy, not the API.
 `rate_limit.client_ip_header` is set to the proxy's `X-Forwarded-For`
 header, which the proxy sets itself, so rate limiting keys on the client's
@@ -68,8 +66,8 @@ and the deployment, the web app must never define routes under those paths.
 
 ## Web app structure
 
-The web app (roadmap 6.3a/6.3b/6.4) is a SvelteKit 2 / Svelte 5 (runes)
-application built with adapter-node. Signed-in routes live in the `(app)`
+The web app (roadmap 6.3a/6.3b/6.4) is a SvelteKit 3 / Svelte 5 (runes)
+application built with adapter-bun, served by `bun ./build`. Signed-in routes live in the `(app)`
 route group; signed-out screens live in the `(auth)` route group
 (invisible in URLs): `/login`, `/accept-invite` and `/reset-password`
 (6.4, "Auth screens" below).
@@ -82,7 +80,7 @@ route group; signed-out screens live in the `(auth)` route group
 - **Shell** — `(app)/+layout.svelte` composes small components from
   `apps/web/src/lib/components/shell/` (Header, NavRow, TabBar, UserSheet,
   Wordmark) and a no-dependency `Icon` component keyed by name
-  (`$lib/components/icons/`). One breakpoint at 900px: the shell is a
+  (`#lib/components/icons/`). One breakpoint at 900px: the shell is a
   column with only the content scrolling — a 56px ink header bar at every
   width (wordmark left, account control right), and beneath it at and
   above 900px a 48px surface nav row of text tabs; below it the same bar
@@ -107,7 +105,9 @@ route group; signed-out screens live in the `(auth)` route group
   ConfirmDialog, LinkDialog, SidePanel, PageHeader, Banner, Skeleton,
   PageSkeleton, StatusMark — the Status Square & Label signature (a solid
   10×10 square in the status hue beside an ink small-caps label, never
-  coloured text), HoldMark — the Alert-Hold amber "set by hand" square),
+  coloured text), HoldMark — the Alert-Hold amber "set by hand" square,
+  Avatar — the 24px initials chip (a solid accent circle with on-accent
+  mono initials, rendered muted when the person is deactivated),
   `states/` (StateCard, EmptyState, ErrorState, AccessDenied, RouteError),
   `board/` (BoardColumn — one task-board column: its cards, their Move
   menus and the drag zone; AddTaskPanel — the create-task form in a
@@ -125,7 +125,12 @@ route group; signed-out screens live in the `(auth)` route group
   UI Tabs, each card's move menu is Bits UI DropdownMenu and the dividers
   are Bits UI Separator —
   all styled with CSS on the `--minerva-*` tokens (shared floating chrome
-  in `src/lib/styles/dialogs.css`); custom components remain only where no
+  in `src/lib/styles/dialogs.css`); the shared control height is one
+  responsive density token `--minerva-control-h` — 44px by default (the
+  touch target), 36px from the 900px breakpoint up — and the hand-set
+  signature, panel depth and overlay depth are tokens too
+  (`--minerva-manual-wash`, `--minerva-shadow-panel`, `--minerva-shadow-float`)
+  rather than per-page `color-mix()`/`box-shadow` literals; custom components remain only where no
   primitive exists (Input, Textarea, FormAlert, Banner, PageHeader,
   Skeletons, the states family, Icon, shell layout and nav). `Button` renders an `<a>`
   when given an `href`, else a `<button type="button">`; a disabled link is
@@ -230,7 +235,7 @@ route group; signed-out screens live in the `(auth)` route group
   a 404 and a malformed id (the path decoder's 400 — no retry, a "Back to
   tasks" action) / ErrorState-with-retry for network and server errors. The
   body is two flat panels: a Details `<dl>` — status (labels shared with the
-  board through `$lib/task-status`), assignee with "(deactivated)" appended,
+  board through `#lib/task-status`), assignee with "(deactivated)" appended,
   milestone title — an anchor to `/milestones/{id}` in view mode (a second
   fetch of `GET /api/milestones/{id}`; the link keeps the neutral "Linked
   milestone" text while the title is unknown or when that fetch fails — a
@@ -260,7 +265,7 @@ route group; signed-out screens live in the `(auth)` route group
   save failure — nothing is sent. On success the task is replaced, edit mode
   exits, `Saved.` is announced via `aria-live`, focus returns to the Edit
   button, and a changed milestone's title is re-fetched; a failure lands as ONE
-  plain-language FormAlert with focus moved to it (the shared `$lib/task-form`
+  plain-language FormAlert with focus moved to it (the shared `#lib/task-form`
   helper the add-task panel uses: 400 verbatim, a stale milestone "That
   milestone no longer exists.", 429 in whole minutes, network, generic) and a
   404 adds a "Back to tasks" link. While saving the fields and Cancel are
@@ -271,7 +276,7 @@ route group; signed-out screens live in the `(auth)` route group
   a full-page leave (reload or closing the tab) raises the browser's own
   leave-site prompt through SvelteKit's `beforeNavigate` type `'leave'`.
   View mode carries two immediate-save pickers for edit roles:
-  the status Select runs the board's move routine (the shared `$lib/task-move`
+  the status Select runs the board's move routine (the shared `#lib/task-move`
   helpers — optimistic `PATCH /api/tasks/{id}/status` with exact rollback, the
   blocked-task ConfirmDialog in the board's exact wording, a 404 dropping to
   the not-found state, `Moved to <column>.` announced and a re-fetch so
@@ -298,11 +303,11 @@ route group; signed-out screens live in the `(auth)` route group
   "Blocked by" / "Blocks" / "Related to" in that order (empty groups omitted),
   appending an "Other relations" group for any unknown `#[non_exhaustive]` type
   so a raw code never surfaces; each row links to `/tasks/{id}` with the
-  related task's neutral status label (via `$lib/task-status`), and a
+  related task's neutral status label (via `#lib/task-status`), and a
   "blocked by" row whose task is Done carries a muted "Done — no longer
   blocking." note mirroring `Task::is_blocked` so the list and the Blocked badge
   agree; empty state "No relations yet." (`TaskRelation` is a hand-written type
-  in `$lib/server/api.ts`). For edit roles the panel owns the writes: an
+  in `#lib/server/api.ts`). For edit roles the panel owns the writes: an
   perspective-phrased relation-type Select ("This task blocks…" / "is blocked
   by…" / "relates to…") plus a searchable task picker — the shared
   `ui/Combobox` searching `GET /api/tasks?q=…&limit=20` (~250 ms debounce, a
@@ -319,7 +324,7 @@ route group; signed-out screens live in the `(auth)` route group
   `DELETE` that drops the row, announces and re-reads the task. One relation
   request is in flight at a time, with the form and every remove control
   disabled while pending. All failures land as ONE plain-language message
-  through a new `$lib/task-relations` helper — a FormAlert with focus for add
+  through a new `#lib/task-relations` helper — a FormAlert with focus for add
   failures, the page's existing under-header `role="alert"` notice for remove
   failures — covering `self_relation`, `relation_exists`,
   `reverse_relation_exists`, the two 404 cases (the related task deleted
@@ -368,7 +373,7 @@ route group; signed-out screens live in the `(auth)` route group
   guard so in-app navigation vetoes through the same ConfirmDialog, while a
   full-page leave raises the browser's own prompt (`beforeNavigate` type
   `'leave'`). Failures land as ONE plain-language message through a shared
-  `$lib/comment-form` helper — a FormAlert with focus for add/edit failures,
+  `#lib/comment-form` helper — a FormAlert with focus for add/edit failures,
   the page's under-header `role="alert"` notice for delete — covering the 403
   edit/delete wordings, `comment_not_found` (drop the row, "That comment no
   longer exists."), THIS task deleted (the page's not-found state), 429 in
@@ -459,7 +464,7 @@ route group; signed-out screens live in the `(auth)` route group
   loading/retry state); no status field (D19 — a new goal has no milestones,
   so the rollup starts it On Track). Submit sends exactly one `POST /api/goals`
   (`owner_id` only when picked) and lands on `/goals/{new id}`; failures are
-  one plain-language FormAlert with focus through `$lib/goal-form.ts`; while
+  one plain-language FormAlert with focus through `#lib/goal-form.ts`; while
   submitting the panel refuses every close and a dirty form vetoes closing
   through the shared ConfirmDialog. The detail page's "Edit" opens the same
   three fields inline (heading "Edit goal"); Save is a **direct `PUT
@@ -494,7 +499,7 @@ route group; signed-out screens live in the `(auth)` route group
   a searchable `ui/Combobox` "Link a milestone" (server-driven like the task
   relations picker — `GET /api/milestones?q=<typed>&limit=20`, ~250 ms
   debounce and a generation counter, trimmed query; each option's description
-  is the milestone's effective status label from `$lib/status.ts`; "No
+  is the milestone's effective status label from `#lib/status.ts`; "No
   milestones match." when empty; loading announced politely) plus a "Link"
   button. Options exclude the milestones the loaded rows already show; because
   Show more may not have loaded every link, picking one that is in fact linked
@@ -520,8 +525,8 @@ route group; signed-out screens live in the `(auth)` route group
   holds the override control, the owner picker and Edit; the panel is
   `disabled` (visible, not hidden) while an override, owner request, edit mode
   or a save is in flight. Failures land as ONE plain-language message through
-  `$lib/goal-links.ts` (`goalLinkErrorMessage`, modelled on
-  `$lib/task-relations`): add failures show in a FormAlert in the add form with
+  `#lib/goal-links.ts` (`goalLinkErrorMessage`, modelled on
+  `#lib/task-relations`): add failures show in a FormAlert in the add form with
   focus moved to it, unlink failures use the page's under-header
   `role="alert"` notice (the RelationPanel split); a milestone 404 says "That
   milestone no longer exists." (add: the picker is cleared; unlink: the link is
@@ -550,7 +555,7 @@ route group; signed-out screens live in the `(auth)` route group
   stay but be unlinked from this goal." when that read fails), always "Its
   progress history is deleted too. This can't be undone." The dialog refuses
   Escape/Cancel/backdrop while the DELETE is in flight and shows failures in
-  its error slot through `goalDeleteErrorMessage` (`$lib/goal-form.ts`: 403
+  its error slot through `goalDeleteErrorMessage` (`#lib/goal-form.ts`: 403
   permission wording, 429 in whole minutes, network, generic; the 404 is
   handled before the mapper). On 204 the app `goto`s `/goals` with a one-shot
   flash Banner above the PageHeader — `Deleted "<title>".` handed over through
@@ -569,7 +574,7 @@ route group; signed-out screens live in the `(auth)` route group
   for manual milestones also `ui/HoldMark`, the 13% alert-amber row tint and the
   sentence "Set by hand. The computed status is <Label>."), Progress ("{done} of
   {total} tasks done - {percent}%" in `.fig` or "No tasks yet"), Target date,
-  Owner and the created/updated stamps (`.fig`, `$lib/format.ts` `fmtStamp`);
+  Owner and the created/updated stamps (`.fig`, `#lib/format.ts` `fmtStamp`);
   for edit roles the Owner row is an immediate-save `ui/Select` instead of
   text, and the Target date row becomes a date input in edit mode (see
   "Editing a milestone"). The Status row also carries the shared manual-status
@@ -579,7 +584,7 @@ route group; signed-out screens live in the `(auth)` route group
   separately so a failed panel
   read never fails the page: `milestones/LinkedTasksPanel.svelte` over
   `GET /api/tasks?milestone_id={id}&limit=50` (title anchor to `/tasks/{id}`,
-  neutral `$lib/task-status` label, due date, assignee, the neutral Blocked badge
+  neutral `#lib/task-status` label, due date, assignee, the neutral Blocked badge
   while blocked and not Done, "Show more" deduped by id) and
   `milestones/LinkedGoalsPanel.svelte` over `GET /api/milestones/{id}/goals?limit=50`
   (goal titles anchor to `/goals/{id}` since roadmap 4.4 step 2 delivered the
@@ -608,8 +613,8 @@ route group; signed-out screens live in the `(auth)` route group
   FormAlert with focus — the server's 400 wording verbatim, `user_not_found`
   → "That person no longer exists.", `user_deactivated` → "That person has
   been deactivated.", 429 in whole minutes, network and generic, through
-  `$lib/milestone-form.ts` reusing the generic mapping in
-  `$lib/task-form.ts` — while submitting the fields and Cancel are disabled
+  `#lib/milestone-form.ts` reusing the generic mapping in
+  `#lib/task-form.ts` — while submitting the fields and Cancel are disabled
   and the panel refuses every close, and a dirty form vetoes closing through
   the shared ConfirmDialog (form resets on any close). On success the panel
   closes and the app `goto`s `/milestones/{new id}`.
@@ -617,7 +622,7 @@ route group; signed-out screens live in the `(auth)` route group
   detail page's PageHeader actions (edit roles only) opens a form over the
   shared `Field`/`Input`/`Textarea` parts — title, description, target date —
   with Save and Cancel in an action row, reusing the create panel's validation
-  and caps (`$lib/milestone-form.ts`). Save is a **direct `PUT
+  and caps (`#lib/milestone-form.ts`). Save is a **direct `PUT
   /api/milestones/{id}` with no fresh GET beforehand**: unlike the task
   detail's full-replacement PUT (which carries fields the edit form doesn't
   show), `MilestoneRequest` carries exactly the three fields this form edits
@@ -671,7 +676,7 @@ route group; signed-out screens live in the `(auth)` route group
   hand"; manual → "Change status" (secondary) and "Return to computed" (ghost).
   Setting opens a Bits Dialog on the shared `dialogs.css` chrome (ConfirmDialog's
   body is one fixed `<p>` and cannot host a radio group) holding a Bits RadioGroup
-  of the four `$lib/status` statuses each rendered with the shared `ui/StatusMark`,
+  of the four `#lib/status` statuses each rendered with the shared `ui/StatusMark`,
   a "Computed right now: <Label>" reference line, the sentence "This stays until
   you return it to computed. The change is recorded in the progress history."
   (plus, for milestones, "Goals this milestone belongs to will count the status you
@@ -695,7 +700,7 @@ route group; signed-out screens live in the `(auth)` route group
   `<body>`). One request in flight across both dialogs; on the milestone page the
   control is hidden while the edit form is open (so a dirty form never races it)
   and mutually disables with the owner picker and the Edit save through a bindable
-  `busy`. Failures run through `$lib/status-override.ts` (`statusOverrideErrorMessage`,
+  `busy`. Failures run through `#lib/status-override.ts` (`statusOverrideErrorMessage`,
   reusing `milestone-form`'s 429-whole-minutes / network / generic wording plus its
   own 403 sentence, the server 400 verbatim), shown in a FormAlert inside the set
   dialog with focus moved to it or in ConfirmDialog's error slot, the dialog
@@ -1164,7 +1169,14 @@ corrected by the next tick.
 `automatic_status`, the stored computed value even while an override is
 active. Milestone responses additionally carry `task_counts: {total, done}`
 and `percent_complete` (0–100), resolved with one batched counts lookup per
-response or page, like person summaries. The automatic status is no longer
+response or page, like person summaries. Goal responses (roadmap 3.17, D23)
+additionally carry `milestone_count` (u32), `task_counts: {total, done}` and
+`percent_complete` (0–100) as READ-TIME rollups over the goal's linked
+milestones — a goal's progress is the sum of its milestones' task counts, a
+milestone shared across goals counting in full under each — resolved with
+exactly two lookups per response or page (`milestone_ids_for_goals`, then one
+`task_counts_for_milestones` over the deduplicated union), never stored or
+snapshotted. The automatic status is no longer
 client-writable: the create and update request bodies have no `status` field,
 and because those DTOs derive `Deserialize` without `deny_unknown_fields`, a
 `status` sent by a client is silently ignored rather than rejected. New goals

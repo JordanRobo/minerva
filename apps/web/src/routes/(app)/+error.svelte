@@ -1,5 +1,5 @@
 <script lang="ts">
-	import RouteError from '$lib/components/states/RouteError.svelte';
+	import RouteError from '#lib/components/states/RouteError.svelte';
 </script>
 
 <!-- Renders inside the shell: the (app) layout stays up around errors

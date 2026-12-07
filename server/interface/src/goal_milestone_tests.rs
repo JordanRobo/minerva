@@ -18,8 +18,8 @@ use application::goal_milestone_links::GoalMilestoneLinkService;
 use application::milestone_service::MilestoneService;
 use application::pagination::PageRequest;
 use application::ports::{
-    GoalRepository, MilestoneRepository, SessionRepository, SystemClock, TaskRepository,
-    UserRepository,
+    GoalMilestoneRepository, GoalRepository, MilestoneRepository, SessionRepository, SystemClock,
+    TaskRepository, UserRepository,
 };
 use application::status_computation::{StatusComputationService, StatusRecomputation};
 use chrono::{NaiveDate, Utc};
@@ -103,6 +103,8 @@ macro_rules! test_app {
         // like in `main.rs`.
         let task_counts: Arc<dyn TaskRepository> =
             Arc::new(PostgresTaskRepository::new(pool.clone()));
+        let goal_links: Arc<dyn GoalMilestoneRepository> =
+            Arc::new(PostgresGoalMilestoneRepository::new(pool.clone()));
         init_service(
             App::new()
                 .app_data(web::Data::new(PostgresGoalRepository::new(pool.clone())))
@@ -110,6 +112,7 @@ macro_rules! test_app {
                     pool.clone(),
                 )))
                 .app_data(web::Data::from(task_counts))
+                .app_data(web::Data::from(goal_links))
                 .app_data(users_data)
                 .app_data(web::Data::new(session_service))
                 .app_data(web::Data::new(links))

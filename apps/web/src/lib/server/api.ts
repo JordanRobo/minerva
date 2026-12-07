@@ -1,4 +1,4 @@
-import { env } from '$env/dynamic/private';
+import { API_INTERNAL_URL } from '$app/env/private';
 import type { RequestEvent } from '@sveltejs/kit';
 
 /**
@@ -250,6 +250,11 @@ export interface Goal {
 	status_source: StatusSource;
 	target_date: string | null;
 	owner: PersonSummary | null;
+	// Read-time progress rollup (roadmap 3.17, D23), added to every goal
+	// response: a milestone shared across goals counts in full under each.
+	percent_complete: number;
+	task_counts: TaskCounts;
+	milestone_count: number;
 	created_at: string;
 	updated_at: string;
 }
@@ -272,7 +277,7 @@ const DEV_API_URL = 'http://localhost:3010';
 const API_TIMEOUT_MS = 5_000;
 
 function apiBase(): string {
-	if (env.API_INTERNAL_URL) return env.API_INTERNAL_URL;
+	if (API_INTERNAL_URL) return API_INTERNAL_URL;
 	if (import.meta.env.DEV) return DEV_API_URL;
 	throw new Error(
 		'API_INTERNAL_URL is not set. It must point at the Minerva API over the internal ' +

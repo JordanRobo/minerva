@@ -1,6 +1,6 @@
 <script lang="ts">
 	import StateCard from './StateCard.svelte';
-	import Button from '$lib/components/ui/Button.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
 	import type { Snippet } from 'svelte';
 
 	let {

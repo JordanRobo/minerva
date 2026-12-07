@@ -17,8 +17,8 @@ use application::auth::SessionService;
 use application::dashboard::DashboardService;
 use application::goal_milestone_links::GoalMilestoneLinkService;
 use application::ports::{
-    GoalRepository, MilestoneRepository, PasswordHasher, SessionRepository, StatusSnapshotTrigger,
-    SystemClock, TaskRepository, UserRepository,
+    GoalMilestoneRepository, GoalRepository, MilestoneRepository, PasswordHasher,
+    SessionRepository, StatusSnapshotTrigger, SystemClock, TaskRepository, UserRepository,
 };
 use application::progress_snapshots::{ProgressSnapshotService, RecordingStatusSnapshotTrigger};
 use application::status_computation::{StatusComputationService, StatusRecomputation};
@@ -119,11 +119,14 @@ macro_rules! test_app {
         // like in `main.rs`.
         let task_counts: Arc<dyn TaskRepository> =
             Arc::new(PostgresTaskRepository::new(pool.clone()));
+        let goal_links: Arc<dyn GoalMilestoneRepository> =
+            Arc::new(PostgresGoalMilestoneRepository::new(pool.clone()));
         init_service(
             App::new()
                 .app_data(users_data)
                 .app_data(web::Data::new(session_service))
                 .app_data(web::Data::from(task_counts))
+                .app_data(web::Data::from(goal_links))
                 .app_data(web::Data::new(overrides))
                 .app_data(web::Data::new(TaskStatusService::new(
                     Arc::new(PostgresTaskRepository::new(pool.clone())),

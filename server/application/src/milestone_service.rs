@@ -261,6 +261,21 @@ mod tests {
                 "not used by these tests".to_owned(),
             ))
         }
+
+        async fn milestone_ids_for_goals(
+            &self,
+            goal_ids: &[GoalId],
+        ) -> Result<HashMap<GoalId, Vec<MilestoneId>>, RepositoryError> {
+            let pairs = self.pairs.lock().unwrap();
+            let mut grouped: HashMap<GoalId, Vec<MilestoneId>> =
+                goal_ids.iter().map(|goal| (*goal, Vec::new())).collect();
+            for (goal, milestone) in pairs.iter() {
+                if let Some(bucket) = grouped.get_mut(goal) {
+                    bucket.push(*milestone);
+                }
+            }
+            Ok(grouped)
+        }
     }
 
     fn setup() -> (

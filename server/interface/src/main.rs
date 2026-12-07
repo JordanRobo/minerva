@@ -7,6 +7,7 @@ mod dashboard;
 mod debug;
 mod error;
 mod goal_milestones;
+mod goal_progress;
 mod goals;
 mod invites;
 mod maintenance;
@@ -32,6 +33,9 @@ mod goal_list_tests;
 
 #[cfg(test)]
 mod goal_milestone_tests;
+
+#[cfg(test)]
+mod goal_progress_tests;
 
 #[cfg(test)]
 pub mod milestone_list_tests;
@@ -89,9 +93,9 @@ use application::milestone_list::MilestoneListService;
 use application::milestone_service::MilestoneService;
 use application::oidc_login::LoginPolicy;
 use application::ports::{
-    AccountEmailSender, AccountTokenRepository, OidcProvider, PasswordHasher, SessionRepository,
-    SessionTokens, StatusSnapshotTrigger, SystemClock, TaskRepository, UserIdentityRepository,
-    UserRepository,
+    AccountEmailSender, AccountTokenRepository, GoalMilestoneRepository, OidcProvider,
+    PasswordHasher, SessionRepository, SessionTokens, StatusSnapshotTrigger, SystemClock,
+    TaskRepository, UserIdentityRepository, UserRepository,
 };
 use application::progress_snapshots::{ProgressSnapshotService, RecordingStatusSnapshotTrigger};
 use application::rate_limit::{RateLimitService, RateLimiter};
@@ -178,6 +182,11 @@ async fn main() -> std::io::Result<()> {
     // trait-object registration sits beside the concrete one above; tests
     // can swap in a counting fake for it.
     let task_counts: Arc<dyn TaskRepository> = Arc::new(PostgresTaskRepository::new(pool.clone()));
+    // The goal handlers read progress aggregates through the link port
+    // (roadmap 3.17, D23), so a trait-object registration sits beside the
+    // concrete `goal_milestones` above; tests can swap in a counting fake.
+    let goal_link_counts: Arc<dyn GoalMilestoneRepository> =
+        Arc::new(PostgresGoalMilestoneRepository::new(pool.clone()));
     let task_relations = web::Data::new(PostgresTaskRelationRepository::new(pool.clone()));
     let progress_snapshots = web::Data::new(PostgresProgressSnapshotRepository::new(pool.clone()));
     // Automatic status recomputation (roadmap 3.13, D12/D19): milestones from
@@ -564,6 +573,7 @@ async fn main() -> std::io::Result<()> {
             .app_data(goal_milestones.clone())
             .app_data(tasks.clone())
             .app_data(web::Data::from(task_counts.clone()))
+            .app_data(web::Data::from(goal_link_counts.clone()))
             .app_data(task_relations.clone())
             .app_data(progress_snapshots.clone())
             .app_data(sso_group_rules.clone())

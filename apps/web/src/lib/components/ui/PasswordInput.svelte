@@ -33,15 +33,17 @@
 		position: relative;
 	}
 
+	/* The toggle is an icon-only control: it keeps the 44px square at desktop
+	   density, where the density token itself drops to 36px. */
 	.pw :global(input) {
-		padding-right: var(--minerva-control-h);
+		padding-right: 44px;
 	}
 
 	.toggle {
 		position: absolute;
 		top: 0;
 		right: 0;
-		width: var(--minerva-control-h);
+		width: 44px;
 		height: 100%;
 		display: flex;
 		align-items: center;

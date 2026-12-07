@@ -26,9 +26,9 @@ use application::goal_service::GoalService;
 use application::milestone_list::MilestoneListService;
 use application::milestone_service::MilestoneService;
 use application::ports::{
-    GoalRepository, MilestoneRepository, NoopStatusSnapshotTrigger, PasswordHasher,
-    SessionRepository, SessionTokens, SsoGroupRuleRepository, SystemClock, TaskRepository,
-    UserRepository,
+    GoalMilestoneRepository, GoalRepository, MilestoneRepository, NoopStatusSnapshotTrigger,
+    PasswordHasher, SessionRepository, SessionTokens, SsoGroupRuleRepository, SystemClock,
+    TaskRepository, UserRepository,
 };
 use application::rate_limit::RateLimitService;
 use application::sso_rules::SsoGroupRuleService;
@@ -142,6 +142,8 @@ macro_rules! test_app {
         // like in `main.rs`.
         let task_counts: Arc<dyn TaskRepository> =
             Arc::new(PostgresTaskRepository::new(pool.clone()));
+        let goal_links: Arc<dyn GoalMilestoneRepository> =
+            Arc::new(PostgresGoalMilestoneRepository::new(pool.clone()));
         init_service(
             App::new()
                 .app_data(web::Data::new(PostgresGoalRepository::new(pool.clone())))
@@ -153,6 +155,7 @@ macro_rules! test_app {
                 )))
                 .app_data(web::Data::new(PostgresTaskRepository::new(pool.clone())))
                 .app_data(web::Data::from(task_counts))
+                .app_data(web::Data::from(goal_links))
                 .app_data(web::Data::new(PostgresTaskRelationRepository::new(
                     pool.clone(),
                 )))

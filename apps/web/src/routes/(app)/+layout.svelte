@@ -2,11 +2,11 @@
 	import { Tooltip } from 'bits-ui';
 	import { page } from '$app/state';
 	import { beforeNavigate, goto } from '$app/navigation';
-	import Header from '$lib/components/shell/Header.svelte';
-	import NavRow from '$lib/components/shell/NavRow.svelte';
-	import TabBar from '$lib/components/shell/TabBar.svelte';
-	import UserSheet from '$lib/components/shell/UserSheet.svelte';
-	import { adminEntry, primaryNav } from '$lib/nav';
+	import Header from '#lib/components/shell/Header.svelte';
+	import NavRow from '#lib/components/shell/NavRow.svelte';
+	import TabBar from '#lib/components/shell/TabBar.svelte';
+	import UserSheet from '#lib/components/shell/UserSheet.svelte';
+	import { adminEntry, primaryNav } from '#lib/nav';
 	import type { LayoutProps } from './$types';
 
 	let { data, children } = $props();
@@ -65,7 +65,6 @@
 
 	<Header
 		user={user}
-		initials={initials}
 		signOutError={signOutError}
 		onOpenSheet={() => (sheetOpen = true)}
 		onSignOut={signOut}

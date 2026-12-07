@@ -1,0 +1,21 @@
+[
+  {"label":"d-hdr","selector":"body > div:nth-of-type(2) > div:nth-of-type(2) > figure:nth-of-type(2) .hdr","props":["backgroundColor","borderBottom","color"]},
+  {"label":"d-avatar","selector":"body > div:nth-of-type(2) > div:nth-of-type(2) > figure:nth-of-type(2) .user-chip .avatar","props":["backgroundColor","color"]},
+  {"label":"d-page-title","selector":"body > div:nth-of-type(2) > div:nth-of-type(2) > figure:nth-of-type(2) .page-title","props":["color"]},
+  {"label":"d-sub-tab-active","selector":"body > div:nth-of-type(2) > div:nth-of-type(2) > figure:nth-of-type(2) .sub-b[aria-current=\"page\"]","props":["backgroundColor","color","boxShadow"]},
+  {"label":"d-table","selector":"body > div:nth-of-type(2) > div:nth-of-type(2) > figure:nth-of-type(2) table.admin","props":["backgroundColor","border","boxShadow"]},
+  {"label":"d-th","selector":"body > div:nth-of-type(2) > div:nth-of-type(2) > figure:nth-of-type(2) table.admin th","props":["color","backgroundColor"]},
+  {"label":"d-td","selector":"body > div:nth-of-type(2) > div:nth-of-type(2) > figure:nth-of-type(2) table.admin td","props":["color","borderBottom"]},
+  {"label":"d-badge-on","selector":"body > div:nth-of-type(2) > div:nth-of-type(2) > figure:nth-of-type(2) .badge--on","props":["backgroundColor","color"]},
+  {"label":"d-row-off","selector":"body > div:nth-of-type(2) > div:nth-of-type(2) > figure:nth-of-type(2) .row-off","props":["backgroundColor"]},
+  {"label":"d-dialog","selector":"body > div:nth-of-type(2) > div:nth-of-type(2) > figure:nth-of-type(12) .dialog","props":["backgroundColor","boxShadow","color"]},
+  {"label":"d-dialog-btn-danger","selector":"body > div:nth-of-type(2) > div:nth-of-type(2) > figure:nth-of-type(12) .btn-delete","props":["color","border","backgroundColor"],"text":true},
+  {"label":"d-acct-menu","selector":"body > div:nth-of-type(3) > div:nth-of-type(2) > figure:nth-of-type(2) .acct-menu","props":["backgroundColor","boxShadow","border"]},
+  {"label":"d-acct-id","selector":"body > div:nth-of-type(3) > div:nth-of-type(2) > figure:nth-of-type(2) .acct-id","props":["backgroundColor","color"]},
+  {"label":"d-acct-email","selector":"body > div:nth-of-type(3) > div:nth-of-type(2) > figure:nth-of-type(2) .acct-id .em","props":["color"]},
+  {"label":"d-seg","selector":"body > div:nth-of-type(3) > div:nth-of-type(2) > figure:nth-of-type(2) .seg","props":["backgroundColor"]},
+  {"label":"d-seg-on","selector":"body > div:nth-of-type(3) > div:nth-of-type(2) > figure:nth-of-type(2) .seg button[aria-checked=\"true\"]","props":["backgroundColor","color","boxShadow"]},
+  {"label":"d-m-banner","selector":"body > div:nth-of-type(4) > div:nth-of-type(2) > figure:nth-of-type(3) .banner","props":["backgroundColor","border","boxShadow"]},
+  {"label":"d-m-rows","selector":"body > div:nth-of-type(4) > div:nth-of-type(2) > figure:nth-of-type(3) .mrows","props":["backgroundColor","border","boxShadow"]},
+  {"label":"d-sheet","selector":"body > div:nth-of-type(5) > div:nth-of-type(2) > figure:nth-of-type(2) .sheet","props":["backgroundColor","boxShadow","borderRadius"]}
+]

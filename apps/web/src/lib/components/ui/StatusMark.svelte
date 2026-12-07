@@ -1,6 +1,6 @@
 <script lang="ts">
-	import type { Status } from '$lib/server/api';
-	import { statusLabel } from '$lib/status';
+	import type { Status } from '#lib/server/api';
+	import { statusLabel } from '#lib/status';
 
 	// The design system's signature (DESIGN.md: Status Dot & Label): a filled
 	// riso round in the status hue beside an ink small-caps label — never
@@ -43,8 +43,9 @@
 	}
 
 	.label {
-		font-size: 11.5px;
+		font-size: 11px;
 		font-weight: 600;
+		line-height: 1;
 		text-transform: uppercase;
 		letter-spacing: 0.08em;
 		color: var(--minerva-fg);

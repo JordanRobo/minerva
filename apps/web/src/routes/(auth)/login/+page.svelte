@@ -2,13 +2,13 @@
 	import { Separator } from 'bits-ui';
 	import { tick } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { postJson } from '$lib/api';
-	import { postErrorMessage, ssoErrorMessage } from '$lib/auth-errors';
-	import Banner from '$lib/components/ui/Banner.svelte';
-	import Button from '$lib/components/ui/Button.svelte';
-	import Field from '$lib/components/ui/Field.svelte';
-	import FormAlert from '$lib/components/ui/FormAlert.svelte';
-	import type { AuthProvider } from '$lib/server/api';
+	import { postJson } from '#lib/api';
+	import { postErrorMessage, ssoErrorMessage } from '#lib/auth-errors';
+	import Banner from '#lib/components/ui/Banner.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
+	import Field from '#lib/components/ui/Field.svelte';
+	import FormAlert from '#lib/components/ui/FormAlert.svelte';
+	import type { AuthProvider } from '#lib/server/api';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();

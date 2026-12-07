@@ -1,6 +1,6 @@
 <script lang="ts">
 	import StateCard from './StateCard.svelte';
-	import type { IconName } from '$lib/components/icons/Icon.svelte';
+	import type { IconName } from '#lib/components/icons/Icon.svelte';
 	import type { Snippet } from 'svelte';
 
 	// `actions` is the primary action (e.g. "New goal"). Pages pass it only

@@ -6,10 +6,10 @@
 	import Select from '../ui/Select.svelte';
 	import Button from '../ui/Button.svelte';
 	import FormAlert from '../ui/FormAlert.svelte';
-	import { apiRequest } from '$lib/api';
-	import type { Goal, PersonSummary } from '$lib/server/api';
-	import { dateValidationError } from '$lib/task-form';
-	import { goalTitleValidationError, goalCreateErrorMessage } from '$lib/goal-form';
+	import { apiRequest } from '#lib/api';
+	import type { Goal, PersonSummary } from '#lib/server/api';
+	import { dateValidationError } from '#lib/task-form';
+	import { goalTitleValidationError, goalCreateErrorMessage } from '#lib/goal-form';
 
 	// Roadmap 4.4 step 4: the goal create form in a SidePanel, modelled on
 	// milestones/AddMilestonePanel. There is no status field — the server

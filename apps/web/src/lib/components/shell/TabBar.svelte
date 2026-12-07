@@ -1,7 +1,7 @@
 <script lang="ts">
-	import Icon from '$lib/components/icons/Icon.svelte';
-	import { isActive } from '$lib/nav';
-	import type { NavItem } from '$lib/nav';
+	import Icon from '#lib/components/icons/Icon.svelte';
+	import { isActive } from '#lib/nav';
+	import type { NavItem } from '#lib/nav';
 
 	// The layout passes primaryNav plus the Admin entry for admins, so the
 	// column count follows the item count (5 or 6).

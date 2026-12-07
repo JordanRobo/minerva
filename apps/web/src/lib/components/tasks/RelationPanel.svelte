@@ -5,10 +5,10 @@
 	import Select from '../ui/Select.svelte';
 	import Combobox from '../ui/Combobox.svelte';
 	import Icon from '../icons/Icon.svelte';
-	import { apiRequest } from '$lib/api';
-	import type { TaskPage, TaskRelation } from '$lib/server/api';
-	import { taskStatusLabel } from '$lib/task-status';
-	import { RELATION_TYPE_OPTIONS, relationErrorMessage } from '$lib/task-relations';
+	import { apiRequest } from '#lib/api';
+	import type { TaskPage, TaskRelation } from '#lib/server/api';
+	import { taskStatusLabel } from '#lib/task-status';
+	import { RELATION_TYPE_OPTIONS, relationErrorMessage } from '#lib/task-relations';
 
 	// Roadmap 4.2: the task detail page's relations panel (3.6 API). Reads and
 	// writes live entirely here; the page owns the task itself, so every
@@ -299,7 +299,7 @@
 		background: var(--minerva-surface);
 		border: var(--minerva-border-w) solid var(--minerva-border);
 		border-radius: var(--minerva-radius);
-		box-shadow: 0 1px 3px color-mix(in oklch, var(--minerva-fg) 6%, transparent);
+		box-shadow: var(--minerva-shadow-panel);
 		padding: var(--minerva-space-5);
 	}
 

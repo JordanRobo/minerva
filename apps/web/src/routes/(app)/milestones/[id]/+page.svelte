@@ -1,32 +1,32 @@
 <script lang="ts">
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { tick } from 'svelte';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import Button from '$lib/components/ui/Button.svelte';
-	import PageSkeleton from '$lib/components/ui/PageSkeleton.svelte';
-	import ErrorState from '$lib/components/states/ErrorState.svelte';
-	import StatusMark from '$lib/components/ui/StatusMark.svelte';
-	import HoldMark from '$lib/components/ui/HoldMark.svelte';
-	import Field from '$lib/components/ui/Field.svelte';
-	import Input from '$lib/components/ui/Input.svelte';
-	import Select from '$lib/components/ui/Select.svelte';
-	import FormAlert from '$lib/components/ui/FormAlert.svelte';
-	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
-	import StatusOverrideControl from '$lib/components/ui/StatusOverrideControl.svelte';
-	import LinkedTasksPanel from '$lib/components/milestones/LinkedTasksPanel.svelte';
-	import LinkedGoalsPanel from '$lib/components/milestones/LinkedGoalsPanel.svelte';
-	import { apiRequest } from '$lib/api';
-	import type { GoalPage, Milestone, PersonSummary } from '$lib/server/api';
-	import { statusLabel } from '$lib/status';
-	import { fmtDate, fmtStamp, personLabel } from '$lib/format';
-	import { dateValidationError } from '$lib/task-form';
+	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
+	import PageSkeleton from '#lib/components/ui/PageSkeleton.svelte';
+	import ErrorState from '#lib/components/states/ErrorState.svelte';
+	import StatusMark from '#lib/components/ui/StatusMark.svelte';
+	import HoldMark from '#lib/components/ui/HoldMark.svelte';
+	import Field from '#lib/components/ui/Field.svelte';
+	import Input from '#lib/components/ui/Input.svelte';
+	import Select from '#lib/components/ui/Select.svelte';
+	import FormAlert from '#lib/components/ui/FormAlert.svelte';
+	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
+	import StatusOverrideControl from '#lib/components/ui/StatusOverrideControl.svelte';
+	import LinkedTasksPanel from '#lib/components/milestones/LinkedTasksPanel.svelte';
+	import LinkedGoalsPanel from '#lib/components/milestones/LinkedGoalsPanel.svelte';
+	import { apiRequest } from '#lib/api';
+	import type { GoalPage, Milestone, PersonSummary } from '#lib/server/api';
+	import { statusLabel } from '#lib/status';
+	import { fmtDate, fmtStamp, personLabel } from '#lib/format';
+	import { dateValidationError } from '#lib/task-form';
 	import {
 		milestoneTitleValidationError,
 		milestoneSaveErrorMessage,
 		milestoneOwnerErrorMessage,
 		milestoneDeleteErrorMessage
-	} from '$lib/milestone-form';
-	import { can } from '$lib/permissions';
+	} from '#lib/milestone-form';
+	import { can } from '#lib/permissions';
 	import type { PageProps } from './$types';
 
 	// Roadmap 4.3 step 2: the milestone detail page; roadmap 4.7 step 2 adds
@@ -689,7 +689,7 @@
 		background: var(--minerva-surface);
 		border: var(--minerva-border-w) solid var(--minerva-border);
 		border-radius: var(--minerva-radius);
-		box-shadow: 0 1px 3px color-mix(in oklch, var(--minerva-fg) 6%, transparent);
+		box-shadow: var(--minerva-shadow-panel);
 		padding: var(--minerva-space-5);
 	}
 
@@ -733,10 +733,10 @@
 		min-width: 0;
 	}
 
-	/* The hand-set hold (DESIGN.md): the list's 13% pen-blue over the row that
+	/* The hand-set hold (DESIGN.md): the manual wash token over the row that
 	   carries it — a person set this status by hand. */
 	.row.manual {
-		background: color-mix(in oklch, var(--minerva-manual) 13%, transparent);
+		background: var(--minerva-manual-wash);
 		border-radius: var(--minerva-radius);
 		padding: 10px 12px;
 	}

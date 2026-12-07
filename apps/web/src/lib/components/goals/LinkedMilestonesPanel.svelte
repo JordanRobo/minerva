@@ -5,11 +5,11 @@
 	import FormAlert from '../ui/FormAlert.svelte';
 	import StatusMark from '../ui/StatusMark.svelte';
 	import HoldMark from '../ui/HoldMark.svelte';
-	import { apiRequest } from '$lib/api';
-	import type { Milestone, MilestonePage } from '$lib/server/api';
-	import { statusLabel } from '$lib/status';
-	import { fmtDate, personLabel } from '$lib/format';
-	import { goalLinkErrorMessage } from '$lib/goal-links';
+	import { apiRequest } from '#lib/api';
+	import type { Milestone, MilestonePage } from '#lib/server/api';
+	import { statusLabel } from '#lib/status';
+	import { fmtDate, personLabel } from '#lib/format';
+	import { goalLinkErrorMessage } from '#lib/goal-links';
 
 	// Roadmap 4.4 step 2: the goal detail page's linked-milestones panel — the
 	// same containment pattern as the milestone detail's panels (its own fetch,
@@ -259,6 +259,7 @@
 		{#if !loading && !failed}<span class="count fig">{total}</span>{/if}
 	</h2>
 
+	<div class="panel-body">
 	{#if canEdit}
 		<div class="add-fields">
 			<div class="add-field">
@@ -328,9 +329,18 @@
 								{#if m.task_counts.total === 0}
 									<span class="none">No tasks yet</span>
 								{:else}
-									<span class="fig"
-										>{m.task_counts.done} of {m.task_counts.total} tasks -
-										{m.percent_complete}%</span
+									<!-- Slim thermo beside the figures (reuses the base .fill
+									     system, tinted by the milestone's effective status). -->
+									<span
+										class="mprog"
+										><span
+											class="fill fill--slim"
+											style={`--pct:${m.percent_complete}%`}
+											data-status={m.status}><span class="fill-bar"></span></span
+										><span class="fig"
+											>{m.task_counts.done} of {m.task_counts.total} tasks -
+											{m.percent_complete}%</span
+										></span
 									>
 								{/if}
 							</td>
@@ -375,6 +385,7 @@
 			</div>
 		{/if}
 	{/if}
+	</div>
 </section>
 
 <style>
@@ -383,13 +394,21 @@
 		background: var(--minerva-surface);
 		border: var(--minerva-border-w) solid var(--minerva-border);
 		border-radius: var(--minerva-radius);
-		box-shadow: 0 1px 3px color-mix(in oklch, var(--minerva-fg) 6%, transparent);
-		padding: var(--minerva-space-5);
+		box-shadow: var(--minerva-shadow-panel);
 	}
 
+	/* Head bar (audit B7): full-width bordered heading bar; content in a
+	   padded body below. The add form stays under the heading (link flow
+	   unchanged). */
 	.panel h2 {
 		margin: 0;
-		font-size: 17px;
+		padding: 12px 16px;
+		border-bottom: var(--minerva-border-w) solid var(--minerva-border);
+		font-size: 16px;
+	}
+
+	.panel-body {
+		padding: var(--minerva-space-4);
 	}
 
 	.panel h2:focus-visible {
@@ -399,6 +418,7 @@
 
 	.count {
 		color: var(--minerva-fg-muted);
+		font-size: 12.5px;
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -423,7 +443,6 @@
 		display: grid;
 		gap: var(--minerva-space-3);
 		align-items: end;
-		margin-top: var(--minerva-space-4);
 	}
 
 	@media (min-width: 900px) {
@@ -474,7 +493,7 @@
 	}
 
 	td {
-		padding: 14px 16px;
+		padding: 8px 12px;
 		border-bottom: var(--minerva-border-w) solid var(--minerva-border);
 		vertical-align: top;
 	}
@@ -483,11 +502,10 @@
 		border-bottom: 0;
 	}
 
-	/* The hand-set hold (DESIGN.md): 13% pen-blue over the panel, the
-	   milestones list's manual-row treatment — a person set this status by
-	   hand. */
+	/* The hand-set hold (DESIGN.md): the manual wash token, the milestones
+	   list's manual-row treatment — a person set this status by hand. */
 	tr.manual {
-		background: color-mix(in oklch, var(--minerva-manual) 13%, transparent);
+		background: var(--minerva-manual-wash);
 	}
 
 	.mname {
@@ -508,9 +526,28 @@
 		gap: 2px;
 	}
 
+	/* The "computed …" reference under a hand-set milestone — mono, slate. */
 	.computed {
-		font-size: 11.5px;
+		font-size: 12px;
+		font-weight: 500;
 		color: var(--minerva-fg-muted);
+		white-space: nowrap;
+	}
+
+	/* The slim thermo beside the progress figures (base.css .fill system). */
+	.mprog {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		min-width: 132px;
+	}
+
+	.mprog .fill {
+		flex: 1 1 auto;
+		min-width: 56px;
+	}
+
+	.mprog .fig {
 		white-space: nowrap;
 	}
 

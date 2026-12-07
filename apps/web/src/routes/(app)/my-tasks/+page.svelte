@@ -1,6 +1,6 @@
 <script lang="ts">
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import EmptyState from '$lib/components/states/EmptyState.svelte';
+	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import EmptyState from '#lib/components/states/EmptyState.svelte';
 </script>
 
 <PageHeader title="My tasks" description="What's assigned to you." />

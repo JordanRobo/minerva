@@ -1,0 +1,19 @@
+[
+ {"label":"mTitle","selector":".frame-m .page-title","props":["fontSize","fontWeight","lineHeight"]},
+ {"label":"mCount","selector":".frame-m .count-line","props":["fontSize","fontWeight","color"]},
+ {"label":"mBtn","selector":".frame-m .btn","props":["height","fontSize","padding","borderRadius"]},
+ {"label":"mSearch","selector":".frame-m input[type='search']","props":["height","fontSize"]},
+ {"label":"mCard","selector":".m-card","props":["backgroundColor","border","borderRadius","boxShadow","padding","gap"]},
+ {"label":"mCardTitle","selector":".m-card .g-title","props":["fontSize","fontWeight"]},
+ {"label":"mThermo","selector":".frame-m .thermo--std","props":["height","backgroundColor"]},
+ {"label":"mAvatar","selector":".m-card .avatar","props":["width","height"]},
+ {"label":"mHandCard","selector":".m-card.hand","props":["backgroundColor"]},
+ {"label":"mComputed","selector":".frame-m .computed","props":["fontSize","color"]},
+ {"label":"mMDates","selector":".frame-m .m-date","props":["fontSize","color"]},
+ {"label":"mTabbar","selector":".frame-m .tabbar","props":["height","backgroundColor","borderTop"]},
+ {"label":"mTab","selector":".frame-m .tabbar a","props":["fontSize","color"]},
+ {"label":"mDetailTitle","selector":".frame-m .detail-title","props":["fontSize"]},
+ {"label":"mAsideOrder","selector":".frame-m .detail-grid aside","props":["order"]},
+ {"label":"mGridCols","selector":".frame-m .detail-grid","props":["gridTemplateColumns"]},
+ {"label":"mPanelH2","selector":".frame-m .panel-head h2","props":["fontSize"]}
+]

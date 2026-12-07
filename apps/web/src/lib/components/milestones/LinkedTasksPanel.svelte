@@ -2,10 +2,10 @@
 	import Button from '../ui/Button.svelte';
 	import FormAlert from '../ui/FormAlert.svelte';
 	import Icon from '../icons/Icon.svelte';
-	import { apiRequest } from '$lib/api';
-	import type { Task, TaskPage } from '$lib/server/api';
-	import { taskStatusLabel } from '$lib/task-status';
-	import { fmtDate, personLabel } from '$lib/format';
+	import { apiRequest } from '#lib/api';
+	import type { Task, TaskPage } from '#lib/server/api';
+	import { taskStatusLabel } from '#lib/task-status';
+	import { fmtDate, personLabel } from '#lib/format';
 
 	// Roadmap 4.3 step 2: the milestone detail page's linked-tasks panel. The
 	// list is fetched separately from the milestone (the relations panel's
@@ -134,7 +134,7 @@
 		background: var(--minerva-surface);
 		border: var(--minerva-border-w) solid var(--minerva-border);
 		border-radius: var(--minerva-radius);
-		box-shadow: 0 1px 3px color-mix(in oklch, var(--minerva-fg) 6%, transparent);
+		box-shadow: var(--minerva-shadow-panel);
 		padding: var(--minerva-space-5);
 	}
 

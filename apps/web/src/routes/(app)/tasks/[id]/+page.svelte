@@ -1,24 +1,24 @@
 <script lang="ts">
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { tick } from 'svelte';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import Button from '$lib/components/ui/Button.svelte';
-	import Icon from '$lib/components/icons/Icon.svelte';
-	import PageSkeleton from '$lib/components/ui/PageSkeleton.svelte';
-	import ErrorState from '$lib/components/states/ErrorState.svelte';
-	import Field from '$lib/components/ui/Field.svelte';
-	import Input from '$lib/components/ui/Input.svelte';
-	import Select from '$lib/components/ui/Select.svelte';
-	import FormAlert from '$lib/components/ui/FormAlert.svelte';
-	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
-	import RelationPanel from '$lib/components/tasks/RelationPanel.svelte';
-	import CommentPanel from '$lib/components/tasks/CommentPanel.svelte';
-	import { apiRequest } from '$lib/api';
-	import type { Milestone, PersonSummary, Task, TaskStatus } from '$lib/server/api';
-	import { TASK_STATUSES, taskStatusLabel } from '$lib/task-status';
-	import { titleValidationError, dateValidationError, taskWriteErrorMessage } from '$lib/task-form';
-	import { needsBlockedConfirm, blockedMoveConfirm, moveErrorMessage } from '$lib/task-move';
-	import { can } from '$lib/permissions';
+	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
+	import Icon from '#lib/components/icons/Icon.svelte';
+	import PageSkeleton from '#lib/components/ui/PageSkeleton.svelte';
+	import ErrorState from '#lib/components/states/ErrorState.svelte';
+	import Field from '#lib/components/ui/Field.svelte';
+	import Input from '#lib/components/ui/Input.svelte';
+	import Select from '#lib/components/ui/Select.svelte';
+	import FormAlert from '#lib/components/ui/FormAlert.svelte';
+	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
+	import RelationPanel from '#lib/components/tasks/RelationPanel.svelte';
+	import CommentPanel from '#lib/components/tasks/CommentPanel.svelte';
+	import { apiRequest } from '#lib/api';
+	import type { Milestone, PersonSummary, Task, TaskStatus } from '#lib/server/api';
+	import { TASK_STATUSES, taskStatusLabel } from '#lib/task-status';
+	import { titleValidationError, dateValidationError, taskWriteErrorMessage } from '#lib/task-form';
+	import { needsBlockedConfirm, blockedMoveConfirm, moveErrorMessage } from '#lib/task-move';
+	import { can } from '#lib/permissions';
 	import type { PageProps } from './$types';
 
 	// Roadmap 4.2: the task detail page. Step 1 is the read-only view; step 2
@@ -778,7 +778,7 @@
 		background: var(--minerva-surface);
 		border: var(--minerva-border-w) solid var(--minerva-border);
 		border-radius: var(--minerva-radius);
-		box-shadow: 0 1px 3px color-mix(in oklch, var(--minerva-fg) 6%, transparent);
+		box-shadow: var(--minerva-shadow-panel);
 		padding: var(--minerva-space-5);
 	}
 

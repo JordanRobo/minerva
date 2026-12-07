@@ -1,4 +1,4 @@
-import type { CurrentUser, PersonSummary, Role } from '$lib/server/api';
+import type { CurrentUser, PersonSummary, Role } from '#lib/server/api';
 
 // Cosmetic only: the server enforces every permission (server/domain
 // role.rs, `Role::allows`). This mirrors that matrix — the same three

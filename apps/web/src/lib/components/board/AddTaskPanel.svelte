@@ -6,9 +6,9 @@
 	import Select from '../ui/Select.svelte';
 	import Button from '../ui/Button.svelte';
 	import FormAlert from '../ui/FormAlert.svelte';
-	import { apiRequest, type ApiErr } from '$lib/api';
-	import type { Milestone, PersonSummary, Task, TaskStatus } from '$lib/server/api';
-	import { titleValidationError, dateValidationError, taskWriteErrorMessage } from '$lib/task-form';
+	import { apiRequest, type ApiErr } from '#lib/api';
+	import type { Milestone, PersonSummary, Task, TaskStatus } from '#lib/server/api';
+	import { titleValidationError, dateValidationError, taskWriteErrorMessage } from '#lib/task-form';
 
 	// Roadmap 4.6: the create-task form in a SidePanel. The server validates
 	// title (non-blank) and assignee (existing active account); everything else

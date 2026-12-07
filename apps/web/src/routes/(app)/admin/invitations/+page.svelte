@@ -1,20 +1,20 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { apiRequest } from '$lib/api';
-	import type { ApiErr } from '$lib/api';
-	import type { Invite, InviteCreated, Role, SsoGroupRule } from '$lib/server/api';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import Button from '$lib/components/ui/Button.svelte';
-	import Banner from '$lib/components/ui/Banner.svelte';
-	import Field from '$lib/components/ui/Field.svelte';
-	import FormAlert from '$lib/components/ui/FormAlert.svelte';
-	import PageSkeleton from '$lib/components/ui/PageSkeleton.svelte';
-	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
-	import LinkDialog from '$lib/components/ui/LinkDialog.svelte';
-	import Select from '$lib/components/ui/Select.svelte';
-	import EmptyState from '$lib/components/states/EmptyState.svelte';
-	import ErrorState from '$lib/components/states/ErrorState.svelte';
-	import { roleLabel } from '$lib/nav';
+	import { apiRequest } from '#lib/api';
+	import type { ApiErr } from '#lib/api';
+	import type { Invite, InviteCreated, Role, SsoGroupRule } from '#lib/server/api';
+	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
+	import Banner from '#lib/components/ui/Banner.svelte';
+	import Field from '#lib/components/ui/Field.svelte';
+	import FormAlert from '#lib/components/ui/FormAlert.svelte';
+	import PageSkeleton from '#lib/components/ui/PageSkeleton.svelte';
+	import ConfirmDialog from '#lib/components/ui/ConfirmDialog.svelte';
+	import LinkDialog from '#lib/components/ui/LinkDialog.svelte';
+	import Select from '#lib/components/ui/Select.svelte';
+	import EmptyState from '#lib/components/states/EmptyState.svelte';
+	import ErrorState from '#lib/components/states/ErrorState.svelte';
+	import { roleLabel } from '#lib/nav';
 
 	const ROLES: Role[] = ['admin', 'staff', 'read_only'];
 	const ROLE_OPTIONS = ROLES.map((r) => ({ value: r, label: roleLabel(r) }));

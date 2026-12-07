@@ -1,7 +1,7 @@
 import { redirect } from '@sveltejs/kit';
-import { apiFetch } from '$lib/server/api';
-import type { AuthProvider } from '$lib/server/api';
-import { safeNext } from '$lib/safe-redirect';
+import { apiFetch } from '#lib/server/api';
+import type { AuthProvider } from '#lib/server/api';
+import { safeNext } from '#lib/safe-redirect';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async (event) => {

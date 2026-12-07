@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import PageHeader from '$lib/components/ui/PageHeader.svelte';
-	import EmptyState from '$lib/components/states/EmptyState.svelte';
-	import ErrorState from '$lib/components/states/ErrorState.svelte';
-	import PageSkeleton from '$lib/components/ui/PageSkeleton.svelte';
-	import HoldMark from '$lib/components/ui/HoldMark.svelte';
-	import { apiRequest } from '$lib/api';
+	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import EmptyState from '#lib/components/states/EmptyState.svelte';
+	import ErrorState from '#lib/components/states/ErrorState.svelte';
+	import PageSkeleton from '#lib/components/ui/PageSkeleton.svelte';
+	import HoldMark from '#lib/components/ui/HoldMark.svelte';
+	import { apiRequest } from '#lib/api';
 
 	// Wire shapes of GET /api/dashboard/summary (roadmap 3.15, D22).
 	type StatusKey = 'on_track' | 'at_risk' | 'off_track' | 'complete';
@@ -263,7 +263,7 @@
 		background: var(--minerva-surface);
 		border: var(--minerva-border-w) solid var(--minerva-border);
 		border-radius: var(--minerva-radius);
-		box-shadow: 0 1px 3px color-mix(in oklch, var(--minerva-fg) 6%, transparent);
+		box-shadow: var(--minerva-shadow-panel);
 		overflow: hidden;
 	}
 
@@ -449,8 +449,8 @@
 		align-items: center;
 		padding: 12px 24px;
 		border-bottom: 1px solid var(--minerva-border);
-		/* A row a person set by hand keeps the pen-blue wash of the manual mark. */
-		background: color-mix(in oklch, var(--minerva-manual) 13%, transparent);
+		/* A row a person set by hand keeps the manual wash of the manual mark. */
+		background: var(--minerva-manual-wash);
 	}
 
 	.mrow:last-child {

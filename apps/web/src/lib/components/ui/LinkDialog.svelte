@@ -148,7 +148,7 @@
 		flex: 1;
 		min-width: 0;
 		min-height: var(--minerva-control-h);
-		padding: 10px 12px;
+		padding: 0 12px;
 		border: var(--minerva-border-w) solid var(--minerva-border);
 		border-radius: var(--minerva-radius);
 		background: var(--minerva-bg);

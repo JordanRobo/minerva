@@ -1,7 +1,7 @@
-import type { Status } from '$lib/server/api';
+import type { Status } from '#lib/server/api';
 
 /** The four effective statuses in display order (roadmap 3.13). Separate from
- *  `$lib/task-status`: the task board carries its own committed-work ramp. */
+ *  `#lib/task-status`: the task board carries its own committed-work ramp. */
 export const STATUSES: Status[] = ['on_track', 'at_risk', 'off_track', 'complete'];
 
 /** Plain-language status labels — ink text; the square carries the colour (DESIGN.md). */

@@ -130,13 +130,18 @@ List the goals linked to a milestone, one page at a time, ordered by target date
     - `created_at` — datetime *(required)*
     - `description` — string | null
     - `id` — uuid *(required)*
+    - `milestone_count` — integer *(required)* — How many milestones the goal links (roadmap 3.17, D23), resolved at read time — never stored.
     - `owner` — PersonSummary | null
       - `active` — boolean *(required)* — Whether the account may sign in (that is, has not been deactivated).
       - `display_name` — string *(required)*
       - `id` — uuid *(required)*
+    - `percent_complete` — integer *(required)* — The share of the goal's tasks that are done, as a percentage from 0 to 100 (0 with no tasks). Read-time only; D21 keeps the snapshot history free of goal percentages.
     - `status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status as it stands now: the manual setting if one is active, otherwise the automatic value worked out from the milestones.
     - `status_source` — one of `automatic`, `manual` *(required)* — Whether [`GoalResponse::status`] was set by hand ("manual") or worked out by the system ("automatic").
     - `target_date` — string | null
+    - `task_counts` — GoalTaskCounts *(required)* — How many tasks sit across the goal's linked milestones and how many are done (roadmap 3.17, D23). Read-time only; a milestone shared with other goals counts in full here too.
+      - `done` — integer *(required)*
+      - `total` — integer *(required)*
     - `title` — string *(required)*
     - `updated_at` — datetime *(required)*
   - `limit` — integer *(required)*

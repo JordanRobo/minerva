@@ -1,4 +1,4 @@
-import type { TaskStatus } from '$lib/server/api';
+import type { TaskStatus } from '#lib/server/api';
 
 /** The four task columns in board order (roadmap 4.1). */
 export const TASK_STATUSES: TaskStatus[] = ['backlog', 'to_do', 'in_progress', 'done'];
