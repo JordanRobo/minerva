@@ -11,8 +11,8 @@ use utoipa_swagger_ui::SwaggerUi;
 use crate::error::ApiError;
 use crate::openapi::ApiDoc;
 use crate::{
-    account_links, auth, dashboard, debug, goal_milestones, goals, invites, milestones, people,
-    redirect, sso_rules, task_comments, task_relations, tasks, users,
+    account_links, auth, dashboard, debug, goal_checkins, goal_milestones, goals, invites,
+    milestones, people, redirect, sso_rules, task_comments, task_relations, tasks, users,
 };
 
 async fn health() -> HttpResponse {
@@ -54,6 +54,28 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
                 .route(
                     "/goals/{id}/owner",
                     web::delete().to(goals::clear_goal_owner),
+                )
+                // Measured goals (roadmap 3.18, D24): the measure settings'
+                // dedicated writer and the dated check-ins that record them.
+                .route(
+                    "/goals/{id}/measure",
+                    web::put().to(goals::set_goal_measure),
+                )
+                .route(
+                    "/goals/{id}/checkins",
+                    web::get().to(goal_checkins::list_goal_checkins),
+                )
+                .route(
+                    "/goals/{id}/checkins",
+                    web::post().to(goal_checkins::create_goal_checkin),
+                )
+                .route(
+                    "/goals/{id}/checkins/{checkin_id}",
+                    web::put().to(goal_checkins::update_goal_checkin),
+                )
+                .route(
+                    "/goals/{id}/checkins/{checkin_id}",
+                    web::delete().to(goal_checkins::delete_goal_checkin),
                 )
                 .route("/milestones", web::post().to(milestones::create_milestone))
                 .route("/milestones", web::get().to(milestones::list_milestones))

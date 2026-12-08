@@ -136,6 +136,11 @@ API call — do not guess shapes from memory.
 | GET | `/api/goals/{id}` | any signed-in user | Get Individual Goal | [goals](references/goals.md#get-api-goals-id) |
 | PUT | `/api/goals/{id}` | Staff or Admin | Update Goal | [goals](references/goals.md#put-api-goals-id) |
 | DELETE | `/api/goals/{id}` | Staff or Admin | Delete Goal | [goals](references/goals.md#delete-api-goals-id) |
+| GET | `/api/goals/{id}/checkins` | any signed-in user | List Goal Check-ins | [goal-checkins](references/goal-checkins.md#get-api-goals-id-checkins) |
+| POST | `/api/goals/{id}/checkins` | Staff or Admin | Create Goal Check-in | [goal-checkins](references/goal-checkins.md#post-api-goals-id-checkins) |
+| PUT | `/api/goals/{id}/checkins/{checkin_id}` | Staff or Admin | Update Goal Check-in | [goal-checkins](references/goal-checkins.md#put-api-goals-id-checkins-checkin-id) |
+| DELETE | `/api/goals/{id}/checkins/{checkin_id}` | Staff or Admin | Delete Goal Check-in | [goal-checkins](references/goal-checkins.md#delete-api-goals-id-checkins-checkin-id) |
+| PUT | `/api/goals/{id}/measure` | Staff or Admin | Set Goal Measure | [goals](references/goals.md#put-api-goals-id-measure) |
 | GET | `/api/goals/{id}/milestones` | any signed-in user | List Goal's Milestones | [goal-milestone-links](references/goal-milestone-links.md#get-api-goals-id-milestones) |
 | PUT | `/api/goals/{id}/owner` | Staff or Admin | Set Goal Owner | [goals](references/goals.md#put-api-goals-id-owner) |
 | DELETE | `/api/goals/{id}/owner` | Staff or Admin | Clear Goal Owner | [goals](references/goals.md#delete-api-goals-id-owner) |

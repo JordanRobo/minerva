@@ -6,6 +6,7 @@ mod config;
 mod dashboard;
 mod debug;
 mod error;
+mod goal_checkins;
 mod goal_milestones;
 mod goal_progress;
 mod goals;
@@ -27,6 +28,9 @@ mod access_tests;
 
 #[cfg(test)]
 mod dashboard_tests;
+
+#[cfg(test)]
+mod goal_checkin_tests;
 
 #[cfg(test)]
 mod goal_list_tests;

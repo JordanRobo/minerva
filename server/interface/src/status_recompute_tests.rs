@@ -16,6 +16,7 @@ use actix_web::test::{TestRequest, init_service, read_body};
 use actix_web::web;
 use application::assignment::AssignmentService;
 use application::auth::SessionService;
+use application::goal_checkins::GoalCheckinService;
 use application::goal_milestone_links::GoalMilestoneLinkService;
 use application::goal_service::GoalService;
 use application::milestone_service::MilestoneService;
@@ -36,8 +37,9 @@ use domain::{
 use infrastructure::Sha256SessionTokens;
 use infrastructure::db::PgPool;
 use infrastructure::repositories::{
-    PostgresGoalMilestoneRepository, PostgresGoalRepository, PostgresMilestoneRepository,
-    PostgresSessionRepository, PostgresTaskRepository, PostgresUserRepository,
+    PostgresGoalCheckinRepository, PostgresGoalMilestoneRepository, PostgresGoalRepository,
+    PostgresMilestoneRepository, PostgresSessionRepository, PostgresTaskRepository,
+    PostgresUserRepository,
 };
 use std::sync::Arc;
 use uuid::Uuid;
@@ -148,6 +150,16 @@ macro_rules! test_app {
                     Arc::new(PostgresGoalRepository::new(pool.clone())),
                     Arc::new(PostgresMilestoneRepository::new(pool.clone())),
                     Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
+                    computation.clone(),
+                )))
+                // Measured goals (roadmap 3.18, D24): goal responses carry
+                // the latest check-in; the service's trigger and recompute
+                // are never called by these handlers.
+                .app_data(web::Data::new(GoalCheckinService::new(
+                    Arc::new(PostgresGoalRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalCheckinRepository::new(pool.clone())),
+                    Arc::new(SystemClock),
+                    Arc::new(NoopStatusSnapshotTrigger),
                     computation.clone(),
                 )))
                 .app_data(web::Data::new(StatusOverrideService::new(
@@ -801,7 +813,10 @@ async fn linking_and_unlinking_a_milestone_changes_the_goal() {
         Method::POST,
         "/api/goals",
         Some(&token),
-        Some(&serde_json::json!({ "title": "Fresh goal" }))
+        Some(&serde_json::json!({
+            "title": "Fresh goal",
+            "measure": { "kind": "yes_no" }
+        }))
     );
     assert_eq!(res.status(), StatusCode::CREATED);
     let goal_id = GoalId(Uuid::parse_str(json_of(res).await["id"].as_str().unwrap()).unwrap());
@@ -1119,7 +1134,10 @@ async fn a_goal_reports_the_rollup_as_its_computed_status_under_an_override() {
         Method::POST,
         "/api/goals",
         Some(&token),
-        Some(&serde_json::json!({ "title": "Rollup override goal" }))
+        Some(&serde_json::json!({
+            "title": "Rollup override goal",
+            "measure": { "kind": "yes_no" }
+        }))
     );
     assert_eq!(created.status(), StatusCode::CREATED);
     let json = json_of(created).await;

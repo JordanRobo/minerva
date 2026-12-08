@@ -12,10 +12,13 @@ use serde::de::Deserializer;
 use utoipa::IntoParams;
 use uuid::Uuid;
 
+use application::goal_checkins::GoalCheckinService;
+
 use crate::access::{EditAccess, ViewAccess};
 use crate::error::{ApiError, goal_milestone_link_error_response, repo_error_response};
 use crate::goals::{
-    GoalPage, collect_list_query, goal_progress_for, goal_response, parse_page_request,
+    GoalPage, collect_list_query, goal_latest_checkins, goal_progress_for, goal_response,
+    parse_page_request,
 };
 use crate::milestones::{MilestonePage, milestone_response};
 use crate::people::resolve_summaries;
@@ -208,8 +211,10 @@ pub async fn list_goal_milestones(
         (status = 404, description = "No milestone with this id", body = ApiError)
     )
 )]
+#[allow(clippy::too_many_arguments)]
 pub async fn list_milestone_goals(
     links: web::Data<GoalMilestoneLinkService>,
+    checkins: web::Data<GoalCheckinService>,
     users: web::Data<dyn UserRepository>,
     goal_links: web::Data<dyn GoalMilestoneRepository>,
     tasks: web::Data<dyn TaskRepository>,
@@ -231,11 +236,13 @@ pub async fn list_milestone_goals(
             // Two batched lookups for the whole page's progress (roadmap 3.17, D23).
             let progress =
                 goal_progress_for(goal_links.as_ref(), tasks.as_ref(), &page.items).await?;
+            // One batched call for the whole page's latest check-ins (D24).
+            let latests = goal_latest_checkins(checkins.as_ref(), &page.items).await?;
             Ok(HttpResponse::Ok().json(GoalPage {
                 items: page
                     .items
                     .iter()
-                    .map(|goal| goal_response(goal, &people, &progress))
+                    .map(|goal| goal_response(goal, &people, &progress, &latests))
                     .collect(),
                 total: page.total,
                 limit: page.limit,

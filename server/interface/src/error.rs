@@ -9,6 +9,8 @@
 use actix_web::{HttpResponse, ResponseError, http};
 use application::account_links::AccountLinkError;
 use application::assignment::AssignmentError;
+use application::goal_checkins::GoalCheckinError;
+use application::goal_measure::GoalMeasureError;
 use application::goal_milestone_links::GoalMilestoneLinkError;
 use application::milestone_service::MilestoneServiceError;
 use application::ports::RepositoryError;
@@ -143,6 +145,37 @@ impl ApiError {
     pub fn comment_not_found(message: impl Into<String>) -> Self {
         Self {
             code: "comment_not_found".to_owned(),
+            message: message.into(),
+            retry_after: None,
+        }
+    }
+
+    /// 404 — no check-in with the referenced id exists on the goal named in
+    /// the path. A check-in that lives on another goal is reported the same
+    /// way, so its existence is not leaked (D24).
+    pub fn checkin_not_found(message: impl Into<String>) -> Self {
+        Self {
+            code: "checkin_not_found".to_owned(),
+            message: message.into(),
+            retry_after: None,
+        }
+    }
+
+    /// 409 — the goal measures a yes/no outcome, so it takes no check-in
+    /// (D24).
+    pub fn measure_not_numeric(message: impl Into<String>) -> Self {
+        Self {
+            code: "measure_not_numeric".to_owned(),
+            message: message.into(),
+            retry_after: None,
+        }
+    }
+
+    /// 409 — the goal already has check-ins, so its numeric measure cannot
+    /// be traded for a yes/no outcome (D24).
+    pub fn measure_has_checkins(message: impl Into<String>) -> Self {
+        Self {
+            code: "measure_has_checkins".to_owned(),
             message: message.into(),
             retry_after: None,
         }
@@ -286,6 +319,7 @@ impl ResponseError for ApiError {
             | "milestone_not_found"
             | "relation_not_found"
             | "comment_not_found"
+            | "checkin_not_found"
             | "user_not_found" => http::StatusCode::NOT_FOUND,
             "rate_limited" => http::StatusCode::TOO_MANY_REQUESTS,
             "conflict"
@@ -294,7 +328,9 @@ impl ResponseError for ApiError {
             | "role_managed_by_sso"
             | "relation_exists"
             | "reverse_relation_exists"
-            | "user_deactivated" => http::StatusCode::CONFLICT,
+            | "user_deactivated"
+            | "measure_not_numeric"
+            | "measure_has_checkins" => http::StatusCode::CONFLICT,
             "internal_error" => http::StatusCode::INTERNAL_SERVER_ERROR,
             // bad_request, invalid_query, invalid_reference, invalid_token, and any unknown code
             _ => http::StatusCode::BAD_REQUEST,
@@ -433,6 +469,61 @@ pub fn task_relation_error_response(error: TaskRelationError) -> ApiError {
             ApiError::reverse_relation_exists("the opposite blocking relationship already exists")
         }
         TaskRelationError::Repository(err) => repo_error_response(err),
+    }
+}
+
+/// The plain-language 400 when a goal's start date falls after its target
+/// date (D24): the same answer from create, ordinary update and the measure
+/// settings — the date rule is one rule, so it reads as one sentence.
+pub(crate) const START_AFTER_TARGET_MESSAGE: &str =
+    "The target date can't be before the start date. The start date is today unless you set one.";
+
+/// The plain-language 409 when a goal that already has check-ins would be
+/// switched to a yes/no outcome (D24): the recorded values would measure
+/// nothing.
+pub(crate) const MEASURE_HAS_CHECKINS_MESSAGE: &str =
+    "This goal already has check-ins, so it can't be switched to yes/no. Remove them first.";
+
+/// The plain-language 409 when a check-in is recorded against a yes/no
+/// goal, which has no value to record (D24).
+pub(crate) const MEASURE_NOT_NUMERIC_MESSAGE: &str =
+    "This goal is a yes/no goal, so it doesn't take check-ins.";
+
+/// The plain-language 400 when a check-in claims a measurement dated after
+/// today (D24).
+pub(crate) const FUTURE_MEASURED_ON_MESSAGE: &str = "The measured-on date can't be in the future.";
+
+/// Translate a [`GoalMeasureError`] into the [`ApiError`] it renders as: a
+/// missing goal -> 404 `goal_not_found`, a start date after the target -> 400
+/// with the shared plain-language date message, a numeric measure with
+/// check-ins traded for a yes/no outcome -> 409 `measure_has_checkins`.
+/// Repository failures map like any other.
+pub fn goal_measure_error_response(error: GoalMeasureError) -> ApiError {
+    match error {
+        GoalMeasureError::GoalNotFound => ApiError::goal_not_found(error.to_string()),
+        GoalMeasureError::InvalidDates(_) => ApiError::bad_request(START_AFTER_TARGET_MESSAGE),
+        GoalMeasureError::MeasureHasCheckins => {
+            ApiError::measure_has_checkins(MEASURE_HAS_CHECKINS_MESSAGE)
+        }
+        GoalMeasureError::Repository(err) => repo_error_response(err),
+    }
+}
+
+/// Translate a [`GoalCheckinError`] into the [`ApiError`] it renders as: a
+/// missing goal -> 404 `goal_not_found`, a missing or off-goal check-in -> 404
+/// `checkin_not_found` (no existence leak, the comment rule), a yes/no goal
+/// -> 409 `measure_not_numeric`, an invalid value, a future measured-on date
+/// or an over-long note -> 400 with a plain-language message. Repository
+/// failures map like any other.
+pub fn goal_checkin_error_response(error: GoalCheckinError) -> ApiError {
+    match error {
+        GoalCheckinError::GoalNotFound => ApiError::goal_not_found(error.to_string()),
+        GoalCheckinError::CheckinNotFound => ApiError::checkin_not_found(error.to_string()),
+        GoalCheckinError::NotNumeric => ApiError::measure_not_numeric(MEASURE_NOT_NUMERIC_MESSAGE),
+        GoalCheckinError::InvalidValue => ApiError::bad_request(error.to_string()),
+        GoalCheckinError::FutureDate => ApiError::bad_request(FUTURE_MEASURED_ON_MESSAGE),
+        GoalCheckinError::InvalidNote(_) => ApiError::bad_request(error.to_string()),
+        GoalCheckinError::Repository(err) => repo_error_response(err),
     }
 }
 

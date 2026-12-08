@@ -27,15 +27,23 @@ List goals, one page at a time. Every query parameter is optional and narrows th
 **200** — One page of the matching goals plus the total count
   - `items` — GoalResponse[] *(required)*
     - `automatic_status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status the system works out from the goal's linked milestones, reported even while a manual setting is active — so a client can show "manually set to At Risk (automatic: On Track)" (roadmap 3.13).
+    - `checkin_cadence` — one of `none`, `weekly`, `fortnightly`, `monthly`, `termly` *(required)* — The expected check-in rhythm (D24); `none` means nothing is ever overdue.
     - `created_at` — datetime *(required)*
     - `description` — string | null
     - `id` — uuid *(required)*
+    - `latest_checkin` — LatestCheckinResponse | null
+      - `id` — uuid *(required)*
+      - `measured_on` — date (YYYY-MM-DD) *(required)*
+      - `value` — number *(required)*
+    - `measure` — MeasureResponse *(required)* — What the goal measures (D24); the numeric shape also carries the derived `direction`.
+    - `measured_percent` — integer | null — How far the latest check-in's value has come from start to target, as a percentage from 0 to 100, clamped (D24). Null for a yes/no goal or with no check-in — unlike `percent_complete`, this is goal progress, not delivery progress.
     - `milestone_count` — integer *(required)* — How many milestones the goal links (roadmap 3.17, D23), resolved at read time — never stored.
     - `owner` — PersonSummary | null
       - `active` — boolean *(required)* — Whether the account may sign in (that is, has not been deactivated).
       - `display_name` — string *(required)*
       - `id` — uuid *(required)*
     - `percent_complete` — integer *(required)* — The share of the goal's tasks that are done, as a percentage from 0 to 100 (0 with no tasks). Read-time only; D21 keeps the snapshot history free of goal percentages.
+    - `start_date` — date (YYYY-MM-DD) *(required)* — The date the goal's measurement starts (D24).
     - `status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status as it stands now: the manual setting if one is active, otherwise the automatic value worked out from the milestones.
     - `status_source` — one of `automatic`, `manual` *(required)* — Whether [`GoalResponse::status`] was set by hand ("manual") or worked out by the system ("automatic").
     - `target_date` — string | null
@@ -59,13 +67,16 @@ List goals, one page at a time. Every query parameter is optional and narrows th
 **Create Goal.**
 **Role:** Staff or Admin
 
-Create a new goal - a strategic outcome the school is working toward, optionally naming an owner. Requires the Staff or Admin role.
+Create a new goal - a strategic outcome the school is working toward, measured against a numeric quantity or a yes/no outcome (D24), optionally naming an owner, a start date (today by default) and a check-in rhythm (none by default). Requires the Staff or Admin role.
 
 ### Request body
 
 Schema `CreateGoalRequest` (required):
+- `checkin_cadence` — none | weekly | fortnightly | monthly | termly | null
 - `description` — string | null
+- `measure` — MeasureRequest *(required)* — What the goal measures (D24); required — a missing measure is a 400.
 - `owner_id` — string | null — The user to make the owner; must be an existing active account. Omitted or null leaves the goal unowned.
+- `start_date` — string | null — The date the measurement starts; defaults to today.
 - `target_date` — string | null
 - `title` — string *(required)*
 
@@ -73,15 +84,23 @@ Schema `CreateGoalRequest` (required):
 
 **201** — Goal created
   - `automatic_status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status the system works out from the goal's linked milestones, reported even while a manual setting is active — so a client can show "manually set to At Risk (automatic: On Track)" (roadmap 3.13).
+  - `checkin_cadence` — one of `none`, `weekly`, `fortnightly`, `monthly`, `termly` *(required)* — The expected check-in rhythm (D24); `none` means nothing is ever overdue.
   - `created_at` — datetime *(required)*
   - `description` — string | null
   - `id` — uuid *(required)*
+  - `latest_checkin` — LatestCheckinResponse | null
+    - `id` — uuid *(required)*
+    - `measured_on` — date (YYYY-MM-DD) *(required)*
+    - `value` — number *(required)*
+  - `measure` — MeasureResponse *(required)* — What the goal measures (D24); the numeric shape also carries the derived `direction`.
+  - `measured_percent` — integer | null — How far the latest check-in's value has come from start to target, as a percentage from 0 to 100, clamped (D24). Null for a yes/no goal or with no check-in — unlike `percent_complete`, this is goal progress, not delivery progress.
   - `milestone_count` — integer *(required)* — How many milestones the goal links (roadmap 3.17, D23), resolved at read time — never stored.
   - `owner` — PersonSummary | null
     - `active` — boolean *(required)* — Whether the account may sign in (that is, has not been deactivated).
     - `display_name` — string *(required)*
     - `id` — uuid *(required)*
   - `percent_complete` — integer *(required)* — The share of the goal's tasks that are done, as a percentage from 0 to 100 (0 with no tasks). Read-time only; D21 keeps the snapshot history free of goal percentages.
+  - `start_date` — date (YYYY-MM-DD) *(required)* — The date the goal's measurement starts (D24).
   - `status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status as it stands now: the manual setting if one is active, otherwise the automatic value worked out from the milestones.
   - `status_source` — one of `automatic`, `manual` *(required)* — Whether [`GoalResponse::status`] was set by hand ("manual") or worked out by the system ("automatic").
   - `target_date` — string | null
@@ -91,7 +110,7 @@ Schema `CreateGoalRequest` (required):
   - `title` — string *(required)*
   - `updated_at` — datetime *(required)*
 
-**400** — Title is missing or blank
+**400** — Title is missing or blank, the measure is missing or invalid, or the start date is after the target date
   - standard error envelope: `{"error": {"code", "message"}}`
 
 **401** — Missing or invalid session
@@ -123,15 +142,23 @@ Fetch a single goal by its ID. Any signed-in user may read.
 
 **200** — The goal
   - `automatic_status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status the system works out from the goal's linked milestones, reported even while a manual setting is active — so a client can show "manually set to At Risk (automatic: On Track)" (roadmap 3.13).
+  - `checkin_cadence` — one of `none`, `weekly`, `fortnightly`, `monthly`, `termly` *(required)* — The expected check-in rhythm (D24); `none` means nothing is ever overdue.
   - `created_at` — datetime *(required)*
   - `description` — string | null
   - `id` — uuid *(required)*
+  - `latest_checkin` — LatestCheckinResponse | null
+    - `id` — uuid *(required)*
+    - `measured_on` — date (YYYY-MM-DD) *(required)*
+    - `value` — number *(required)*
+  - `measure` — MeasureResponse *(required)* — What the goal measures (D24); the numeric shape also carries the derived `direction`.
+  - `measured_percent` — integer | null — How far the latest check-in's value has come from start to target, as a percentage from 0 to 100, clamped (D24). Null for a yes/no goal or with no check-in — unlike `percent_complete`, this is goal progress, not delivery progress.
   - `milestone_count` — integer *(required)* — How many milestones the goal links (roadmap 3.17, D23), resolved at read time — never stored.
   - `owner` — PersonSummary | null
     - `active` — boolean *(required)* — Whether the account may sign in (that is, has not been deactivated).
     - `display_name` — string *(required)*
     - `id` — uuid *(required)*
   - `percent_complete` — integer *(required)* — The share of the goal's tasks that are done, as a percentage from 0 to 100 (0 with no tasks). Read-time only; D21 keeps the snapshot history free of goal percentages.
+  - `start_date` — date (YYYY-MM-DD) *(required)* — The date the goal's measurement starts (D24).
   - `status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status as it stands now: the manual setting if one is active, otherwise the automatic value worked out from the milestones.
   - `status_source` — one of `automatic`, `manual` *(required)* — Whether [`GoalResponse::status`] was set by hand ("manual") or worked out by the system ("automatic").
   - `target_date` — string | null
@@ -152,7 +179,7 @@ Fetch a single goal by its ID. Any signed-in user may read.
 **Update Goal.**
 **Role:** Staff or Admin
 
-Update a goal's title, description, or target date. Status and timestamps are managed by the server. Requires the Staff or Admin role.
+Update a goal's title, description, or target date. Status and timestamps are managed by the server, and the measure settings are untouched — only the dedicated measure endpoint writes them (D24). A target date before the goal's stored start date is a 400. Requires the Staff or Admin role.
 
 ### Parameters
 
@@ -171,15 +198,23 @@ Schema `GoalRequest` (required):
 
 **200** — The updated goal
   - `automatic_status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status the system works out from the goal's linked milestones, reported even while a manual setting is active — so a client can show "manually set to At Risk (automatic: On Track)" (roadmap 3.13).
+  - `checkin_cadence` — one of `none`, `weekly`, `fortnightly`, `monthly`, `termly` *(required)* — The expected check-in rhythm (D24); `none` means nothing is ever overdue.
   - `created_at` — datetime *(required)*
   - `description` — string | null
   - `id` — uuid *(required)*
+  - `latest_checkin` — LatestCheckinResponse | null
+    - `id` — uuid *(required)*
+    - `measured_on` — date (YYYY-MM-DD) *(required)*
+    - `value` — number *(required)*
+  - `measure` — MeasureResponse *(required)* — What the goal measures (D24); the numeric shape also carries the derived `direction`.
+  - `measured_percent` — integer | null — How far the latest check-in's value has come from start to target, as a percentage from 0 to 100, clamped (D24). Null for a yes/no goal or with no check-in — unlike `percent_complete`, this is goal progress, not delivery progress.
   - `milestone_count` — integer *(required)* — How many milestones the goal links (roadmap 3.17, D23), resolved at read time — never stored.
   - `owner` — PersonSummary | null
     - `active` — boolean *(required)* — Whether the account may sign in (that is, has not been deactivated).
     - `display_name` — string *(required)*
     - `id` — uuid *(required)*
   - `percent_complete` — integer *(required)* — The share of the goal's tasks that are done, as a percentage from 0 to 100 (0 with no tasks). Read-time only; D21 keeps the snapshot history free of goal percentages.
+  - `start_date` — date (YYYY-MM-DD) *(required)* — The date the goal's measurement starts (D24).
   - `status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status as it stands now: the manual setting if one is active, otherwise the automatic value worked out from the milestones.
   - `status_source` — one of `automatic`, `manual` *(required)* — Whether [`GoalResponse::status`] was set by hand ("manual") or worked out by the system ("automatic").
   - `target_date` — string | null
@@ -189,7 +224,7 @@ Schema `GoalRequest` (required):
   - `title` — string *(required)*
   - `updated_at` — datetime *(required)*
 
-**400** — Title is missing or blank
+**400** — Title is missing or blank, or the target date is before the start date
   - standard error envelope: `{"error": {"code", "message"}}`
 
 **401** — Missing or invalid session
@@ -227,6 +262,71 @@ Delete a goal, including its links to any milestones. Requires the Staff or Admi
 **404** — No goal with this id
   - standard error envelope: `{"error": {"code", "message"}}`
 
+## PUT `/api/goals/{id}/measure`
+
+**Set Goal Measure.**
+**Role:** Staff or Admin
+
+Set what a goal measures, when measuring starts and the expected check-in rhythm (D24). The three settings are written together; an ordinary goal update never touches them. Repeating the stored settings changes nothing and leaves `updated_at` alone. A start date after the goal's current target date is a 400, and a goal that already has check-ins cannot be switched from a numeric measure to a yes/no outcome. Requires the Staff or Admin role.
+
+### Parameters
+
+| name | in | type | required | description |
+|---|---|---|---|---|
+| `id` | path | uuid | yes | Goal identifier |
+
+### Request body
+
+Schema `MeasureSettingsRequest` (required):
+- `checkin_cadence` — one of `none`, `weekly`, `fortnightly`, `monthly`, `termly` *(required)* — Wire shape of [`domain::CheckinCadence`]: a snake_case string; `none` means the goal sets no rhythm, so nothing is ever overdue (D24).
+- `measure` — MeasureRequest *(required)* — Wire form of a goal's measure in requests (D24), mirroring the domain's internally tagged JSON: `{"kind":"numeric","unit":...,"start_value":...,"target_value":...}` or `{"kind":"yes_no"}`. Requests pass through [`GoalMeasure::numeric`], so a blank or over-long unit, a non-finite value or a start equal to the target is a 400 naming the rule it broke.
+- `start_date` — date (YYYY-MM-DD) *(required)*
+
+### Responses
+
+**200** — The goal with its new measure settings
+  - `automatic_status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status the system works out from the goal's linked milestones, reported even while a manual setting is active — so a client can show "manually set to At Risk (automatic: On Track)" (roadmap 3.13).
+  - `checkin_cadence` — one of `none`, `weekly`, `fortnightly`, `monthly`, `termly` *(required)* — The expected check-in rhythm (D24); `none` means nothing is ever overdue.
+  - `created_at` — datetime *(required)*
+  - `description` — string | null
+  - `id` — uuid *(required)*
+  - `latest_checkin` — LatestCheckinResponse | null
+    - `id` — uuid *(required)*
+    - `measured_on` — date (YYYY-MM-DD) *(required)*
+    - `value` — number *(required)*
+  - `measure` — MeasureResponse *(required)* — What the goal measures (D24); the numeric shape also carries the derived `direction`.
+  - `measured_percent` — integer | null — How far the latest check-in's value has come from start to target, as a percentage from 0 to 100, clamped (D24). Null for a yes/no goal or with no check-in — unlike `percent_complete`, this is goal progress, not delivery progress.
+  - `milestone_count` — integer *(required)* — How many milestones the goal links (roadmap 3.17, D23), resolved at read time — never stored.
+  - `owner` — PersonSummary | null
+    - `active` — boolean *(required)* — Whether the account may sign in (that is, has not been deactivated).
+    - `display_name` — string *(required)*
+    - `id` — uuid *(required)*
+  - `percent_complete` — integer *(required)* — The share of the goal's tasks that are done, as a percentage from 0 to 100 (0 with no tasks). Read-time only; D21 keeps the snapshot history free of goal percentages.
+  - `start_date` — date (YYYY-MM-DD) *(required)* — The date the goal's measurement starts (D24).
+  - `status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status as it stands now: the manual setting if one is active, otherwise the automatic value worked out from the milestones.
+  - `status_source` — one of `automatic`, `manual` *(required)* — Whether [`GoalResponse::status`] was set by hand ("manual") or worked out by the system ("automatic").
+  - `target_date` — string | null
+  - `task_counts` — GoalTaskCounts *(required)* — How many tasks sit across the goal's linked milestones and how many are done (roadmap 3.17, D23). Read-time only; a milestone shared with other goals counts in full here too.
+    - `done` — integer *(required)*
+    - `total` — integer *(required)*
+  - `title` — string *(required)*
+  - `updated_at` — datetime *(required)*
+
+**400** — The measure is invalid, or the start date is after the target date
+  - standard error envelope: `{"error": {"code", "message"}}`
+
+**401** — Missing or invalid session
+  - standard error envelope: `{"error": {"code", "message"}}`
+
+**403** — Requires the Staff or Admin role
+  - standard error envelope: `{"error": {"code", "message"}}`
+
+**404** — No goal with this id
+  - standard error envelope: `{"error": {"code", "message"}}`
+
+**409** — The goal already has check-ins, so its measure cannot become yes/no
+  - standard error envelope: `{"error": {"code", "message"}}`
+
 ## PUT `/api/goals/{id}/owner`
 
 **Set Goal Owner.**
@@ -249,15 +349,23 @@ Schema `OwnerRequest` (required):
 
 **200** — The updated goal
   - `automatic_status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status the system works out from the goal's linked milestones, reported even while a manual setting is active — so a client can show "manually set to At Risk (automatic: On Track)" (roadmap 3.13).
+  - `checkin_cadence` — one of `none`, `weekly`, `fortnightly`, `monthly`, `termly` *(required)* — The expected check-in rhythm (D24); `none` means nothing is ever overdue.
   - `created_at` — datetime *(required)*
   - `description` — string | null
   - `id` — uuid *(required)*
+  - `latest_checkin` — LatestCheckinResponse | null
+    - `id` — uuid *(required)*
+    - `measured_on` — date (YYYY-MM-DD) *(required)*
+    - `value` — number *(required)*
+  - `measure` — MeasureResponse *(required)* — What the goal measures (D24); the numeric shape also carries the derived `direction`.
+  - `measured_percent` — integer | null — How far the latest check-in's value has come from start to target, as a percentage from 0 to 100, clamped (D24). Null for a yes/no goal or with no check-in — unlike `percent_complete`, this is goal progress, not delivery progress.
   - `milestone_count` — integer *(required)* — How many milestones the goal links (roadmap 3.17, D23), resolved at read time — never stored.
   - `owner` — PersonSummary | null
     - `active` — boolean *(required)* — Whether the account may sign in (that is, has not been deactivated).
     - `display_name` — string *(required)*
     - `id` — uuid *(required)*
   - `percent_complete` — integer *(required)* — The share of the goal's tasks that are done, as a percentage from 0 to 100 (0 with no tasks). Read-time only; D21 keeps the snapshot history free of goal percentages.
+  - `start_date` — date (YYYY-MM-DD) *(required)* — The date the goal's measurement starts (D24).
   - `status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status as it stands now: the manual setting if one is active, otherwise the automatic value worked out from the milestones.
   - `status_source` — one of `automatic`, `manual` *(required)* — Whether [`GoalResponse::status`] was set by hand ("manual") or worked out by the system ("automatic").
   - `target_date` — string | null
@@ -299,15 +407,23 @@ Remove the goal's owner. Works even when the current owner has since been deacti
 
 **200** — The updated goal
   - `automatic_status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status the system works out from the goal's linked milestones, reported even while a manual setting is active — so a client can show "manually set to At Risk (automatic: On Track)" (roadmap 3.13).
+  - `checkin_cadence` — one of `none`, `weekly`, `fortnightly`, `monthly`, `termly` *(required)* — The expected check-in rhythm (D24); `none` means nothing is ever overdue.
   - `created_at` — datetime *(required)*
   - `description` — string | null
   - `id` — uuid *(required)*
+  - `latest_checkin` — LatestCheckinResponse | null
+    - `id` — uuid *(required)*
+    - `measured_on` — date (YYYY-MM-DD) *(required)*
+    - `value` — number *(required)*
+  - `measure` — MeasureResponse *(required)* — What the goal measures (D24); the numeric shape also carries the derived `direction`.
+  - `measured_percent` — integer | null — How far the latest check-in's value has come from start to target, as a percentage from 0 to 100, clamped (D24). Null for a yes/no goal or with no check-in — unlike `percent_complete`, this is goal progress, not delivery progress.
   - `milestone_count` — integer *(required)* — How many milestones the goal links (roadmap 3.17, D23), resolved at read time — never stored.
   - `owner` — PersonSummary | null
     - `active` — boolean *(required)* — Whether the account may sign in (that is, has not been deactivated).
     - `display_name` — string *(required)*
     - `id` — uuid *(required)*
   - `percent_complete` — integer *(required)* — The share of the goal's tasks that are done, as a percentage from 0 to 100 (0 with no tasks). Read-time only; D21 keeps the snapshot history free of goal percentages.
+  - `start_date` — date (YYYY-MM-DD) *(required)* — The date the goal's measurement starts (D24).
   - `status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status as it stands now: the manual setting if one is active, otherwise the automatic value worked out from the milestones.
   - `status_source` — one of `automatic`, `manual` *(required)* — Whether [`GoalResponse::status`] was set by hand ("manual") or worked out by the system ("automatic").
   - `target_date` — string | null
@@ -348,15 +464,23 @@ Schema `StatusOverrideRequest` (required):
 
 **200** — The goal with its new status
   - `automatic_status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status the system works out from the goal's linked milestones, reported even while a manual setting is active — so a client can show "manually set to At Risk (automatic: On Track)" (roadmap 3.13).
+  - `checkin_cadence` — one of `none`, `weekly`, `fortnightly`, `monthly`, `termly` *(required)* — The expected check-in rhythm (D24); `none` means nothing is ever overdue.
   - `created_at` — datetime *(required)*
   - `description` — string | null
   - `id` — uuid *(required)*
+  - `latest_checkin` — LatestCheckinResponse | null
+    - `id` — uuid *(required)*
+    - `measured_on` — date (YYYY-MM-DD) *(required)*
+    - `value` — number *(required)*
+  - `measure` — MeasureResponse *(required)* — What the goal measures (D24); the numeric shape also carries the derived `direction`.
+  - `measured_percent` — integer | null — How far the latest check-in's value has come from start to target, as a percentage from 0 to 100, clamped (D24). Null for a yes/no goal or with no check-in — unlike `percent_complete`, this is goal progress, not delivery progress.
   - `milestone_count` — integer *(required)* — How many milestones the goal links (roadmap 3.17, D23), resolved at read time — never stored.
   - `owner` — PersonSummary | null
     - `active` — boolean *(required)* — Whether the account may sign in (that is, has not been deactivated).
     - `display_name` — string *(required)*
     - `id` — uuid *(required)*
   - `percent_complete` — integer *(required)* — The share of the goal's tasks that are done, as a percentage from 0 to 100 (0 with no tasks). Read-time only; D21 keeps the snapshot history free of goal percentages.
+  - `start_date` — date (YYYY-MM-DD) *(required)* — The date the goal's measurement starts (D24).
   - `status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status as it stands now: the manual setting if one is active, otherwise the automatic value worked out from the milestones.
   - `status_source` — one of `automatic`, `manual` *(required)* — Whether [`GoalResponse::status`] was set by hand ("manual") or worked out by the system ("automatic").
   - `target_date` — string | null
@@ -395,15 +519,23 @@ Remove a goal's manual status setting so it returns to automatic — the status 
 
 **200** — The goal with its automatic status
   - `automatic_status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status the system works out from the goal's linked milestones, reported even while a manual setting is active — so a client can show "manually set to At Risk (automatic: On Track)" (roadmap 3.13).
+  - `checkin_cadence` — one of `none`, `weekly`, `fortnightly`, `monthly`, `termly` *(required)* — The expected check-in rhythm (D24); `none` means nothing is ever overdue.
   - `created_at` — datetime *(required)*
   - `description` — string | null
   - `id` — uuid *(required)*
+  - `latest_checkin` — LatestCheckinResponse | null
+    - `id` — uuid *(required)*
+    - `measured_on` — date (YYYY-MM-DD) *(required)*
+    - `value` — number *(required)*
+  - `measure` — MeasureResponse *(required)* — What the goal measures (D24); the numeric shape also carries the derived `direction`.
+  - `measured_percent` — integer | null — How far the latest check-in's value has come from start to target, as a percentage from 0 to 100, clamped (D24). Null for a yes/no goal or with no check-in — unlike `percent_complete`, this is goal progress, not delivery progress.
   - `milestone_count` — integer *(required)* — How many milestones the goal links (roadmap 3.17, D23), resolved at read time — never stored.
   - `owner` — PersonSummary | null
     - `active` — boolean *(required)* — Whether the account may sign in (that is, has not been deactivated).
     - `display_name` — string *(required)*
     - `id` — uuid *(required)*
   - `percent_complete` — integer *(required)* — The share of the goal's tasks that are done, as a percentage from 0 to 100 (0 with no tasks). Read-time only; D21 keeps the snapshot history free of goal percentages.
+  - `start_date` — date (YYYY-MM-DD) *(required)* — The date the goal's measurement starts (D24).
   - `status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status as it stands now: the manual setting if one is active, otherwise the automatic value worked out from the milestones.
   - `status_source` — one of `automatic`, `manual` *(required)* — Whether [`GoalResponse::status`] was set by hand ("manual") or worked out by the system ("automatic").
   - `target_date` — string | null

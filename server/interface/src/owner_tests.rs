@@ -16,6 +16,7 @@ use actix_web::test::{TestRequest, init_service, read_body};
 use actix_web::web;
 use application::assignment::AssignmentService;
 use application::auth::SessionService;
+use application::goal_checkins::GoalCheckinService;
 use application::goal_list::GoalListService;
 use application::goal_milestone_links::GoalMilestoneLinkService;
 use application::goal_service::GoalService;
@@ -35,8 +36,9 @@ use domain::{
 use infrastructure::Sha256SessionTokens;
 use infrastructure::db::PgPool;
 use infrastructure::repositories::{
-    PostgresGoalMilestoneRepository, PostgresGoalRepository, PostgresMilestoneRepository,
-    PostgresSessionRepository, PostgresTaskRepository, PostgresUserRepository,
+    PostgresGoalCheckinRepository, PostgresGoalMilestoneRepository, PostgresGoalRepository,
+    PostgresMilestoneRepository, PostgresSessionRepository, PostgresTaskRepository,
+    PostgresUserRepository,
 };
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -152,7 +154,17 @@ macro_rules! test_app {
                 .app_data(web::Data::new(MilestoneService::new(
                     Arc::new(PostgresMilestoneRepository::new(pool.clone())),
                     Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
-                    computation,
+                    computation.clone(),
+                )))
+                // Measured goals (roadmap 3.18, D24): goal responses carry
+                // the latest check-in; the service's trigger and recompute
+                // are never called by these handlers.
+                .app_data(web::Data::new(GoalCheckinService::new(
+                    Arc::new(PostgresGoalRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalCheckinRepository::new(pool.clone())),
+                    Arc::new(SystemClock),
+                    Arc::new(NoopStatusSnapshotTrigger),
+                    computation.clone(),
                 )))
                 .app_data(web::Data::new(AssignmentService::new(
                     Arc::new(PostgresTaskRepository::new(pool.clone())),
@@ -494,7 +506,8 @@ async fn creating_a_goal_with_an_owner_validates_the_user() {
         Some(&token),
         Some(&serde_json::json!({
             "title": unique_title("own-create"),
-            "owner_id": owner.id.0.to_string()
+            "owner_id": owner.id.0.to_string(),
+            "measure": { "kind": "yes_no" }
         }))
     );
     assert_eq!(created.status(), StatusCode::CREATED);
@@ -511,7 +524,8 @@ async fn creating_a_goal_with_an_owner_validates_the_user() {
         Some(&token),
         Some(&serde_json::json!({
             "title": "Never created",
-            "owner_id": Uuid::new_v4().to_string()
+            "owner_id": Uuid::new_v4().to_string(),
+            "measure": { "kind": "yes_no" }
         }))
     );
     assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
@@ -526,7 +540,8 @@ async fn creating_a_goal_with_an_owner_validates_the_user() {
         Some(&token),
         Some(&serde_json::json!({
             "title": "Never created either",
-            "owner_id": deactivated.id.0.to_string()
+            "owner_id": deactivated.id.0.to_string(),
+            "measure": { "kind": "yes_no" }
         }))
     );
     assert_eq!(dead.status(), StatusCode::CONFLICT);

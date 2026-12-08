@@ -14,6 +14,7 @@ use actix_web::test::{TestRequest, init_service, read_body};
 use actix_web::web;
 use application::assignment::AssignmentService;
 use application::auth::SessionService;
+use application::goal_checkins::GoalCheckinService;
 use application::goal_list::GoalListService;
 use application::goal_milestone_links::GoalMilestoneLinkService;
 use application::goal_service::GoalService;
@@ -34,8 +35,9 @@ use domain::{
 use infrastructure::Sha256SessionTokens;
 use infrastructure::db::PgPool;
 use infrastructure::repositories::{
-    PostgresGoalMilestoneRepository, PostgresGoalRepository, PostgresMilestoneRepository,
-    PostgresSessionRepository, PostgresTaskRepository, PostgresUserRepository,
+    PostgresGoalCheckinRepository, PostgresGoalMilestoneRepository, PostgresGoalRepository,
+    PostgresMilestoneRepository, PostgresSessionRepository, PostgresTaskRepository,
+    PostgresUserRepository,
 };
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -133,6 +135,16 @@ macro_rules! test_app {
                     Arc::new(PostgresGoalRepository::new(pool.clone())),
                     computation.clone(),
                     Arc::new(SystemClock),
+                )))
+                // Measured goals (roadmap 3.18, D24): goal responses carry
+                // the latest check-in; the service's trigger and recompute
+                // are never called by these handlers.
+                .app_data(web::Data::new(GoalCheckinService::new(
+                    Arc::new(PostgresGoalRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalCheckinRepository::new(pool.clone())),
+                    Arc::new(SystemClock),
+                    Arc::new(NoopStatusSnapshotTrigger),
+                    computation.clone(),
                 )))
                 .app_data(web::Data::new(MilestoneService::new(
                     Arc::new(PostgresMilestoneRepository::new(pool.clone())),
@@ -324,7 +336,10 @@ async fn a_goal_with_no_links_reports_zeros() {
         Method::POST,
         "/api/goals",
         Some(&token),
-        Some(&serde_json::json!({ "title": "Unlinked goal" }))
+        Some(&serde_json::json!({
+            "title": "Unlinked goal",
+            "measure": { "kind": "yes_no" }
+        }))
     );
     assert_eq!(created.status(), StatusCode::CREATED);
     let created = json_of(created).await;

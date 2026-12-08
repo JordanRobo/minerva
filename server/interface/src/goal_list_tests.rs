@@ -15,19 +15,23 @@ use actix_web::http::{Method, StatusCode, header};
 use actix_web::test::{TestRequest, init_service, read_body};
 use actix_web::web;
 use application::auth::SessionService;
+use application::goal_checkins::GoalCheckinService;
 use application::goal_list::GoalListService;
 use application::pagination::PageRequest;
 use application::ports::{
-    GoalMilestoneRepository, GoalRepository, SessionRepository, TaskRepository, UserRepository,
+    GoalMilestoneRepository, GoalRepository, NoopStatusSnapshotTrigger, SessionRepository,
+    SystemClock, TaskRepository, UserRepository,
 };
+use application::status_computation::StatusComputationService;
 use chrono::{DateTime, NaiveDate, Utc};
 use diesel::prelude::*;
 use domain::{CheckinCadence, Goal, GoalId, GoalMeasure, Role, Status, User, UserId};
 use infrastructure::Sha256SessionTokens;
 use infrastructure::db::PgPool;
 use infrastructure::repositories::{
-    PostgresGoalMilestoneRepository, PostgresGoalRepository, PostgresSessionRepository,
-    PostgresTaskRepository, PostgresUserRepository,
+    PostgresGoalCheckinRepository, PostgresGoalMilestoneRepository, PostgresGoalRepository,
+    PostgresMilestoneRepository, PostgresSessionRepository, PostgresTaskRepository,
+    PostgresUserRepository,
 };
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -95,6 +99,23 @@ macro_rules! test_app {
                 .app_data(users_data)
                 .app_data(web::Data::new(session_service))
                 .app_data(web::Data::new(list))
+                // Goal responses carry the latest check-in and measured
+                // percent (roadmap 3.18, D24); the service's trigger and
+                // recompute are never called by these reads, and a fresh
+                // computation stands in for the shared one.
+                .app_data(web::Data::new(GoalCheckinService::new(
+                    Arc::new(PostgresGoalRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalCheckinRepository::new(pool.clone())),
+                    Arc::new(SystemClock),
+                    Arc::new(NoopStatusSnapshotTrigger),
+                    Arc::new(StatusComputationService::new(
+                        Arc::new(PostgresGoalRepository::new(pool.clone())),
+                        Arc::new(PostgresMilestoneRepository::new(pool.clone())),
+                        Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
+                        Arc::new(PostgresTaskRepository::new(pool.clone())),
+                        Arc::new(SystemClock),
+                    )),
+                )))
                 .app_data(web::Data::new(CookieSettings { secure: false }))
                 .configure(routes::configure),
         )
@@ -292,7 +313,8 @@ async fn the_list_answers_with_the_page_envelope_and_standard_goal_items() {
 
     // ...and each item is the standard goal shape. The status is the effective
     // one, with its source and the automatic value underneath, plus the
-    // read-time progress aggregates (roadmap 3.17, D23).
+    // read-time progress aggregates (roadmap 3.17, D23) and the measured-goal
+    // fields (roadmap 3.18, D24).
     let item = &json["items"][0];
     assert_eq!(item["id"], created.id.0.to_string());
     assert_eq!(item["status"], "on_track");
@@ -302,12 +324,17 @@ async fn the_list_answers_with_the_page_envelope_and_standard_goal_items() {
         keys(item),
         [
             "automatic_status",
+            "checkin_cadence",
             "created_at",
             "description",
             "id",
+            "latest_checkin",
+            "measure",
+            "measured_percent",
             "milestone_count",
             "owner",
             "percent_complete",
+            "start_date",
             "status",
             "status_source",
             "target_date",

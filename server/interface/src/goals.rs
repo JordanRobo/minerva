@@ -6,16 +6,20 @@
 
 use actix_web::{HttpResponse, web};
 use application::assignment::AssignmentService;
+use application::goal_checkins::GoalCheckinService;
 use application::goal_list::GoalListService;
+use application::goal_measure::GoalMeasureService;
 use application::goal_service::{GoalCreateError, GoalService};
 use application::pagination::{PageRequest, PageRequestError};
 use application::ports::{
-    GoalListFilter, GoalMilestoneRepository, GoalRepository, TaskRepository, UserRepository,
+    GoalListFilter, GoalMilestoneRepository, GoalRepository, MeasureSettings, TaskRepository,
+    UserRepository,
 };
 use application::status_override::StatusOverrideService;
 use chrono::{DateTime, NaiveDate, Utc};
 use domain::{
-    CheckinCadence, Goal, GoalId, GoalMeasure, Status, StatusSource, UserId, percent_complete,
+    CheckinCadence, Direction, Goal, GoalCheckin, GoalId, GoalMeasure, Status, StatusSource,
+    UserId, percent_complete, validate_goal_dates,
 };
 use infrastructure::repositories::PostgresGoalRepository;
 use serde::de::Deserializer;
@@ -26,10 +30,11 @@ use uuid::Uuid;
 
 use crate::access::{EditAccess, ViewAccess};
 use crate::error::{
-    ApiError, assignment_error_response, repo_error_response, status_override_error_response,
+    ApiError, START_AFTER_TARGET_MESSAGE, assignment_error_response, goal_checkin_error_response,
+    goal_measure_error_response, repo_error_response, status_override_error_response,
 };
 use crate::goal_progress::{GoalProgress, load_goal_progress};
-use crate::openapi::{StatusDoc, StatusSourceDoc};
+use crate::openapi::{CheckinCadenceDoc, DirectionDoc, StatusDoc, StatusSourceDoc};
 use crate::people::{OwnerRequest, PersonSummary, resolve_summaries};
 
 /// Resolve the progress rollups for the given goals from the two batched
@@ -75,6 +80,22 @@ pub struct GoalResponse {
     /// 100 (0 with no tasks). Read-time only; D21 keeps the snapshot history
     /// free of goal percentages.
     pub percent_complete: u8,
+    /// What the goal measures (D24); the numeric shape also carries the
+    /// derived `direction`.
+    pub measure: MeasureResponse,
+    /// The date the goal's measurement starts (D24).
+    pub start_date: NaiveDate,
+    /// The expected check-in rhythm (D24); `none` means nothing is ever
+    /// overdue.
+    #[schema(value_type = CheckinCadenceDoc)]
+    pub checkin_cadence: CheckinCadence,
+    /// The goal's latest check-in, or null when it has none (D24).
+    pub latest_checkin: Option<LatestCheckinResponse>,
+    /// How far the latest check-in's value has come from start to target, as
+    /// a percentage from 0 to 100, clamped (D24). Null for a yes/no goal or
+    /// with no check-in — unlike `percent_complete`, this is goal progress,
+    /// not delivery progress.
+    pub measured_percent: Option<u8>,
     /// The person the goal is owned by, or null when unowned (D17). A
     /// deactivated owner still appears, with `active` false.
     pub owner: Option<PersonSummary>,
@@ -90,20 +111,125 @@ pub struct GoalTaskCounts {
     pub done: u32,
 }
 
+/// Wire form of a goal's measure in requests (D24), mirroring the domain's
+/// internally tagged JSON: `{"kind":"numeric","unit":...,"start_value":...,"target_value":...}`
+/// or `{"kind":"yes_no"}`. Requests pass through [`GoalMeasure::numeric`], so
+/// a blank or over-long unit, a non-finite value or a start equal to the
+/// target is a 400 naming the rule it broke.
+#[derive(Deserialize, ToSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum MeasureRequest {
+    Numeric {
+        /// Unit label; the domain trims it and bounds it at 40 characters.
+        unit: String,
+        start_value: f64,
+        /// Always an absolute number, never a delta or percentage (D24).
+        target_value: f64,
+    },
+    /// A yes/no outcome, for goals with no quantity.
+    YesNo,
+}
+
+impl TryFrom<MeasureRequest> for GoalMeasure {
+    type Error = ApiError;
+
+    fn try_from(request: MeasureRequest) -> Result<Self, Self::Error> {
+        match request {
+            MeasureRequest::Numeric {
+                unit,
+                start_value,
+                target_value,
+            } => GoalMeasure::numeric(&unit, start_value, target_value)
+                .map_err(|err| ApiError::bad_request(err.to_string())),
+            MeasureRequest::YesNo => Ok(GoalMeasure::YesNo),
+        }
+    }
+}
+
+/// Wire form of a goal's measure in responses (D24): the domain shape plus
+/// the `direction` derived from target vs start — never stored.
+#[derive(Serialize, ToSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum MeasureResponse {
+    Numeric {
+        unit: String,
+        start_value: f64,
+        target_value: f64,
+        /// `"up"` when the target is above the start, `"down"` when below.
+        #[schema(value_type = DirectionDoc)]
+        direction: Direction,
+    },
+    YesNo,
+}
+
+impl From<&GoalMeasure> for MeasureResponse {
+    fn from(measure: &GoalMeasure) -> Self {
+        match measure {
+            GoalMeasure::Numeric {
+                unit,
+                start_value,
+                target_value,
+            } => MeasureResponse::Numeric {
+                unit: unit.clone(),
+                start_value: *start_value,
+                target_value: *target_value,
+                direction: Direction::from_values(*start_value, *target_value),
+            },
+            GoalMeasure::YesNo => MeasureResponse::YesNo,
+        }
+    }
+}
+
+/// Body for `PUT /api/goals/{id}/measure` (D24): the measure settings are
+/// written together, all three required.
+#[derive(Deserialize, ToSchema)]
+pub struct MeasureSettingsRequest {
+    pub measure: MeasureRequest,
+    pub start_date: NaiveDate,
+    #[schema(value_type = CheckinCadenceDoc)]
+    pub checkin_cadence: CheckinCadence,
+}
+
+/// The latest check-in of a goal as embedded in goal responses (D24): the
+/// reading alone — the history is the check-in list's.
+#[derive(Serialize, ToSchema)]
+pub struct LatestCheckinResponse {
+    pub id: Uuid,
+    pub value: f64,
+    pub measured_on: NaiveDate,
+}
+
+/// Resolve the latest check-in of the given goals with exactly ONE batched
+/// call (D24); an empty page makes no call at all.
+pub(crate) async fn goal_latest_checkins(
+    checkins: &GoalCheckinService,
+    goals: &[Goal],
+) -> Result<HashMap<GoalId, GoalCheckin>, ApiError> {
+    let ids: Vec<GoalId> = goals.iter().map(|goal| goal.id).collect();
+    checkins
+        .latest_values(&ids)
+        .await
+        .map_err(goal_checkin_error_response)
+}
+
 /// Build the response for one goal, looking its owner up in the batch
-/// resolved by [`resolve_summaries`] and its progress in the batch resolved by
-/// [`load_goal_progress`] — two user/link/lookup queries per response or page,
-/// never one per row (D17, roadmap 3.17). `pub(crate)` so the goal–milestone
-/// link lists reuse it.
+/// resolved by [`resolve_summaries`], its progress in the batch resolved by
+/// [`load_goal_progress`] and its latest check-in in the batch resolved by
+/// [`goal_latest_checkins`] — batched queries per response or page, never one
+/// per row (D17, roadmap 3.17, D24). `pub(crate)` so the goal–milestone link
+/// lists reuse it.
 pub(crate) fn goal_response(
     goal: &Goal,
     people: &HashMap<Uuid, PersonSummary>,
     progress: &GoalProgress,
+    latests: &HashMap<GoalId, GoalCheckin>,
 ) -> GoalResponse {
     // The wire shape reports the effective status and where it came
     // from, plus the automatic value underneath any manual setting. The
-    // progress figures are summed from the goal's linked milestones (D23).
+    // progress figures are summed from the goal's linked milestones (D23);
+    // the measured figures come from the goal's latest check-in (D24).
     let rollup = progress.rollup(goal.id);
+    let latest = latests.get(&goal.id);
     let mut response = GoalResponse {
         id: goal.id.0,
         title: goal.title.clone(),
@@ -118,6 +244,19 @@ pub(crate) fn goal_response(
             done: rollup.done,
         },
         percent_complete: (percent_complete(rollup.total, rollup.done) * 100.0).round() as u8,
+        measure: MeasureResponse::from(&goal.measure),
+        start_date: goal.start_date,
+        checkin_cadence: goal.checkin_cadence,
+        latest_checkin: latest.map(|checkin| LatestCheckinResponse {
+            id: checkin.id.0,
+            value: checkin.value,
+            measured_on: checkin.measured_on,
+        }),
+        // The domain fraction is already clamped to 0..=1 and None for a
+        // yes/no measure, so this is 0..=100 or null (D24).
+        measured_percent: latest
+            .and_then(|checkin| goal.measure.progress_fraction(checkin.value))
+            .map(|fraction| (fraction * 100.0).round() as u8),
         owner: None,
         created_at: goal.created_at,
         updated_at: goal.updated_at,
@@ -141,7 +280,8 @@ pub struct GoalRequest {
     pub target_date: Option<NaiveDate>,
 }
 
-/// Body for `POST /api/goals`: the update fields plus the optional owner.
+/// Body for `POST /api/goals`: the update fields, the goal's measure (D24)
+/// and the optional owner, start date and check-in cadence.
 #[derive(Deserialize, ToSchema)]
 pub struct CreateGoalRequest {
     pub title: String,
@@ -149,6 +289,15 @@ pub struct CreateGoalRequest {
     pub description: Option<String>,
     #[serde(default)]
     pub target_date: Option<NaiveDate>,
+    /// What the goal measures (D24); required — a missing measure is a 400.
+    pub measure: MeasureRequest,
+    /// The date the measurement starts; defaults to today.
+    #[serde(default)]
+    pub start_date: Option<NaiveDate>,
+    /// The expected check-in rhythm; defaults to `none`.
+    #[serde(default)]
+    #[schema(value_type = Option<CheckinCadenceDoc>)]
+    pub checkin_cadence: Option<CheckinCadence>,
     /// The user to make the owner; must be an existing active account.
     /// Omitted or null leaves the goal unowned.
     #[serde(default)]
@@ -375,7 +524,9 @@ fn parse_goal_list_query(
 /// Create Goal
 ///
 /// Create a new goal - a strategic outcome the school is working toward,
-/// optionally naming an owner. Requires the Staff or Admin role.
+/// measured against a numeric quantity or a yes/no outcome (D24), optionally
+/// naming an owner, a start date (today by default) and a check-in rhythm
+/// (none by default). Requires the Staff or Admin role.
 #[utoipa::path(
     post,
     path = "/api/goals",
@@ -384,28 +535,46 @@ fn parse_goal_list_query(
     request_body = CreateGoalRequest,
     responses(
         (status = 201, description = "Goal created", body = GoalResponse),
-        (status = 400, description = "Title is missing or blank", body = ApiError),
+        (
+            status = 400,
+            description = "Title is missing or blank, the measure is missing or invalid, or the start date is after the target date",
+            body = ApiError
+        ),
         (status = 401, description = "Missing or invalid session", body = ApiError),
         (status = 403, description = "Requires the Staff or Admin role", body = ApiError),
         (status = 404, description = "No user with the given owner_id", body = ApiError),
         (status = 409, description = "The user is deactivated", body = ApiError)
     )
 )]
+#[allow(clippy::too_many_arguments)]
 pub async fn create_goal(
     service: web::Data<GoalService>,
     assignment: web::Data<AssignmentService>,
+    checkins: web::Data<GoalCheckinService>,
     users: web::Data<dyn UserRepository>,
     links: web::Data<dyn GoalMilestoneRepository>,
     tasks: web::Data<dyn TaskRepository>,
     _access: EditAccess,
     body: web::Json<CreateGoalRequest>,
 ) -> Result<HttpResponse, ApiError> {
-    if body.title.trim().is_empty() {
+    let CreateGoalRequest {
+        title,
+        description,
+        target_date,
+        measure,
+        start_date,
+        checkin_cadence,
+        owner_id,
+    } = body.into_inner();
+    if title.trim().is_empty() {
         return Err(ApiError::bad_request("title must not be empty"));
     }
+    // The measure is required (D24), built through the domain constructor so
+    // an invalid unit or value is a 400 naming the rule it broke.
+    let measure = GoalMeasure::try_from(measure)?;
     // Validated exactly like the set endpoint (D17): an unknown user 404s,
     // a deactivated one 409s, before anything is written.
-    let owner_id = match body.owner_id {
+    let owner_id = match owner_id {
         Some(id) => {
             assignment
                 .ensure_active_user(UserId(id))
@@ -418,17 +587,16 @@ pub async fn create_goal(
     let now = Utc::now();
     let goal = Goal {
         id: GoalId::new(),
-        title: body.title.clone(),
-        description: body.description.clone(),
+        title,
+        description,
         // A new goal has no milestones yet, so the rollup rule reports OnTrack.
         status: Status::OnTrack,
         status_override: None,
-        target_date: body.target_date,
+        target_date,
         owner_id,
-        // shortcut: the create API carries no measure until 3.18 step 3;
-        // until then new goals start as a yes/no outcome, which every goal
-        // must carry (D24).
-        measure: GoalMeasure::YesNo,
+        measure,
+        // Placeholders: the service replaces both with the request values or
+        // its own defaults (D24).
         start_date: now.date_naive(),
         checkin_cadence: CheckinCadence::None,
         created_at: now,
@@ -436,19 +604,24 @@ pub async fn create_goal(
     };
     // The service owns the measuring defaults (D24): no start date means
     // today, no cadence means none.
-    match service.create(goal, None, None).await {
+    match service.create(goal, start_date, checkin_cadence).await {
         Ok(goal) => {
             let people = resolve_summaries(users.as_ref(), [goal.owner_id])
                 .await
                 .map_err(repo_error_response)?;
+            let latests =
+                goal_latest_checkins(checkins.as_ref(), std::slice::from_ref(&goal)).await?;
             Ok(HttpResponse::Created().json(goal_response(
                 &goal,
                 &people,
                 &goal_progress_for(links.as_ref(), tasks.as_ref(), std::slice::from_ref(&goal))
                     .await?,
+                &latests,
             )))
         }
-        Err(GoalCreateError::InvalidDates(err)) => Err(ApiError::bad_request(err.to_string())),
+        Err(GoalCreateError::InvalidDates(_)) => {
+            Err(ApiError::bad_request(START_AFTER_TARGET_MESSAGE))
+        }
         Err(GoalCreateError::Repository(err)) => Err(repo_error_response(err)),
     }
 }
@@ -481,6 +654,7 @@ pub async fn create_goal(
 pub async fn list_goals(
     query: web::Query<GoalListQuery>,
     service: web::Data<GoalListService>,
+    checkins: web::Data<GoalCheckinService>,
     users: web::Data<dyn UserRepository>,
     links: web::Data<dyn GoalMilestoneRepository>,
     tasks: web::Data<dyn TaskRepository>,
@@ -496,11 +670,13 @@ pub async fn list_goals(
                     .map_err(repo_error_response)?;
             // Two batched lookups for the whole page's progress (roadmap 3.17, D23).
             let progress = goal_progress_for(links.as_ref(), tasks.as_ref(), &page.items).await?;
+            // One batched call for the whole page's latest check-ins (D24).
+            let latests = goal_latest_checkins(checkins.as_ref(), &page.items).await?;
             Ok(HttpResponse::Ok().json(GoalPage {
                 items: page
                     .items
                     .iter()
-                    .map(|goal| goal_response(goal, &people, &progress))
+                    .map(|goal| goal_response(goal, &people, &progress, &latests))
                     .collect(),
                 total: page.total,
                 limit: page.limit,
@@ -528,6 +704,7 @@ pub async fn list_goals(
 )]
 pub async fn get_goal(
     goals: web::Data<PostgresGoalRepository>,
+    checkins: web::Data<GoalCheckinService>,
     users: web::Data<dyn UserRepository>,
     links: web::Data<dyn GoalMilestoneRepository>,
     tasks: web::Data<dyn TaskRepository>,
@@ -539,11 +716,14 @@ pub async fn get_goal(
             let people = resolve_summaries(users.as_ref(), [goal.owner_id])
                 .await
                 .map_err(repo_error_response)?;
+            let latests =
+                goal_latest_checkins(checkins.as_ref(), std::slice::from_ref(&goal)).await?;
             Ok(HttpResponse::Ok().json(goal_response(
                 &goal,
                 &people,
                 &goal_progress_for(links.as_ref(), tasks.as_ref(), std::slice::from_ref(&goal))
                     .await?,
+                &latests,
             )))
         }
         Ok(None) => Err(ApiError::not_found()),
@@ -553,8 +733,10 @@ pub async fn get_goal(
 
 /// Update Goal
 ///
-/// Update a goal's title, description, or target date. Status and timestamps are managed by the server.
-/// Requires the Staff or Admin role.
+/// Update a goal's title, description, or target date. Status and timestamps
+/// are managed by the server, and the measure settings are untouched — only
+/// the dedicated measure endpoint writes them (D24). A target date before the
+/// goal's stored start date is a 400. Requires the Staff or Admin role.
 #[utoipa::path(
     put,
     path = "/api/goals/{id}",
@@ -564,14 +746,20 @@ pub async fn get_goal(
     request_body = GoalRequest,
     responses(
         (status = 200, description = "The updated goal", body = GoalResponse),
-        (status = 400, description = "Title is missing or blank", body = ApiError),
+        (
+            status = 400,
+            description = "Title is missing or blank, or the target date is before the start date",
+            body = ApiError
+        ),
         (status = 401, description = "Missing or invalid session", body = ApiError),
         (status = 403, description = "Requires the Staff or Admin role", body = ApiError),
         (status = 404, description = "No goal with this id", body = ApiError)
     )
 )]
+#[allow(clippy::too_many_arguments)]
 pub async fn update_goal(
     goals: web::Data<PostgresGoalRepository>,
+    checkins: web::Data<GoalCheckinService>,
     users: web::Data<dyn UserRepository>,
     links: web::Data<dyn GoalMilestoneRepository>,
     tasks: web::Data<dyn TaskRepository>,
@@ -585,6 +773,10 @@ pub async fn update_goal(
     let id = GoalId(*path);
     match goals.find_by_id(id).await {
         Ok(Some(existing)) => {
+            // A new target may not fall before the stored start date (D24),
+            // the same rule and answer as create and the measure endpoint.
+            validate_goal_dates(existing.start_date, body.target_date)
+                .map_err(|_| ApiError::bad_request(START_AFTER_TARGET_MESSAGE))?;
             // The spread carries the owner through untouched: an ordinary
             // update neither sets nor clears it (D17).
             let updated = Goal {
@@ -601,6 +793,9 @@ pub async fn update_goal(
                     let people = resolve_summaries(users.as_ref(), [goal.owner_id])
                         .await
                         .map_err(repo_error_response)?;
+                    let latests =
+                        goal_latest_checkins(checkins.as_ref(), std::slice::from_ref(&goal))
+                            .await?;
                     Ok(HttpResponse::Ok().json(goal_response(
                         &goal,
                         &people,
@@ -610,6 +805,7 @@ pub async fn update_goal(
                             std::slice::from_ref(&goal),
                         )
                         .await?,
+                        &latests,
                     )))
                 }
                 Err(err) => Err(repo_error_response(err)),
@@ -668,8 +864,10 @@ pub async fn delete_goal(
         (status = 404, description = "No goal with this id", body = ApiError)
     )
 )]
+#[allow(clippy::too_many_arguments)]
 pub async fn set_goal_status_override(
     overrides: web::Data<StatusOverrideService>,
+    checkins: web::Data<GoalCheckinService>,
     users: web::Data<dyn UserRepository>,
     links: web::Data<dyn GoalMilestoneRepository>,
     tasks: web::Data<dyn TaskRepository>,
@@ -685,11 +883,14 @@ pub async fn set_goal_status_override(
             let people = resolve_summaries(users.as_ref(), [goal.owner_id])
                 .await
                 .map_err(repo_error_response)?;
+            let latests =
+                goal_latest_checkins(checkins.as_ref(), std::slice::from_ref(&goal)).await?;
             Ok(HttpResponse::Ok().json(goal_response(
                 &goal,
                 &people,
                 &goal_progress_for(links.as_ref(), tasks.as_ref(), std::slice::from_ref(&goal))
                     .await?,
+                &latests,
             )))
         }
         Err(err) => Err(status_override_error_response(err)),
@@ -716,6 +917,7 @@ pub async fn set_goal_status_override(
 )]
 pub async fn clear_goal_status_override(
     overrides: web::Data<StatusOverrideService>,
+    checkins: web::Data<GoalCheckinService>,
     users: web::Data<dyn UserRepository>,
     links: web::Data<dyn GoalMilestoneRepository>,
     tasks: web::Data<dyn TaskRepository>,
@@ -727,11 +929,14 @@ pub async fn clear_goal_status_override(
             let people = resolve_summaries(users.as_ref(), [goal.owner_id])
                 .await
                 .map_err(repo_error_response)?;
+            let latests =
+                goal_latest_checkins(checkins.as_ref(), std::slice::from_ref(&goal)).await?;
             Ok(HttpResponse::Ok().json(goal_response(
                 &goal,
                 &people,
                 &goal_progress_for(links.as_ref(), tasks.as_ref(), std::slice::from_ref(&goal))
                     .await?,
+                &latests,
             )))
         }
         Err(err) => Err(status_override_error_response(err)),
@@ -762,8 +967,10 @@ pub async fn clear_goal_status_override(
         (status = 409, description = "The user is deactivated", body = ApiError)
     )
 )]
+#[allow(clippy::too_many_arguments)]
 pub async fn set_goal_owner(
     assignment: web::Data<AssignmentService>,
+    checkins: web::Data<GoalCheckinService>,
     users: web::Data<dyn UserRepository>,
     links: web::Data<dyn GoalMilestoneRepository>,
     tasks: web::Data<dyn TaskRepository>,
@@ -779,11 +986,14 @@ pub async fn set_goal_owner(
             let people = resolve_summaries(users.as_ref(), [goal.owner_id])
                 .await
                 .map_err(repo_error_response)?;
+            let latests =
+                goal_latest_checkins(checkins.as_ref(), std::slice::from_ref(&goal)).await?;
             Ok(HttpResponse::Ok().json(goal_response(
                 &goal,
                 &people,
                 &goal_progress_for(links.as_ref(), tasks.as_ref(), std::slice::from_ref(&goal))
                     .await?,
+                &latests,
             )))
         }
         Err(err) => Err(assignment_error_response(err)),
@@ -809,6 +1019,7 @@ pub async fn set_goal_owner(
 )]
 pub async fn clear_goal_owner(
     assignment: web::Data<AssignmentService>,
+    checkins: web::Data<GoalCheckinService>,
     users: web::Data<dyn UserRepository>,
     links: web::Data<dyn GoalMilestoneRepository>,
     tasks: web::Data<dyn TaskRepository>,
@@ -820,13 +1031,85 @@ pub async fn clear_goal_owner(
             let people = resolve_summaries(users.as_ref(), [goal.owner_id])
                 .await
                 .map_err(repo_error_response)?;
+            let latests =
+                goal_latest_checkins(checkins.as_ref(), std::slice::from_ref(&goal)).await?;
             Ok(HttpResponse::Ok().json(goal_response(
                 &goal,
                 &people,
                 &goal_progress_for(links.as_ref(), tasks.as_ref(), std::slice::from_ref(&goal))
                     .await?,
+                &latests,
             )))
         }
         Err(err) => Err(assignment_error_response(err)),
+    }
+}
+
+/// Set Goal Measure
+///
+/// Set what a goal measures, when measuring starts and the expected check-in
+/// rhythm (D24). The three settings are written together; an ordinary goal
+/// update never touches them. Repeating the stored settings changes nothing
+/// and leaves `updated_at` alone. A start date after the goal's current target
+/// date is a 400, and a goal that already has check-ins cannot be switched
+/// from a numeric measure to a yes/no outcome. Requires the Staff or Admin
+/// role.
+#[utoipa::path(
+    put,
+    path = "/api/goals/{id}/measure",
+    tags = ["goals"],
+    security(("session_cookie" = [])),
+    params(("id" = Uuid, Path, description = "Goal identifier")),
+    request_body = MeasureSettingsRequest,
+    responses(
+        (status = 200, description = "The goal with its new measure settings", body = GoalResponse),
+        (
+            status = 400,
+            description = "The measure is invalid, or the start date is after the target date",
+            body = ApiError
+        ),
+        (status = 401, description = "Missing or invalid session", body = ApiError),
+        (status = 403, description = "Requires the Staff or Admin role", body = ApiError),
+        (status = 404, description = "No goal with this id", body = ApiError),
+        (
+            status = 409,
+            description = "The goal already has check-ins, so its measure cannot become yes/no",
+            body = ApiError
+        )
+    )
+)]
+#[allow(clippy::too_many_arguments)]
+pub async fn set_goal_measure(
+    measures: web::Data<GoalMeasureService>,
+    checkins: web::Data<GoalCheckinService>,
+    users: web::Data<dyn UserRepository>,
+    links: web::Data<dyn GoalMilestoneRepository>,
+    tasks: web::Data<dyn TaskRepository>,
+    _access: EditAccess,
+    path: web::Path<Uuid>,
+    body: web::Json<MeasureSettingsRequest>,
+) -> Result<HttpResponse, ApiError> {
+    let request = body.into_inner();
+    let settings = MeasureSettings {
+        measure: request.measure.try_into()?,
+        start_date: request.start_date,
+        checkin_cadence: request.checkin_cadence,
+    };
+    match measures.set_measure_settings(GoalId(*path), settings).await {
+        Ok(goal) => {
+            let people = resolve_summaries(users.as_ref(), [goal.owner_id])
+                .await
+                .map_err(repo_error_response)?;
+            let latests =
+                goal_latest_checkins(checkins.as_ref(), std::slice::from_ref(&goal)).await?;
+            Ok(HttpResponse::Ok().json(goal_response(
+                &goal,
+                &people,
+                &goal_progress_for(links.as_ref(), tasks.as_ref(), std::slice::from_ref(&goal))
+                    .await?,
+                &latests,
+            )))
+        }
+        Err(err) => Err(goal_measure_error_response(err)),
     }
 }

@@ -20,7 +20,9 @@ use application::auth::SessionService;
 use application::auth::password::PasswordAuthProvider;
 use application::auth::provider::AuthProviders;
 use application::dashboard::DashboardService;
+use application::goal_checkins::GoalCheckinService;
 use application::goal_list::GoalListService;
+use application::goal_measure::GoalMeasureService;
 use application::goal_milestone_links::GoalMilestoneLinkService;
 use application::goal_service::GoalService;
 use application::milestone_list::MilestoneListService;
@@ -45,10 +47,11 @@ use diesel::prelude::*;
 use domain::{GoalId, MilestoneId, Permission, Role, SsoGroupRuleId, TaskId, User, UserId};
 use infrastructure::db::PgPool;
 use infrastructure::repositories::{
-    PostgresAccountTokenRepository, PostgresDashboardRepository, PostgresGoalMilestoneRepository,
-    PostgresGoalRepository, PostgresMilestoneRepository, PostgresProgressSnapshotRepository,
-    PostgresSessionRepository, PostgresSsoGroupRuleRepository, PostgresTaskCommentRepository,
-    PostgresTaskRelationRepository, PostgresTaskRepository, PostgresUserRepository,
+    PostgresAccountTokenRepository, PostgresDashboardRepository, PostgresGoalCheckinRepository,
+    PostgresGoalMilestoneRepository, PostgresGoalRepository, PostgresMilestoneRepository,
+    PostgresProgressSnapshotRepository, PostgresSessionRepository, PostgresSsoGroupRuleRepository,
+    PostgresTaskCommentRepository, PostgresTaskRelationRepository, PostgresTaskRepository,
+    PostgresUserRepository,
 };
 use infrastructure::{Argon2PasswordHasher, NoEmailSender, Sha256SessionTokens};
 use std::sync::Arc;
@@ -209,6 +212,21 @@ macro_rules! test_app {
                 .app_data(web::Data::new(TaskCommentService::new(
                     Arc::new(PostgresTaskRepository::new(pool.clone())),
                     Arc::new(PostgresTaskCommentRepository::new(pool.clone())),
+                    Arc::new(NoopStatusSnapshotTrigger),
+                    computation.clone(),
+                )))
+                // Measured goals (roadmap 3.18, D24): the measure-settings
+                // writer and the check-in service, wired like `main.rs`. The
+                // check-in service takes the noop trigger and the shared
+                // recompute but never calls them.
+                .app_data(web::Data::new(GoalMeasureService::new(
+                    Arc::new(PostgresGoalRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalCheckinRepository::new(pool.clone())),
+                )))
+                .app_data(web::Data::new(GoalCheckinService::new(
+                    Arc::new(PostgresGoalRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalCheckinRepository::new(pool.clone())),
+                    Arc::new(SystemClock),
                     Arc::new(NoopStatusSnapshotTrigger),
                     computation.clone(),
                 )))
@@ -379,7 +397,12 @@ fn protected_routes() -> Vec<(Method, String, Permission, Option<serde_json::Val
     let milestone = Uuid::new_v4().to_string();
     let task = Uuid::new_v4().to_string();
     let debug_id = Uuid::new_v4().to_string();
-    let goal_body = serde_json::json!({ "title": "Access test" });
+    // Goals now require a measure at create time (D24); the update route
+    // ignores the field, so the same body serves both.
+    let goal_body = serde_json::json!({
+        "title": "Access test",
+        "measure": { "kind": "yes_no" }
+    });
     let milestone_body = serde_json::json!({ "title": "Access test" });
     let task_body = serde_json::json!({ "title": "Access test", "status": "backlog" });
     vec![
@@ -435,6 +458,42 @@ fn protected_routes() -> Vec<(Method, String, Permission, Option<serde_json::Val
         (
             Method::DELETE,
             format!("/api/goals/{goal}/owner"),
+            Permission::EditContent,
+            None,
+        ),
+        // Measured goals (roadmap 3.18, D24): the measure-settings writer and
+        // the dated check-ins.
+        (
+            Method::PUT,
+            format!("/api/goals/{goal}/measure"),
+            Permission::EditContent,
+            Some(serde_json::json!({
+                "measure": { "kind": "yes_no" },
+                "start_date": "2026-01-01",
+                "checkin_cadence": "none"
+            })),
+        ),
+        (
+            Method::GET,
+            format!("/api/goals/{goal}/checkins"),
+            Permission::ViewContent,
+            None,
+        ),
+        (
+            Method::POST,
+            format!("/api/goals/{goal}/checkins"),
+            Permission::EditContent,
+            Some(serde_json::json!({ "value": 1.0, "measured_on": "2026-01-01" })),
+        ),
+        (
+            Method::PUT,
+            format!("/api/goals/{goal}/checkins/{debug_id}"),
+            Permission::EditContent,
+            Some(serde_json::json!({ "value": 1.0, "measured_on": "2026-01-01" })),
+        ),
+        (
+            Method::DELETE,
+            format!("/api/goals/{goal}/checkins/{debug_id}"),
             Permission::EditContent,
             None,
         ),
@@ -967,7 +1026,10 @@ async fn a_role_change_takes_effect_on_the_next_request() {
 
     let user = create_user(&pool, unique_email("role-change"), Role::ReadOnly).await;
     let token = issue_token(&pool, user.id).await;
-    let body = Some(serde_json::json!({ "title": "Role change" }));
+    let body = Some(serde_json::json!({
+        "title": "Role change",
+        "measure": { "kind": "yes_no" }
+    }));
 
     // Read-only can read but not write.
     let get = request!(

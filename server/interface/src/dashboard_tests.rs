@@ -15,10 +15,12 @@ use actix_web::web;
 use application::assignment::AssignmentService;
 use application::auth::SessionService;
 use application::dashboard::DashboardService;
+use application::goal_checkins::GoalCheckinService;
 use application::goal_milestone_links::GoalMilestoneLinkService;
 use application::ports::{
-    GoalMilestoneRepository, GoalRepository, MilestoneRepository, PasswordHasher,
-    SessionRepository, StatusSnapshotTrigger, SystemClock, TaskRepository, UserRepository,
+    GoalMilestoneRepository, GoalRepository, MilestoneRepository, NoopStatusSnapshotTrigger,
+    PasswordHasher, SessionRepository, StatusSnapshotTrigger, SystemClock, TaskRepository,
+    UserRepository,
 };
 use application::progress_snapshots::{ProgressSnapshotService, RecordingStatusSnapshotTrigger};
 use application::status_computation::{StatusComputationService, StatusRecomputation};
@@ -34,9 +36,9 @@ use infrastructure::Argon2PasswordHasher;
 use infrastructure::Sha256SessionTokens;
 use infrastructure::db::PgPool;
 use infrastructure::repositories::{
-    PostgresDashboardRepository, PostgresGoalMilestoneRepository, PostgresGoalRepository,
-    PostgresMilestoneRepository, PostgresProgressSnapshotRepository, PostgresSessionRepository,
-    PostgresTaskRepository, PostgresUserRepository,
+    PostgresDashboardRepository, PostgresGoalCheckinRepository, PostgresGoalMilestoneRepository,
+    PostgresGoalRepository, PostgresMilestoneRepository, PostgresProgressSnapshotRepository,
+    PostgresSessionRepository, PostgresTaskRepository, PostgresUserRepository,
 };
 use std::sync::Arc;
 use uuid::Uuid;
@@ -138,6 +140,16 @@ macro_rules! test_app {
                 // The timeline tests link and unlink through the real
                 // endpoints (roadmap 3.4), so the link service is wired in
                 // like `main.rs`.
+                // Measured goals (roadmap 3.18, D24): goal responses carry
+                // the latest check-in; the service's trigger and recompute
+                // are never called by these handlers.
+                .app_data(web::Data::new(GoalCheckinService::new(
+                    Arc::new(PostgresGoalRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalCheckinRepository::new(pool.clone())),
+                    Arc::new(SystemClock),
+                    Arc::new(NoopStatusSnapshotTrigger),
+                    computation.clone(),
+                )))
                 .app_data(web::Data::new(GoalMilestoneLinkService::new(
                     Arc::new(PostgresGoalRepository::new(pool.clone())),
                     Arc::new(PostgresMilestoneRepository::new(pool.clone())),

@@ -1301,23 +1301,36 @@ task-count reads.
 All three are read-only: they write nothing, fire no snapshot trigger (D5) and
 run no status recomputation (3.13).
 
-### Measured goals (planned)
+### Measured goals
 
-Planned, not built (roadmap 3.18–3.20 and 4.8; decision D24): a goal's progress
-will be a value staff measure outside the app and enter as dated check-ins — a
-measure on the goal (unit label, start value, absolute target value, start and
-target dates; direction derived, not stored) rather than a rollup of milestone
-completion. Open goals report a health status (On Track / At Risk / Off Track)
+A goal's progress is a value staff measure outside the app and enter as dated
+check-ins (roadmap 3.18, decision D24) — a measure on the goal (numeric — unit
+label, start value, absolute target value, direction derived, never stored — or
+yes/no) plus an explicit start date (default: the creation date) and an
+optional cadence, rather than a rollup of milestone completion. Built and
+served: `POST /api/goals` requires the `measure` and takes the optional
+`start_date` (today UTC) and `checkin_cadence` (`none`);
+`PUT /api/goals/{id}/measure` (Staff/Admin) rewrites the three settings — a
+numeric measure with check-ins can never be switched to yes/no (409) — while
+the ordinary update never touches them; a target before the start is refused
+with one plain-language message on every write path. Dated check-ins live in
+`goal_checkins` and read and write through `/api/goals/{id}/checkins` — the
+list for any signed-in role (D16 envelope, newest first), create/edit/delete
+for Staff or Admin with the acting user recorded as `entered_by` (a person
+summary, SET NULL on deletion like D17); a future measured-on date, a note
+over 1000 characters and any value on a yes/no goal are refused, and a
+check-in reached through the wrong goal is indistinguishable from a missing
+one. Every goal response carries `measure`, `start_date`, `checkin_cadence`,
+`latest_checkin` and the clamped `measured_percent`, resolved with exactly one
+`latest_for_goals` lookup per response or page. Still planned (3.19–3.20,
+4.8): open goals will report a health status (On Track / At Risk / Off Track)
 from the latest value against the straight line from start to target, falling
 back to the milestone rollup until a measurement beyond the baseline exists;
 `status_basis` (`measured` or `delivery`) tells the two apart, and overrides
 (D12) still win. Closing a goal as Achieved or Not achieved freezes a delivery
 snapshot and locks every write to it (409) until an Admin reopens it with a
 reason. The task-summed aggregates on goal responses (3.17, D23) become
-delivery progress, shown beside — not instead of — measured progress. The
-storage layer for it is already in place (3.18 step 1): the measure fields and
-cadence live on the goal, dated check-ins in `goal_checkins`, with dedicated
-repositories — but no service or endpoint reads any of it yet.
+delivery progress, shown beside — not instead of — measured progress.
 
 ### Goal↔milestone links
 
