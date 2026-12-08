@@ -295,6 +295,7 @@ fn test_milestone() -> Milestone {
         status_override: None,
         target_date: None,
         owner_id: None,
+        completed_at: None,
         created_at: now,
         updated_at: now,
     }

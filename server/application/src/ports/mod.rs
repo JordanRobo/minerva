@@ -37,7 +37,7 @@ pub use dashboard_repository::{
     StatusRollup, TimelineData, TimelineFilter, TimelineGoal, TimelineMilestone, TrendRow,
 };
 pub use goal_checkin_repository::GoalCheckinRepository;
-pub use goal_milestone_repository::GoalMilestoneRepository;
+pub use goal_milestone_repository::{GoalMilestoneRepository, LinkedGoal, LinkedMilestone};
 pub use goal_repository::{GoalListFilter, GoalRepository, MeasureSettings};
 pub use milestone_repository::{MilestoneListFilter, MilestoneRepository};
 pub use oidc_provider::{OidcAuthRequest, OidcClaims, OidcError, OidcProvider, PendingOidcLogin};

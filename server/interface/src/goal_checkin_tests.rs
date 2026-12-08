@@ -1352,6 +1352,7 @@ async fn the_measure_fields_appear_on_every_goal_response_surface() {
             status_override: None,
             target_date: None,
             owner_id: None,
+            completed_at: None,
             created_at: Utc::now(),
             updated_at: Utc::now(),
         })

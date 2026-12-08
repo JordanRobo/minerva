@@ -1,6 +1,6 @@
 //! Persistence port for [`Milestone`]s.
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use domain::{Milestone, MilestoneId, Status, UserId};
 
 use crate::pagination::{Page, PageRequest};
@@ -58,10 +58,17 @@ pub trait MilestoneRepository: Send + Sync {
     /// field. It leaves `updated_at` and the manual override untouched, and
     /// writes nothing when the value is unchanged; returns whether anything
     /// changed. An unknown id is a `NotFound`.
+    ///
+    /// The same write maintains `completed_at` (roadmap 3.18, D24): stamped
+    /// with `completes_at` when the stored status moves into Complete,
+    /// cleared when it moves out, and left alone on every other transition
+    /// and on the unchanged no-op. The timestamp comes from the caller's
+    /// clock so the repository stays clock-free.
     async fn set_automatic_status(
         &self,
         id: MilestoneId,
         status: Status,
+        completes_at: DateTime<Utc>,
     ) -> Result<bool, RepositoryError>;
 
     /// Set or clear the milestone's owner; `None` clears it (D17). One
@@ -241,8 +248,14 @@ pub mod fakes {
                 .find(|existing| existing.id == milestone.id)
             {
                 Some(existing) => {
-                    *existing = milestone.clone();
-                    Ok(milestone)
+                    // An ordinary update never writes completed_at (D24),
+                    // exactly like the Postgres statement.
+                    let updated = Milestone {
+                        completed_at: existing.completed_at,
+                        ..milestone
+                    };
+                    *existing = updated.clone();
+                    Ok(updated)
                 }
                 None => Err(RepositoryError::NotFound),
             }
@@ -265,17 +278,23 @@ pub mod fakes {
             &self,
             id: MilestoneId,
             status: Status,
+            completes_at: DateTime<Utc>,
         ) -> Result<bool, RepositoryError> {
             let mut milestones = self.milestones.lock().unwrap();
             let Some(milestone) = milestones.iter_mut().find(|existing| existing.id == id) else {
                 return Err(RepositoryError::NotFound);
             };
-            // Mirror Postgres: the write touches only the automatic status;
-            // updated_at and the override are untouched, and an unchanged
-            // value writes nothing.
+            // Mirror Postgres: the write touches only the automatic status
+            // and the completion stamp; updated_at and the override are
+            // untouched, and an unchanged value writes nothing.
             if milestone.status == status {
                 return Ok(false);
             }
+            milestone.completed_at = match (milestone.status, status) {
+                (_, Status::Complete) => Some(completes_at),
+                (Status::Complete, _) => None,
+                _ => milestone.completed_at,
+            };
             milestone.status = status;
             Ok(true)
         }
@@ -351,6 +370,7 @@ pub mod fakes {
                 status_override,
                 target_date,
                 owner_id: None,
+                completed_at: None,
                 created_at,
                 updated_at: created_at,
             }
@@ -646,7 +666,7 @@ pub mod fakes {
             repo.create(milestone.clone()).await.unwrap();
 
             assert!(
-                repo.set_automatic_status(milestone.id, Status::AtRisk)
+                repo.set_automatic_status(milestone.id, Status::AtRisk, at(2))
                     .await
                     .unwrap()
             );
@@ -655,20 +675,105 @@ pub mod fakes {
             // updated_at and the override are untouched.
             assert_eq!(stored.updated_at, milestone.updated_at);
             assert_eq!(stored.status_override, None);
+            // A move between non-Complete statuses leaves the completion
+            // stamp alone (roadmap 3.18, D24).
+            assert_eq!(stored.completed_at, None);
 
             // A repeat is a reported no-op...
             assert!(
                 !repo
-                    .set_automatic_status(milestone.id, Status::AtRisk)
+                    .set_automatic_status(milestone.id, Status::AtRisk, at(3))
                     .await
                     .unwrap()
             );
             // ...and an unknown id is NotFound.
             assert!(matches!(
-                repo.set_automatic_status(MilestoneId::new(), Status::OnTrack)
+                repo.set_automatic_status(MilestoneId::new(), Status::OnTrack, at(4))
                     .await,
                 Err(RepositoryError::NotFound)
             ));
+        }
+
+        #[tokio::test]
+        async fn completed_at_follows_the_automatic_status_into_and_out_of_complete() {
+            let repo = InMemoryMilestoneRepository::new();
+            let milestone = milestone(1, "Alpha", Status::AtRisk, None, None, at(1));
+            repo.create(milestone.clone()).await.unwrap();
+
+            // Into Complete stamps the caller's timestamp...
+            repo.set_automatic_status(milestone.id, Status::Complete, at(2))
+                .await
+                .unwrap();
+            assert_eq!(
+                repo.find_by_id(milestone.id)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .completed_at,
+                Some(at(2))
+            );
+
+            // ...a repeat while Complete is a no-op that keeps the original
+            // stamp...
+            assert!(
+                !repo
+                    .set_automatic_status(milestone.id, Status::Complete, at(3))
+                    .await
+                    .unwrap()
+            );
+            assert_eq!(
+                repo.find_by_id(milestone.id)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .completed_at,
+                Some(at(2))
+            );
+
+            // ...and moving back out clears it.
+            repo.set_automatic_status(milestone.id, Status::AtRisk, at(4))
+                .await
+                .unwrap();
+            assert_eq!(
+                repo.find_by_id(milestone.id)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .completed_at,
+                None
+            );
+        }
+
+        #[tokio::test]
+        async fn the_override_writers_never_touch_completed_at() {
+            let repo = InMemoryMilestoneRepository::new();
+            let mut milestone = milestone(1, "Alpha", Status::Complete, None, None, at(1));
+            milestone.completed_at = Some(at(2));
+            repo.create(milestone.clone()).await.unwrap();
+
+            // Overriding to Complete and back to computed leaves the stamp
+            // exactly as it was: the completion time follows the automatic
+            // status only, never a manual setting (D24).
+            repo.set_status_override(milestone.id, Some(Status::Complete))
+                .await
+                .unwrap();
+            assert_eq!(
+                repo.find_by_id(milestone.id)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .completed_at,
+                Some(at(2))
+            );
+            repo.set_status_override(milestone.id, None).await.unwrap();
+            assert_eq!(
+                repo.find_by_id(milestone.id)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .completed_at,
+                Some(at(2))
+            );
         }
 
         #[tokio::test]
@@ -685,7 +790,7 @@ pub mod fakes {
             repo.create(milestone.clone()).await.unwrap();
 
             assert!(
-                repo.set_automatic_status(milestone.id, Status::OffTrack)
+                repo.set_automatic_status(milestone.id, Status::OffTrack, at(2))
                     .await
                     .unwrap()
             );

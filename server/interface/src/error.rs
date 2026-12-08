@@ -116,6 +116,16 @@ impl ApiError {
         }
     }
 
+    /// 404 — both entities exist but they are not linked (roadmap 3.18,
+    /// D24): only a linked pair carries a check-in reminder.
+    pub fn link_not_found() -> Self {
+        Self {
+            code: "link_not_found".to_owned(),
+            message: "That milestone isn't linked to this goal.".to_owned(),
+            retry_after: None,
+        }
+    }
+
     /// 404 — no task exists with the referenced id. The code stays the
     /// generic `not_found` the other task routes answer with; the message
     /// says which of the two ids named in the request was missing (the path
@@ -317,6 +327,7 @@ impl ResponseError for ApiError {
             "not_found"
             | "goal_not_found"
             | "milestone_not_found"
+            | "link_not_found"
             | "relation_not_found"
             | "comment_not_found"
             | "checkin_not_found"
@@ -429,13 +440,15 @@ pub fn milestone_service_error_response(error: MilestoneServiceError) -> ApiErro
 
 /// Translate a [`GoalMilestoneLinkError`] into the [`ApiError`] it renders as:
 /// a missing goal or milestone -> 404 with the distinct code that names which
-/// one, repository failures map like any other.
+/// one, an unlinked pair -> 404 `link_not_found`, repository failures map
+/// like any other.
 pub fn goal_milestone_link_error_response(error: GoalMilestoneLinkError) -> ApiError {
     match error {
         GoalMilestoneLinkError::GoalNotFound => ApiError::goal_not_found(error.to_string()),
         GoalMilestoneLinkError::MilestoneNotFound => {
             ApiError::milestone_not_found(error.to_string())
         }
+        GoalMilestoneLinkError::LinkNotFound => ApiError::link_not_found(),
         GoalMilestoneLinkError::Repository(err) => repo_error_response(err),
     }
 }

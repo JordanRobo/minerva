@@ -2,7 +2,7 @@
 
 use application::pagination::{Page, PageRequest};
 use application::ports::{MilestoneListFilter, MilestoneRepository, RepositoryError};
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use diesel::prelude::*;
 use diesel::sql_types::{Nullable, Text};
 use domain::{Milestone, MilestoneId, Status, StatusSource, UserId};
@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::db::{PgPool, run_on_postgres};
 use crate::error::map_diesel_error;
 use crate::repositories::mapping::{
-    MilestoneRow, milestone_from_row, status_source_to_db, status_to_db,
+    MilestoneRow, milestone_from_row, status_from_db, status_source_to_db, status_to_db,
 };
 use crate::schema::milestones;
 
@@ -166,6 +166,7 @@ impl MilestoneRepository for PostgresMilestoneRepository {
         &self,
         id: MilestoneId,
         status: Status,
+        completes_at: DateTime<Utc>,
     ) -> Result<bool, RepositoryError> {
         let pool = self.pool.clone();
         run_on_postgres(pool, move |conn| {
@@ -173,11 +174,19 @@ impl MilestoneRepository for PostgresMilestoneRepository {
             // it cannot clobber a concurrent edit of any other field, and it
             // leaves updated_at and the manual override untouched. The legacy
             // `status_source` column mirrors the override, as every other
-            // write does — so read the override first; that also resolves an
-            // unknown id to NotFound before the conditional write.
-            let override_status: Option<String> = milestones::table
+            // write does — so read the stored row first; that also resolves
+            // an unknown id to NotFound before the conditional write.
+            let (override_status, stored_status, stored_completed_at): (
+                Option<String>,
+                String,
+                Option<DateTime<Utc>>,
+            ) = milestones::table
                 .find(id.0)
-                .select(milestones::status_override)
+                .select((
+                    milestones::status_override,
+                    milestones::status,
+                    milestones::completed_at,
+                ))
                 .first(conn)
                 .optional()
                 .map_err(map_diesel_error)?
@@ -186,12 +195,22 @@ impl MilestoneRepository for PostgresMilestoneRepository {
                 Some(_) => StatusSource::ManualOverride,
                 None => StatusSource::Computed,
             };
+            // completed_at follows the stored automatic status into and out
+            // of Complete (D24): stamped on entry, cleared on exit, kept
+            // otherwise. A no-op — status unchanged — never reaches the write
+            // below, so a repeat of Complete keeps its original stamp.
+            let completed_at = match (status_from_db(&stored_status)?, status) {
+                (_, Status::Complete) => Some(completes_at),
+                (Status::Complete, _) => None,
+                _ => stored_completed_at,
+            };
             // An unchanged value is a no-op: the filter matches no row.
             let changed = diesel::update(milestones::table.find(id.0))
                 .filter(milestones::status.is_distinct_from(status_to_db(status)))
                 .set((
                     milestones::status.eq(status_to_db(status)),
                     milestones::status_source.eq(status_source_to_db(source)),
+                    milestones::completed_at.eq(completed_at),
                 ))
                 .execute(conn)
                 .map_err(map_diesel_error)?;

@@ -1322,7 +1322,15 @@ over 1000 characters and any value on a yes/no goal are refused, and a
 check-in reached through the wrong goal is indistinguishable from a missing
 one. Every goal response carries `measure`, `start_date`, `checkin_cadence`,
 `latest_checkin` and the clamped `measured_percent`, resolved with exactly one
-`latest_for_goals` lookup per response or page. Still planned (3.19–3.20,
+`latest_for_goals` lookup per response or page. The optional milestone
+check-in reminder (3.18 step 4) lives on the goal↔milestone link row as
+`prompts_checkin` — set through `PUT /api/goals/{goal_id}/milestones/{milestone_id}/checkin-prompt`
+(Staff/Admin, idempotent, writes nothing on a repeat) and reported on both
+link lists; it never blocks or requires anything. `milestones.completed_at`
+records the last instant the *computed* status moved into Complete — stamped
+and cleared only by the automatic-status writer, untouched by a manual pin,
+an ordinary update or creation — and rides on every milestone response as the
+hook 4.8's "Record a check-in?" prompt will read. Still planned (3.19–3.20,
 4.8): open goals will report a health status (On Track / At Risk / Off Track)
 from the latest value against the straight line from start to target, falling
 back to the milestone rollup until a measurement beyond the baseline exists;
@@ -1338,7 +1346,10 @@ Goals and milestones are related through the `goal_milestones` table (roadmap
 3.4) — a plain many-to-many: a goal may link to many milestones and a
 milestone to many goals, and deleting either end removes its links (the
 foreign keys cascade). The endpoints needed no new migration; the table has
-existed since M1 with its pair primary key.
+existed since M1 with its pair primary key. The check-in reminder flag
+(roadmap 3.18, D24) lives here too — `prompts_checkin` on the link row, never
+on the milestone itself: a fresh link starts false, relinking keeps the
+stored value and unlinking drops it with the row.
 
 The rules live in `application::goal_milestone_links::GoalMilestoneLinkService`,
 not in the handlers:

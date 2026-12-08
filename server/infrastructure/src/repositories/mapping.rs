@@ -50,8 +50,8 @@ pub type GoalRow = (
 
 /// A row of the `milestones` table: id, title, description, status,
 /// status_source, target_date, created_at, updated_at, status_override,
-/// owner_id — in that order. (Milestones have no measure columns; only
-/// goals do, D24.)
+/// owner_id, completed_at — in that order. (Milestones have no measure
+/// columns; only goals do, D24.)
 pub type MilestoneRow = (
     Uuid,
     String,
@@ -63,6 +63,7 @@ pub type MilestoneRow = (
     DateTime<Utc>,
     Option<String>,
     Option<Uuid>,
+    Option<DateTime<Utc>>,
 );
 
 /// The value stored in a `status` column for [`Status`].
@@ -270,6 +271,7 @@ pub fn milestone_from_row(row: MilestoneRow) -> Result<Milestone, RepositoryErro
         updated_at,
         status_override,
         owner_id,
+        completed_at,
     ) = row;
     Ok(Milestone {
         id: MilestoneId(id),
@@ -279,6 +281,7 @@ pub fn milestone_from_row(row: MilestoneRow) -> Result<Milestone, RepositoryErro
         status_override: status_override.as_deref().map(status_from_db).transpose()?,
         target_date,
         owner_id: owner_id.map(UserId),
+        completed_at,
         created_at,
         updated_at,
     })

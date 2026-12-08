@@ -498,6 +498,7 @@ async fn the_other_fields_are_untouched_by_a_column_move() {
         status_override: None,
         target_date: Some(NaiveDate::from_ymd_opt(2026, 9, 1).expect("valid date")),
         owner_id: None,
+        completed_at: None,
         created_at: at(1, 1),
         updated_at: at(1, 1),
     };

@@ -33,6 +33,7 @@ diesel::table! {
     goal_milestones (goal_id, milestone_id) {
         goal_id -> Uuid,
         milestone_id -> Uuid,
+        prompts_checkin -> Bool,
     }
 }
 
@@ -69,6 +70,7 @@ diesel::table! {
         updated_at -> Timestamptz,
         status_override -> Nullable<Text>,
         owner_id -> Nullable<Uuid>,
+        completed_at -> Nullable<Timestamptz>,
     }
 }
 

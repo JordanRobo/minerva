@@ -612,6 +612,7 @@ async fn the_status_milestone_and_search_filters_narrow_the_page() {
         status_override: None,
         target_date: Some(date(9, 1)),
         owner_id: None,
+        completed_at: None,
         created_at: at(1, 1),
         updated_at: at(1, 1),
     };

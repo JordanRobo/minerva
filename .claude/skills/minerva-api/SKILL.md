@@ -133,6 +133,7 @@ API call — do not guess shapes from memory.
 | POST | `/api/goals` | Staff or Admin | Create Goal | [goals](references/goals.md#post-api-goals) |
 | PUT | `/api/goals/{goal_id}/milestones/{milestone_id}` | Staff or Admin | Link Goal to Milestone | [goal-milestone-links](references/goal-milestone-links.md#put-api-goals-goal-id-milestones-milestone-id) |
 | DELETE | `/api/goals/{goal_id}/milestones/{milestone_id}` | Staff or Admin | Unlink Goal from Milestone | [goal-milestone-links](references/goal-milestone-links.md#delete-api-goals-goal-id-milestones-milestone-id) |
+| PUT | `/api/goals/{goal_id}/milestones/{milestone_id}/checkin-prompt` | Staff or Admin | Set Milestone Check-in Reminder | [goal-milestone-links](references/goal-milestone-links.md#put-api-goals-goal-id-milestones-milestone-id-checkin-prompt) |
 | GET | `/api/goals/{id}` | any signed-in user | Get Individual Goal | [goals](references/goals.md#get-api-goals-id) |
 | PUT | `/api/goals/{id}` | Staff or Admin | Update Goal | [goals](references/goals.md#put-api-goals-id) |
 | DELETE | `/api/goals/{id}` | Staff or Admin | Delete Goal | [goals](references/goals.md#delete-api-goals-id) |

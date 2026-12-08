@@ -58,12 +58,47 @@ Remove the link between a goal and a milestone. Safe to repeat: unlinking a pair
 **404** — No goal or milestone with this id
   - standard error envelope: `{"error": {"code", "message"}}`
 
+## PUT `/api/goals/{goal_id}/milestones/{milestone_id}/checkin-prompt`
+
+**Set Milestone Check-in Reminder.**
+**Role:** Staff or Admin
+
+Turn the check-in reminder of a goal–milestone link on or off (roadmap 3.18, D24). The reminder only marks the link as worth a progress check-in — it never blocks or requires anything. Safe to repeat: setting the stored value answers 204 and writes nothing. Requires the Staff or Admin role.
+
+### Parameters
+
+| name | in | type | required | description |
+|---|---|---|---|---|
+| `goal_id` | path | uuid | yes | Goal identifier |
+| `milestone_id` | path | uuid | yes | Milestone identifier |
+
+### Request body
+
+Schema `CheckinPromptRequest` (required):
+- `enabled` — boolean *(required)* — Whether this link should ask staff to log a progress check-in.
+
+### Responses
+
+**204** — Reminder set (or already set)
+
+**400** — The body is missing or malformed
+  - standard error envelope: `{"error": {"code", "message"}}`
+
+**401** — Missing or invalid session
+  - standard error envelope: `{"error": {"code", "message"}}`
+
+**403** — Requires the Staff or Admin role
+  - standard error envelope: `{"error": {"code", "message"}}`
+
+**404** — No goal or milestone with this id, or the pair is not linked (link_not_found)
+  - standard error envelope: `{"error": {"code", "message"}}`
+
 ## GET `/api/goals/{id}/milestones`
 
 **List Goal's Milestones.**
 **Role:** any signed-in user
 
-List the milestones linked to a goal, one page at a time, ordered by target date (goals and milestones without one last), then creation date — so pages are stable. Any signed-in user may read.
+List the milestones linked to a goal, one page at a time, ordered by target date (goals and milestones without one last), then creation date — so pages are stable. Each row carries the check-in reminder flag of its link. Any signed-in user may read.
 
 ### Parameters
 
@@ -76,24 +111,7 @@ List the milestones linked to a goal, one page at a time, ordered by target date
 ### Responses
 
 **200** — One page of the linked milestones plus the total count
-  - `items` — MilestoneResponse[] *(required)*
-    - `automatic_status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status the system works out from the milestone's tasks and target date, reported even while a manual setting is active — so a client can show "manually set to At Risk (automatic: On Track)" (roadmap 3.13).
-    - `created_at` — datetime *(required)*
-    - `description` — string | null
-    - `id` — uuid *(required)*
-    - `owner` — PersonSummary | null
-      - `active` — boolean *(required)* — Whether the account may sign in (that is, has not been deactivated).
-      - `display_name` — string *(required)*
-      - `id` — uuid *(required)*
-    - `percent_complete` — integer *(required)* — The share of the milestone's tasks that are done, as a percentage from 0 to 100 (0 with no tasks).
-    - `status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status as it stands now: the manual setting if one is active, otherwise the automatic value worked out from its tasks and target date.
-    - `status_source` — one of `automatic`, `manual` *(required)* — Whether [`MilestoneResponse::status`] was set by hand ("manual") or worked out by the system ("automatic").
-    - `target_date` — string | null
-    - `task_counts` — MilestoneTaskCounts *(required)* — How many tasks the milestone has and how many sit in the Done column (roadmap 3.13), resolved in one grouped lookup per response or page.
-      - `done` — integer *(required)*
-      - `total` — integer *(required)*
-    - `title` — string *(required)*
-    - `updated_at` — datetime *(required)*
+  - `items` — LinkedMilestoneResponse[] *(required)*
   - `limit` — integer *(required)*
   - `offset` — integer *(required)*
   - `total` — integer *(required)*
@@ -112,7 +130,7 @@ List the milestones linked to a goal, one page at a time, ordered by target date
 **List Milestone's Goals.**
 **Role:** any signed-in user
 
-List the goals linked to a milestone, one page at a time, ordered by target date (goals and milestones without one last), then creation date — so pages are stable. Any signed-in user may read.
+List the goals linked to a milestone, one page at a time, ordered by target date (goals and milestones without one last), then creation date — so pages are stable. Each row carries the check-in reminder flag of its link. Any signed-in user may read.
 
 ### Parameters
 
@@ -125,33 +143,7 @@ List the goals linked to a milestone, one page at a time, ordered by target date
 ### Responses
 
 **200** — One page of the linked goals plus the total count
-  - `items` — GoalResponse[] *(required)*
-    - `automatic_status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status the system works out from the goal's linked milestones, reported even while a manual setting is active — so a client can show "manually set to At Risk (automatic: On Track)" (roadmap 3.13).
-    - `checkin_cadence` — one of `none`, `weekly`, `fortnightly`, `monthly`, `termly` *(required)* — The expected check-in rhythm (D24); `none` means nothing is ever overdue.
-    - `created_at` — datetime *(required)*
-    - `description` — string | null
-    - `id` — uuid *(required)*
-    - `latest_checkin` — LatestCheckinResponse | null
-      - `id` — uuid *(required)*
-      - `measured_on` — date (YYYY-MM-DD) *(required)*
-      - `value` — number *(required)*
-    - `measure` — MeasureResponse *(required)* — What the goal measures (D24); the numeric shape also carries the derived `direction`.
-    - `measured_percent` — integer | null — How far the latest check-in's value has come from start to target, as a percentage from 0 to 100, clamped (D24). Null for a yes/no goal or with no check-in — unlike `percent_complete`, this is goal progress, not delivery progress.
-    - `milestone_count` — integer *(required)* — How many milestones the goal links (roadmap 3.17, D23), resolved at read time — never stored.
-    - `owner` — PersonSummary | null
-      - `active` — boolean *(required)* — Whether the account may sign in (that is, has not been deactivated).
-      - `display_name` — string *(required)*
-      - `id` — uuid *(required)*
-    - `percent_complete` — integer *(required)* — The share of the goal's tasks that are done, as a percentage from 0 to 100 (0 with no tasks). Read-time only; D21 keeps the snapshot history free of goal percentages.
-    - `start_date` — date (YYYY-MM-DD) *(required)* — The date the goal's measurement starts (D24).
-    - `status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status as it stands now: the manual setting if one is active, otherwise the automatic value worked out from the milestones.
-    - `status_source` — one of `automatic`, `manual` *(required)* — Whether [`GoalResponse::status`] was set by hand ("manual") or worked out by the system ("automatic").
-    - `target_date` — string | null
-    - `task_counts` — GoalTaskCounts *(required)* — How many tasks sit across the goal's linked milestones and how many are done (roadmap 3.17, D23). Read-time only; a milestone shared with other goals counts in full here too.
-      - `done` — integer *(required)*
-      - `total` — integer *(required)*
-    - `title` — string *(required)*
-    - `updated_at` — datetime *(required)*
+  - `items` — LinkedGoalResponse[] *(required)*
   - `limit` — integer *(required)*
   - `offset` — integer *(required)*
   - `total` — integer *(required)*

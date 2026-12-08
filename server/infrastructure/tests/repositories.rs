@@ -97,6 +97,7 @@ fn test_milestone() -> Milestone {
         status_override: None,
         target_date: None,
         owner_id: None,
+        completed_at: None,
         created_at: now,
         updated_at: now,
     }
@@ -262,6 +263,7 @@ async fn milestone_repository_round_trip() {
         status_override: None,
         target_date: None,
         owner_id: None,
+        completed_at: None,
         created_at: now,
         updated_at: now,
     };
@@ -373,6 +375,7 @@ async fn milestone_status_override_round_trip() {
         status_override: None,
         target_date: None,
         owner_id: None,
+        completed_at: None,
         created_at: now,
         updated_at: now,
     };
@@ -499,7 +502,7 @@ async fn milestone_set_automatic_status_changes_only_the_status_column() {
     repo.create(milestone.clone()).await.unwrap();
 
     assert!(
-        repo.set_automatic_status(milestone.id, Status::AtRisk)
+        repo.set_automatic_status(milestone.id, Status::AtRisk, now())
             .await
             .unwrap()
     );
@@ -530,14 +533,15 @@ async fn milestone_set_automatic_status_changes_only_the_status_column() {
     // Repeating the current value writes nothing.
     assert!(
         !repo
-            .set_automatic_status(milestone.id, Status::AtRisk)
+            .set_automatic_status(milestone.id, Status::AtRisk, now())
             .await
             .unwrap()
     );
 
     let unknown = MilestoneId::new();
     assert!(matches!(
-        repo.set_automatic_status(unknown, Status::OnTrack).await,
+        repo.set_automatic_status(unknown, Status::OnTrack, now())
+            .await,
         Err(RepositoryError::NotFound)
     ));
 
@@ -632,7 +636,7 @@ async fn set_automatic_status_leaves_an_override_in_place() {
     );
     assert!(
         milestones_repo
-            .set_automatic_status(milestone.id, Status::OffTrack)
+            .set_automatic_status(milestone.id, Status::OffTrack, now())
             .await
             .unwrap()
     );
@@ -1399,7 +1403,7 @@ async fn milestones_for_goal_page_counts_only_linked_rows_and_walks_in_order() {
         .unwrap();
     assert_eq!(deep.total, 5);
     assert_eq!(deep.items.len(), 1);
-    assert_eq!(deep.items[0].id, m_fifth.id);
+    assert_eq!(deep.items[0].milestone.id, m_fifth.id);
 
     let mut seen = Vec::new();
     for offset in [0i64, 2, 4] {
@@ -1408,7 +1412,7 @@ async fn milestones_for_goal_page_counts_only_linked_rows_and_walks_in_order() {
             .await
             .unwrap();
         assert_eq!(page.total, 5);
-        seen.extend(page.items.iter().map(|m| m.id));
+        seen.extend(page.items.iter().map(|m| m.milestone.id));
     }
     // The unlinked milestone never appears; every linked one exactly once,
     // in the link order (the same-date tie breaks on id).
@@ -1468,7 +1472,7 @@ async fn goals_for_milestone_page_counts_only_linked_rows_and_walks_in_order() {
         .unwrap();
     assert_eq!(deep.total, 4);
     assert_eq!(deep.items.len(), 1);
-    assert_eq!(deep.items[0].id, g_fourth.id);
+    assert_eq!(deep.items[0].goal.id, g_fourth.id);
 
     let mut seen = Vec::new();
     for offset in [0i64, 2] {
@@ -1480,7 +1484,7 @@ async fn goals_for_milestone_page_counts_only_linked_rows_and_walks_in_order() {
             .await
             .unwrap();
         assert_eq!(page.total, 4);
-        seen.extend(page.items.iter().map(|g| g.id));
+        seen.extend(page.items.iter().map(|g| g.goal.id));
     }
     // The unlinked goal never appears; every linked one exactly once, in the
     // link order (the same-date tie breaks on id).
@@ -2214,6 +2218,7 @@ async fn task_list_page_filters_by_assignee() {
         status_override: None,
         target_date: None,
         owner_id: None,
+        completed_at: None,
         created_at: now,
         updated_at: now,
     };
@@ -6178,4 +6183,197 @@ async fn latest_checkin_per_goal_in_one_call() {
     for goal in [&goal_a, &goal_b, &goal_c] {
         goals_repo.delete(goal.id).await.unwrap();
     }
+}
+
+/// Roadmap 3.18 (D24): the single automatic-status writer is the only place
+/// `completed_at` moves — stamped the passed instant when the stored status
+/// enters Complete, cleared when it leaves, untouched otherwise.
+#[tokio::test]
+async fn milestone_set_automatic_status_tracks_completed_at() {
+    let Some(pool) = pool() else { return };
+    let repo = PostgresMilestoneRepository::new(pool.clone());
+    let mut milestone = test_milestone();
+    milestone.created_at = at(1, 1);
+    milestone.updated_at = at(1, 1);
+    repo.create(milestone.clone()).await.unwrap();
+
+    let completed_at = || -> Option<DateTime<Utc>> {
+        let mut conn = pool.get().expect("pool connection");
+        milestones::table
+            .find(milestone.id.0)
+            .select(milestones::completed_at)
+            .first(&mut *conn)
+            .expect("milestone to exist")
+    };
+
+    // A non-Complete status never stamps.
+    repo.set_automatic_status(milestone.id, Status::OnTrack, at(2, 1))
+        .await
+        .unwrap();
+    assert_eq!(completed_at(), None);
+
+    // Entering Complete stamps the passed instant in the same statement.
+    repo.set_automatic_status(milestone.id, Status::Complete, at(2, 2))
+        .await
+        .unwrap();
+    assert_eq!(completed_at(), Some(at(2, 2)));
+
+    // Repeating Complete is a no-op: the original stamp survives.
+    repo.set_automatic_status(milestone.id, Status::Complete, at(2, 3))
+        .await
+        .unwrap();
+    assert_eq!(completed_at(), Some(at(2, 2)));
+
+    // Leaving Complete clears the stamp.
+    repo.set_automatic_status(milestone.id, Status::AtRisk, at(2, 4))
+        .await
+        .unwrap();
+    assert_eq!(completed_at(), None);
+
+    // Other transitions keep it clear, and none of this bumps updated_at.
+    repo.set_automatic_status(milestone.id, Status::OffTrack, at(2, 5))
+        .await
+        .unwrap();
+    assert_eq!(completed_at(), None);
+    {
+        let mut conn = pool.get().expect("pool connection");
+        let updated_at: DateTime<Utc> = milestones::table
+            .find(milestone.id.0)
+            .select(milestones::updated_at)
+            .first(&mut *conn)
+            .expect("milestone to exist");
+        assert_eq!(updated_at, at(1, 1));
+    }
+
+    let unknown = MilestoneId::new();
+    assert!(matches!(
+        repo.set_automatic_status(unknown, Status::Complete, at(2, 6))
+            .await,
+        Err(RepositoryError::NotFound)
+    ));
+
+    repo.delete(milestone.id).await.unwrap();
+}
+
+/// Roadmap 3.18 (D24): the reminder flag lives on the link row. The
+/// single-column writer changes nothing else; an unlinked pair is NotFound;
+/// relinking preserves the flag, unlinking drops it; both paged reads carry
+/// it beside the entity.
+#[tokio::test]
+async fn goal_milestone_checkin_prompt_lives_on_the_link_row() {
+    let Some(pool) = pool() else { return };
+    let links = PostgresGoalMilestoneRepository::new(pool.clone());
+    let goals = PostgresGoalRepository::new(pool.clone());
+    let milestones = PostgresMilestoneRepository::new(pool.clone());
+
+    let mut goal = test_goal();
+    goal.created_at = at(1, 1);
+    goal.updated_at = at(1, 1);
+    let mut milestone = test_milestone();
+    milestone.created_at = at(1, 1);
+    milestone.updated_at = at(1, 1);
+    goals.create(goal.clone()).await.unwrap();
+    milestones.create(milestone.clone()).await.unwrap();
+
+    // A fresh link starts with the prompt off.
+    links
+        .link(GoalMilestone::new(goal.id, milestone.id))
+        .await
+        .unwrap();
+    assert_eq!(
+        links
+            .find_prompts_checkin(goal.id, milestone.id)
+            .await
+            .unwrap(),
+        Some(false)
+    );
+
+    // Flipping it touches no other column: both entities keep their
+    // stored updated_at.
+    links
+        .set_prompts_checkin(goal.id, milestone.id, true)
+        .await
+        .unwrap();
+    assert_eq!(
+        links
+            .find_prompts_checkin(goal.id, milestone.id)
+            .await
+            .unwrap(),
+        Some(true)
+    );
+    {
+        let mut conn = pool.get().expect("pool connection");
+        let goal_updated_at: DateTime<Utc> = goals::table
+            .find(goal.id.0)
+            .select(goals::updated_at)
+            .first(&mut *conn)
+            .expect("goal to exist");
+        let milestone_updated_at: DateTime<Utc> = milestones::table
+            .find(milestone.id.0)
+            .select(milestones::updated_at)
+            .first(&mut *conn)
+            .expect("milestone to exist");
+        assert_eq!(goal_updated_at, at(1, 1));
+        assert_eq!(milestone_updated_at, at(1, 1));
+    }
+
+    // Both paged reads carry the flag beside the entity.
+    let page = links
+        .milestones_for_goal_page(goal.id, &PageRequest::new(None, None).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(page.items.len(), 1);
+    assert_eq!(page.items[0].milestone.id, milestone.id);
+    assert!(page.items[0].prompts_checkin);
+    let back = links
+        .goals_for_milestone_page(milestone.id, &PageRequest::new(None, None).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(back.items.len(), 1);
+    assert_eq!(back.items[0].goal.id, goal.id);
+    assert!(back.items[0].prompts_checkin);
+
+    // Relinking an existing pair leaves the flag alone.
+    assert!(
+        !links
+            .link(GoalMilestone::new(goal.id, milestone.id))
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        links
+            .find_prompts_checkin(goal.id, milestone.id)
+            .await
+            .unwrap(),
+        Some(true)
+    );
+
+    // Unlinking drops it; a fresh link starts false again.
+    links.unlink(goal.id, milestone.id).await.unwrap();
+    assert_eq!(
+        links
+            .find_prompts_checkin(goal.id, milestone.id)
+            .await
+            .unwrap(),
+        None
+    );
+    assert!(matches!(
+        links.set_prompts_checkin(goal.id, milestone.id, true).await,
+        Err(RepositoryError::NotFound)
+    ));
+    links
+        .link(GoalMilestone::new(goal.id, milestone.id))
+        .await
+        .unwrap();
+    assert_eq!(
+        links
+            .find_prompts_checkin(goal.id, milestone.id)
+            .await
+            .unwrap(),
+        Some(false)
+    );
+
+    links.unlink(goal.id, milestone.id).await.unwrap();
+    goals.delete(goal.id).await.unwrap();
+    milestones.delete(milestone.id).await.unwrap();
 }

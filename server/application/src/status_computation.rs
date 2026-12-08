@@ -133,6 +133,10 @@ impl StatusComputationService {
         // One grouped lookup for the whole batch (roadmap 3.13).
         let counts = self.tasks.task_counts_for_milestones(&ids).await?;
         let today = self.clock.today();
+        // The instant a milestone moving into Complete is stamped with —
+        // the writer keeps the transition rule, this service owns the
+        // clock (roadmap 3.18, D24).
+        let now = self.clock.now();
         let mut changed = 0usize;
         for milestone in &milestones {
             // The start date is the creation date in v1 (D19); "today" comes
@@ -150,7 +154,7 @@ impl StatusComputationService {
             // The writer no-ops when the value is unchanged and reports it.
             if self
                 .milestones
-                .set_automatic_status(milestone.id, computed)
+                .set_automatic_status(milestone.id, computed, now)
                 .await?
             {
                 changed += 1;
@@ -594,22 +598,78 @@ mod tests {
             &self,
             goal_id: GoalId,
             page: &PageRequest,
-        ) -> Result<Page<Milestone>, RepositoryError> {
+        ) -> Result<Page<crate::ports::LinkedMilestone>, RepositoryError> {
             let matched = self.milestones_for_goal(goal_id).await?;
-            Ok(crate::ports::milestone_repository::fakes::page_milestones(
-                matched, page,
-            ))
+            // This double serves the recompute tests, which never read the
+            // reminder flag: every row reports false.
+            let page_milestones =
+                crate::ports::milestone_repository::fakes::page_milestones(matched, page);
+            Ok(Page {
+                items: page_milestones
+                    .items
+                    .into_iter()
+                    .map(|milestone| crate::ports::LinkedMilestone {
+                        milestone,
+                        prompts_checkin: false,
+                    })
+                    .collect(),
+                total: page_milestones.total,
+                limit: page_milestones.limit,
+                offset: page_milestones.offset,
+            })
         }
 
         async fn goals_for_milestone_page(
             &self,
             milestone_id: MilestoneId,
             page: &PageRequest,
-        ) -> Result<Page<Goal>, RepositoryError> {
+        ) -> Result<Page<crate::ports::LinkedGoal>, RepositoryError> {
             let matched = self.goals_for_milestone(milestone_id).await?;
-            Ok(crate::ports::goal_repository::fakes::page_goals(
-                matched, page,
-            ))
+            let page_goals = crate::ports::goal_repository::fakes::page_goals(matched, page);
+            Ok(Page {
+                items: page_goals
+                    .items
+                    .into_iter()
+                    .map(|goal| crate::ports::LinkedGoal {
+                        goal,
+                        prompts_checkin: false,
+                    })
+                    .collect(),
+                total: page_goals.total,
+                limit: page_goals.limit,
+                offset: page_goals.offset,
+            })
+        }
+
+        async fn find_prompts_checkin(
+            &self,
+            goal_id: GoalId,
+            milestone_id: MilestoneId,
+        ) -> Result<Option<bool>, RepositoryError> {
+            // Linked pairs exist with the flag never set on this double.
+            Ok(self
+                .pairs
+                .lock()
+                .unwrap()
+                .contains(&(goal_id, milestone_id))
+                .then_some(false))
+        }
+
+        async fn set_prompts_checkin(
+            &self,
+            goal_id: GoalId,
+            milestone_id: MilestoneId,
+            _enabled: bool,
+        ) -> Result<(), RepositoryError> {
+            if !self
+                .pairs
+                .lock()
+                .unwrap()
+                .contains(&(goal_id, milestone_id))
+            {
+                return Err(RepositoryError::NotFound);
+            }
+            Ok(())
         }
 
         async fn milestone_ids_for_goals(
@@ -643,6 +703,7 @@ mod tests {
             status_override: override_status,
             target_date: target,
             owner_id: None,
+            completed_at: None,
             created_at: now,
             updated_at: now,
         }
@@ -737,6 +798,39 @@ mod tests {
         assert_eq!(stored.status, Status::OffTrack);
         // The override is never touched by a recompute.
         assert_eq!(stored.status_override, None);
+    }
+
+    #[tokio::test]
+    async fn recompute_stamps_completed_at_from_the_clock_when_the_milestone_completes() {
+        let setup = setup(day(1, 16));
+        let m = milestone(day(1, 1), None, Status::OnTrack, None);
+        setup.milestones.create(m.clone()).await.unwrap();
+        let t = task(m.id, TaskStatus::Done);
+        setup.tasks.create(t.clone()).await.unwrap();
+
+        // Every task done moves the automatic status to Complete (D19)...
+        assert_eq!(
+            setup.service.recompute_milestones(&[m.id]).await.unwrap(),
+            1
+        );
+        let stored = setup.milestones.find_by_id(m.id).await.unwrap().unwrap();
+        assert_eq!(stored.status, Status::Complete);
+        // ...and the stamp is the injected clock's now, not the wall clock
+        // (roadmap 3.18, D24).
+        assert_eq!(stored.completed_at, Some(at(day(1, 16))));
+
+        // Reopening the task and recomputing clears the stamp again.
+        setup
+            .tasks
+            .set_status(t.id, TaskStatus::Backlog)
+            .await
+            .unwrap();
+        assert_eq!(
+            setup.service.recompute_milestones(&[m.id]).await.unwrap(),
+            1
+        );
+        let stored = setup.milestones.find_by_id(m.id).await.unwrap().unwrap();
+        assert_eq!(stored.completed_at, None);
     }
 
     #[tokio::test]

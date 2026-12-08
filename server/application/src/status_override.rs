@@ -229,6 +229,7 @@ mod tests {
             status_override: None,
             target_date: None,
             owner_id: None,
+            completed_at: None,
             created_at: now,
             updated_at: now,
         }
@@ -460,6 +461,7 @@ mod tests {
             let updated = Milestone {
                 status_override: existing.status_override,
                 owner_id: existing.owner_id,
+                completed_at: existing.completed_at,
                 ..milestone
             };
             milestones.insert(updated.id, updated.clone());
@@ -488,6 +490,7 @@ mod tests {
             &self,
             id: MilestoneId,
             status: Status,
+            _: chrono::DateTime<chrono::Utc>,
         ) -> Result<bool, RepositoryError> {
             let mut milestones = self.locked();
             let Some(milestone) = milestones.get_mut(&id) else {

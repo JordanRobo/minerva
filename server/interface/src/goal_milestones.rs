@@ -6,10 +6,10 @@
 use actix_web::{HttpResponse, web};
 use application::goal_milestone_links::GoalMilestoneLinkService;
 use application::ports::{GoalMilestoneRepository, TaskRepository, UserRepository};
-use domain::{GoalId, MilestoneId};
-use serde::Deserialize;
+use domain::{Goal, GoalId, MilestoneId};
 use serde::de::Deserializer;
-use utoipa::IntoParams;
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use application::goal_checkins::GoalCheckinService;
@@ -17,11 +17,58 @@ use application::goal_checkins::GoalCheckinService;
 use crate::access::{EditAccess, ViewAccess};
 use crate::error::{ApiError, goal_milestone_link_error_response, repo_error_response};
 use crate::goals::{
-    GoalPage, collect_list_query, goal_latest_checkins, goal_progress_for, goal_response,
+    GoalResponse, collect_list_query, goal_latest_checkins, goal_progress_for, goal_response,
     parse_page_request,
 };
-use crate::milestones::{MilestonePage, milestone_response};
+use crate::milestones::{MilestoneResponse, milestone_response};
 use crate::people::resolve_summaries;
+
+/// One linked milestone: the full milestone response plus the check-in
+/// reminder flag of its link (roadmap 3.18, D24). The flag belongs to the
+/// link, not to the milestone, so it rides beside the milestone rather than
+/// inside it — and only these link lists carry it.
+#[derive(Serialize, ToSchema)]
+pub struct LinkedMilestoneResponse {
+    #[serde(flatten)]
+    pub milestone: MilestoneResponse,
+    /// Whether this link asks staff to log a progress check-in (D24).
+    pub prompts_checkin: bool,
+}
+
+/// One page of linked milestones plus the pagination metadata (roadmap 3.10).
+#[derive(Serialize, ToSchema)]
+pub struct LinkedMilestonePage {
+    pub items: Vec<LinkedMilestoneResponse>,
+    pub total: u64,
+    pub limit: u32,
+    pub offset: u64,
+}
+
+/// One linked goal: the full goal response plus the check-in reminder flag of
+/// its link (roadmap 3.18, D24). See [`LinkedMilestoneResponse`].
+#[derive(Serialize, ToSchema)]
+pub struct LinkedGoalResponse {
+    #[serde(flatten)]
+    pub goal: GoalResponse,
+    /// Whether this link asks staff to log a progress check-in (D24).
+    pub prompts_checkin: bool,
+}
+
+/// One page of linked goals plus the pagination metadata (roadmap 3.10).
+#[derive(Serialize, ToSchema)]
+pub struct LinkedGoalPage {
+    pub items: Vec<LinkedGoalResponse>,
+    pub total: u64,
+    pub limit: u32,
+    pub offset: u64,
+}
+
+/// Body for `PUT /api/goals/{goal_id}/milestones/{milestone_id}/checkin-prompt`.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct CheckinPromptRequest {
+    /// Whether this link should ask staff to log a progress check-in.
+    pub enabled: bool,
+}
 
 /// Link Goal to Milestone
 ///
@@ -93,6 +140,55 @@ pub async fn unlink_goal_milestone(
     }
 }
 
+/// Set Milestone Check-in Reminder
+///
+/// Turn the check-in reminder of a goal–milestone link on or off (roadmap
+/// 3.18, D24). The reminder only marks the link as worth a progress
+/// check-in — it never blocks or requires anything. Safe to repeat: setting
+/// the stored value answers 204 and writes nothing.
+/// Requires the Staff or Admin role.
+#[utoipa::path(
+    put,
+    path = "/api/goals/{goal_id}/milestones/{milestone_id}/checkin-prompt",
+    request_body = CheckinPromptRequest,
+    tags = ["goal-milestone-links"],
+    security(("session_cookie" = [])),
+    params(
+        ("goal_id" = Uuid, Path, description = "Goal identifier"),
+        ("milestone_id" = Uuid, Path, description = "Milestone identifier")
+    ),
+    responses(
+        (status = 204, description = "Reminder set (or already set)"),
+        (
+            status = 400,
+            description = "The body is missing or malformed",
+            body = ApiError
+        ),
+        (status = 401, description = "Missing or invalid session", body = ApiError),
+        (status = 403, description = "Requires the Staff or Admin role", body = ApiError),
+        (
+            status = 404,
+            description = "No goal or milestone with this id, or the pair is not linked (link_not_found)",
+            body = ApiError
+        )
+    )
+)]
+pub async fn set_checkin_prompt(
+    links: web::Data<GoalMilestoneLinkService>,
+    _access: EditAccess,
+    path: web::Path<(Uuid, Uuid)>,
+    body: web::Json<CheckinPromptRequest>,
+) -> Result<HttpResponse, ApiError> {
+    let (goal_id, milestone_id) = *path;
+    match links
+        .set_checkin_prompt(GoalId(goal_id), MilestoneId(milestone_id), body.enabled)
+        .await
+    {
+        Ok(_) => Ok(HttpResponse::NoContent().finish()),
+        Err(err) => Err(goal_milestone_link_error_response(err)),
+    }
+}
+
 /// Query params for the goal–milestone link lists: paging only — the path id
 /// is the filter, so there are no other parameters. Plain strings because the
 /// handler validates each one itself so a 400 can name the offending
@@ -123,7 +219,8 @@ impl<'de> Deserialize<'de> for LinkListQuery {
 ///
 /// List the milestones linked to a goal, one page at a time, ordered by
 /// target date (goals and milestones without one last), then creation date —
-/// so pages are stable. Any signed-in user may read.
+/// so pages are stable. Each row carries the check-in reminder flag of its
+/// link. Any signed-in user may read.
 #[utoipa::path(
     get,
     path = "/api/goals/{id}/milestones",
@@ -134,7 +231,7 @@ impl<'de> Deserialize<'de> for LinkListQuery {
         LinkListQuery
     ),
     responses(
-        (status = 200, description = "One page of the linked milestones plus the total count", body = MilestonePage),
+        (status = 200, description = "One page of the linked milestones plus the total count", body = LinkedMilestonePage),
         (
             status = 400,
             description = "A query parameter is missing or malformed; the message names it",
@@ -162,20 +259,27 @@ pub async fn list_goal_milestones(
             // lookup for the whole page's task counts (roadmap 3.13).
             let people = resolve_summaries(
                 users.as_ref(),
-                page.items.iter().map(|milestone| milestone.owner_id),
+                page.items.iter().map(|linked| linked.milestone.owner_id),
             )
             .await
             .map_err(repo_error_response)?;
-            let ids: Vec<MilestoneId> = page.items.iter().map(|milestone| milestone.id).collect();
+            let ids: Vec<MilestoneId> = page
+                .items
+                .iter()
+                .map(|linked| linked.milestone.id)
+                .collect();
             let counts = tasks
                 .task_counts_for_milestones(&ids)
                 .await
                 .map_err(repo_error_response)?;
-            Ok(HttpResponse::Ok().json(MilestonePage {
+            Ok(HttpResponse::Ok().json(LinkedMilestonePage {
                 items: page
                     .items
                     .iter()
-                    .map(|milestone| milestone_response(milestone, &people, &counts))
+                    .map(|linked| LinkedMilestoneResponse {
+                        milestone: milestone_response(&linked.milestone, &people, &counts),
+                        prompts_checkin: linked.prompts_checkin,
+                    })
                     .collect(),
                 total: page.total,
                 limit: page.limit,
@@ -190,7 +294,8 @@ pub async fn list_goal_milestones(
 ///
 /// List the goals linked to a milestone, one page at a time, ordered by
 /// target date (goals and milestones without one last), then creation date —
-/// so pages are stable. Any signed-in user may read.
+/// so pages are stable. Each row carries the check-in reminder flag of its
+/// link. Any signed-in user may read.
 #[utoipa::path(
     get,
     path = "/api/milestones/{id}/goals",
@@ -201,7 +306,7 @@ pub async fn list_goal_milestones(
         LinkListQuery
     ),
     responses(
-        (status = 200, description = "One page of the linked goals plus the total count", body = GoalPage),
+        (status = 200, description = "One page of the linked goals plus the total count", body = LinkedGoalPage),
         (
             status = 400,
             description = "A query parameter is missing or malformed; the message names it",
@@ -228,21 +333,29 @@ pub async fn list_milestone_goals(
         .await
     {
         Ok(page) => {
+            // The batched helpers below speak in plain goals; the link flag
+            // is added to each row afterwards.
+            let goals: Vec<Goal> = page
+                .items
+                .iter()
+                .map(|linked| linked.goal.clone())
+                .collect();
             // One user query for the whole page's owners (D17).
-            let people =
-                resolve_summaries(users.as_ref(), page.items.iter().map(|goal| goal.owner_id))
-                    .await
-                    .map_err(repo_error_response)?;
+            let people = resolve_summaries(users.as_ref(), goals.iter().map(|goal| goal.owner_id))
+                .await
+                .map_err(repo_error_response)?;
             // Two batched lookups for the whole page's progress (roadmap 3.17, D23).
-            let progress =
-                goal_progress_for(goal_links.as_ref(), tasks.as_ref(), &page.items).await?;
+            let progress = goal_progress_for(goal_links.as_ref(), tasks.as_ref(), &goals).await?;
             // One batched call for the whole page's latest check-ins (D24).
-            let latests = goal_latest_checkins(checkins.as_ref(), &page.items).await?;
-            Ok(HttpResponse::Ok().json(GoalPage {
+            let latests = goal_latest_checkins(checkins.as_ref(), &goals).await?;
+            Ok(HttpResponse::Ok().json(LinkedGoalPage {
                 items: page
                     .items
                     .iter()
-                    .map(|goal| goal_response(goal, &people, &progress, &latests))
+                    .map(|linked| LinkedGoalResponse {
+                        goal: goal_response(&linked.goal, &people, &progress, &latests),
+                        prompts_checkin: linked.prompts_checkin,
+                    })
                     .collect(),
                 total: page.total,
                 limit: page.limit,

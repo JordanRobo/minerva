@@ -68,7 +68,7 @@ Rules to preserve when adding code:
 
 Pre-v1: do not add legacy/backward-compatibility code (backfills, nullable-for-old-rows columns, compatibility shims); migrations may be edited freely and the dev database is wiped on schema changes.
 
-Decision D24 (3.18 shipped — a required measure on every goal with `PUT /api/goals/{id}/measure` and dated check-ins under `/api/goals/{id}/checkins`, and `measure`/`start_date`/`checkin_cadence`/`latest_checkin`/`measured_percent` on every goal response; 3.19–3.20 and 4.8 planned): goal progress is a value staff measure outside the app and enter as dated check-ins — the task-summed aggregates on goal responses are *delivery* progress, not goal progress — and closed goals (Achieved / Not achieved) are a protected record writable by no one until an Admin reopens them.
+Decision D24 (3.18 shipped — a required measure on every goal with `PUT /api/goals/{id}/measure` and dated check-ins under `/api/goals/{id}/checkins`, `measure`/`start_date`/`checkin_cadence`/`latest_checkin`/`measured_percent` on every goal response, and the optional milestone check-in reminder `prompts_checkin` on the goal↔milestone link (set through `PUT /api/goals/{goal_id}/milestones/{milestone_id}/checkin-prompt`, reported on both link lists) beside `milestones.completed_at`, which only the automatic-status writer stamps on the transition into Complete; 3.19–3.20 and 4.8 planned): goal progress is a value staff measure outside the app and enter as dated check-ins — the task-summed aggregates on goal responses are *delivery* progress, not goal progress — and closed goals (Achieved / Not achieved) are a protected record writable by no one until an Admin reopens them.
 
 ### Docker build notes
 

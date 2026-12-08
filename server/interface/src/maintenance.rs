@@ -361,6 +361,7 @@ mod tests {
             status_override: None,
             target_date: Some(NaiveDate::from_ymd_opt(2026, 1, 31).expect("valid date")),
             owner_id: None,
+            completed_at: None,
             created_at: created,
             updated_at: created,
         }

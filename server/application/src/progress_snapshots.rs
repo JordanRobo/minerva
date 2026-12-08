@@ -481,7 +481,7 @@ mod tests {
             &self,
             _goal_id: GoalId,
             page: &PageRequest,
-        ) -> Result<Page<Milestone>, RepositoryError> {
+        ) -> Result<Page<crate::ports::LinkedMilestone>, RepositoryError> {
             Ok(Page {
                 items: vec![],
                 total: 0,
@@ -494,13 +494,30 @@ mod tests {
             &self,
             _milestone_id: MilestoneId,
             page: &PageRequest,
-        ) -> Result<Page<Goal>, RepositoryError> {
+        ) -> Result<Page<crate::ports::LinkedGoal>, RepositoryError> {
             Ok(Page {
                 items: vec![],
                 total: 0,
                 limit: page.limit,
                 offset: page.offset,
             })
+        }
+
+        async fn find_prompts_checkin(
+            &self,
+            _goal_id: GoalId,
+            _milestone_id: MilestoneId,
+        ) -> Result<Option<bool>, RepositoryError> {
+            Ok(None)
+        }
+
+        async fn set_prompts_checkin(
+            &self,
+            _goal_id: GoalId,
+            _milestone_id: MilestoneId,
+            _enabled: bool,
+        ) -> Result<(), RepositoryError> {
+            Err(RepositoryError::NotFound)
         }
 
         async fn milestone_ids_for_goals(
@@ -539,6 +556,7 @@ mod tests {
             status_override: None,
             target_date: None,
             owner_id: None,
+            completed_at: None,
             created_at: now,
             updated_at: now,
         }
@@ -905,6 +923,7 @@ mod tests {
             status_override: None,
             target_date: Some(NaiveDate::from_ymd_opt(2026, 1, 31).unwrap()),
             owner_id: None,
+            completed_at: None,
             created_at: created,
             updated_at: created,
         };

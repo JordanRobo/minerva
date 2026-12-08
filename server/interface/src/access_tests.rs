@@ -516,6 +516,13 @@ fn protected_routes() -> Vec<(Method, String, Permission, Option<serde_json::Val
             Permission::EditContent,
             None,
         ),
+        // The check-in reminder of a link (roadmap 3.18, D24).
+        (
+            Method::PUT,
+            format!("/api/goals/{goal}/milestones/{milestone}/checkin-prompt"),
+            Permission::EditContent,
+            Some(serde_json::json!({ "enabled": true })),
+        ),
         (
             Method::GET,
             "/api/milestones".into(),

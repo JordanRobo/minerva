@@ -156,6 +156,7 @@ mod tests {
             status_override: None,
             target_date: None,
             owner_id: None,
+            completed_at: None,
             created_at: now,
             updated_at: now,
         }
@@ -249,7 +250,8 @@ mod tests {
             &self,
             _goal_id: GoalId,
             _page: &crate::pagination::PageRequest,
-        ) -> Result<crate::pagination::Page<Milestone>, RepositoryError> {
+        ) -> Result<crate::pagination::Page<crate::ports::LinkedMilestone>, RepositoryError>
+        {
             Err(RepositoryError::Unexpected(
                 "not used by these tests".to_owned(),
             ))
@@ -259,7 +261,31 @@ mod tests {
             &self,
             _milestone_id: MilestoneId,
             _page: &crate::pagination::PageRequest,
-        ) -> Result<crate::pagination::Page<Goal>, RepositoryError> {
+        ) -> Result<crate::pagination::Page<crate::ports::LinkedGoal>, RepositoryError> {
+            Err(RepositoryError::Unexpected(
+                "not used by these tests".to_owned(),
+            ))
+        }
+
+        async fn find_prompts_checkin(
+            &self,
+            goal_id: GoalId,
+            milestone_id: MilestoneId,
+        ) -> Result<Option<bool>, RepositoryError> {
+            let linked = self
+                .pairs
+                .lock()
+                .unwrap()
+                .contains(&(goal_id, milestone_id));
+            Ok(linked.then_some(false))
+        }
+
+        async fn set_prompts_checkin(
+            &self,
+            _goal_id: GoalId,
+            _milestone_id: MilestoneId,
+            _enabled: bool,
+        ) -> Result<(), RepositoryError> {
             Err(RepositoryError::Unexpected(
                 "not used by these tests".to_owned(),
             ))

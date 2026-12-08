@@ -117,6 +117,10 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
                     web::delete().to(goal_milestones::unlink_goal_milestone),
                 )
                 .route(
+                    "/goals/{goal_id}/milestones/{milestone_id}/checkin-prompt",
+                    web::put().to(goal_milestones::set_checkin_prompt),
+                )
+                .route(
                     "/goals/{id}/milestones",
                     web::get().to(goal_milestones::list_goal_milestones),
                 )

@@ -288,6 +288,7 @@ fn test_milestone() -> Milestone {
         status_override: None,
         target_date: None,
         owner_id: None,
+        completed_at: None,
         created_at: now,
         updated_at: now,
     }
@@ -1243,6 +1244,116 @@ async fn create_and_update_bodies_carry_no_status_and_an_update_ignores_one() {
 
     milestones
         .delete(milestone_id)
+        .await
+        .expect("cleanup milestone");
+    delete_user(&pool, user.id);
+}
+
+#[actix_web::test]
+async fn completed_at_follows_the_automatic_completion_not_the_manual_pin() {
+    let Some(url) = database_url() else {
+        eprintln!("skipping: DATABASE_URL not set");
+        return;
+    };
+    let pool = test_pool(&url);
+    let app = test_app!(&url);
+
+    let (user, token) = staff(&pool).await;
+    let milestones = PostgresMilestoneRepository::new(pool.clone());
+    let tasks = PostgresTaskRepository::new(pool.clone());
+    let milestone = test_milestone();
+    milestones
+        .create(milestone.clone())
+        .await
+        .expect("create milestone");
+    let task = tasks
+        .create(test_task(Some(milestone.id), TaskStatus::Backlog))
+        .await
+        .expect("create task");
+    let milestone_uri = format!("/api/milestones/{}", milestone.id.0);
+
+    // Never completed: no stamp.
+    let res = request!(
+        &app,
+        Method::GET,
+        milestone_uri.clone(),
+        Some(&token),
+        None::<&serde_json::Value>
+    );
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(json_of(res).await["completed_at"], serde_json::Value::Null);
+
+    // Completing the last task stamps the milestone response.
+    move_task!(&app, &token, task.id, "done");
+    let res = request!(
+        &app,
+        Method::GET,
+        milestone_uri.clone(),
+        Some(&token),
+        None::<&serde_json::Value>
+    );
+    let json = json_of(res).await;
+    assert_eq!(json["status"], "complete");
+    assert!(
+        json["completed_at"].as_str().is_some(),
+        "completion stamps completed_at: {json}"
+    );
+
+    // Reopening the task clears the stamp with the status.
+    move_task!(&app, &token, task.id, "backlog");
+    let res = request!(
+        &app,
+        Method::GET,
+        milestone_uri.clone(),
+        Some(&token),
+        None::<&serde_json::Value>
+    );
+    assert_eq!(json_of(res).await["completed_at"], serde_json::Value::Null);
+
+    // Pinning the status to Complete by hand does not stamp the completion
+    // time (D24): the stamp follows the computed status, never the override.
+    let res = request!(
+        &app,
+        Method::PUT,
+        format!("{milestone_uri}/status-override"),
+        Some(&token),
+        Some(&serde_json::json!({ "status": "complete" }))
+    );
+    assert_eq!(res.status(), StatusCode::OK);
+    let res = request!(
+        &app,
+        Method::GET,
+        milestone_uri.clone(),
+        Some(&token),
+        None::<&serde_json::Value>
+    );
+    let json = json_of(res).await;
+    assert_eq!(json["status"], "complete");
+    assert_eq!(json["status_source"], "manual");
+    assert_eq!(json["completed_at"], serde_json::Value::Null);
+
+    // Handing the status back to the computer writes no stamp either: the
+    // task is reopened, so the computed status is not Complete.
+    let res = request!(
+        &app,
+        Method::DELETE,
+        format!("{milestone_uri}/status-override"),
+        Some(&token),
+        None::<&serde_json::Value>
+    );
+    assert_eq!(res.status(), StatusCode::OK);
+    let res = request!(
+        &app,
+        Method::GET,
+        milestone_uri,
+        Some(&token),
+        None::<&serde_json::Value>
+    );
+    assert_eq!(json_of(res).await["completed_at"], serde_json::Value::Null);
+
+    tasks.delete(task.id).await.expect("cleanup task");
+    milestones
+        .delete(milestone.id)
         .await
         .expect("cleanup milestone");
     delete_user(&pool, user.id);
