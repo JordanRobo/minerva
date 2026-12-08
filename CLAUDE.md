@@ -66,6 +66,8 @@ Rules to preserve when adding code:
 
 `docs/roadmap.md` is the project checklist and the source of truth for scope. Tick an item when a change completes it, and do not build anything that is not in the roadmap — including its Future releases / Out of scope sections — without asking first.
 
+Decision D24 (planned, items 3.18–3.20 and 4.8): goal progress is a value staff measure outside the app and enter as dated check-ins — the task-summed aggregates on goal responses are *delivery* progress, not goal progress — and closed goals (Achieved / Not achieved) are a protected record writable by no one until an Admin reopens them.
+
 ### Docker build notes
 
 - Both Dockerfiles use the **repository root** as build context (the compose file lives in `deploy/`, so it sets `context: ..`). Keep `.dockerignore` (root) covering `node_modules`, `.svelte-kit`, and `server/target`.

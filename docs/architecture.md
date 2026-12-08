@@ -1301,6 +1301,21 @@ task-count reads.
 All three are read-only: they write nothing, fire no snapshot trigger (D5) and
 run no status recomputation (3.13).
 
+### Measured goals (planned)
+
+Planned, not built (roadmap 3.18–3.20 and 4.8; decision D24): a goal's progress
+will be a value staff measure outside the app and enter as dated check-ins — a
+measure on the goal (unit label, start value, absolute target value, start and
+target dates; direction derived, not stored) rather than a rollup of milestone
+completion. Open goals report a health status (On Track / At Risk / Off Track)
+from the latest value against the straight line from start to target, falling
+back to the milestone rollup until a measurement beyond the baseline exists;
+`status_basis` (`measured` or `delivery`) tells the two apart, and overrides
+(D12) still win. Closing a goal as Achieved or Not achieved freezes a delivery
+snapshot and locks every write to it (409) until an Admin reopens it with a
+reason. The task-summed aggregates on goal responses (3.17, D23) become
+delivery progress, shown beside — not instead of — measured progress.
+
 ### Goal↔milestone links
 
 Goals and milestones are related through the `goal_milestones` table (roadmap

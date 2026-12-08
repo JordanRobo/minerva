@@ -18,7 +18,7 @@ Minerva is an open source project-management platform built for schools (and non
 
 ## Positioning
 
-The organizing unit is the goal, not the task. The whole system — data model, status engine (computed On Track / At Risk / Off Track / Complete from task completion and schedule gap, rolled up milestones → goals), sticky-but-visible manual overrides, daily progress snapshots, and the dashboard — is built around that hierarchy. A flat to-do or task-board tool cannot truthfully copy it: in Minerva, tasks serve milestones, milestones serve goals, and status is computed and persisted, not typed in. Second axis: open source and self-hosted for schools and non-profits, without enterprise overhead.
+The organizing unit is the goal, not the task. The whole system — data model, status engine (a goal tracks progress against a measure staff record from outside the app; milestones compute from task completion and schedule gap and roll up under the goal until a measurement exists; statuses On Track / At Risk / Off Track, plus Complete for milestones), sticky-but-visible manual overrides, daily progress snapshots, and the dashboard — is built around that hierarchy. A flat to-do or task-board tool cannot truthfully copy it: in Minerva, tasks serve milestones, milestones serve goals, and status is computed and persisted, not typed in. Second axis: open source and self-hosted for schools and non-profits, without enterprise overhead.
 
 ## Operating Context
 
@@ -58,7 +58,7 @@ Constraints and boundaries:
 ## Product Principles
 
 1. **Goals before tasks.** The unit of planning is what the team is trying to achieve; tasks serve milestones, milestones serve goals. Never frame Minerva as a to-do app.
-2. **Status that maintains itself.** Progress status is computed from real work and schedule and recorded automatically; manual overrides exist but are always visible as manual.
+2. **Status that maintains itself.** Progress status is computed from real work, schedule and the measured values staff record, and is recorded automatically; manual overrides exist but are always visible as manual.
 3. **Self-hosted without enterprise overhead.** One stack, invite-only access, SSO that works with the school's existing identity provider — no per-seat cloud.
 4. **Staff data only.** Minerva never holds student personal information; design and copy must keep it that way.
 5. **A well-run staff room.** Warm, capable, unfussy language about getting the work done; no corporate jargon.
