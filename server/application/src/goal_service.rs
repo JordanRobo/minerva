@@ -49,7 +49,7 @@ mod tests {
     use std::sync::Arc;
 
     use chrono::Utc;
-    use domain::{GoalId, Status};
+    use domain::{CheckinCadence, GoalId, Status};
 
     use crate::ports::goal_repository::fakes::InMemoryGoalRepository;
     use crate::status_computation::fakes::{RecomputeCall, RecordingRecomputation};
@@ -66,6 +66,9 @@ mod tests {
             status_override: None,
             target_date: None,
             owner_id: None,
+            measure: None,
+            start_date: now.date_naive(),
+            checkin_cadence: CheckinCadence::None,
             created_at: now,
             updated_at: now,
         }

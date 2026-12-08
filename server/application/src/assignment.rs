@@ -224,7 +224,7 @@ mod tests {
     use std::sync::{Arc, Mutex, MutexGuard};
 
     use chrono::Utc;
-    use domain::{Role, Status, TaskStatus, User};
+    use domain::{CheckinCadence, Role, Status, TaskStatus, User};
 
     use crate::auth::fakes::{FailingUserRepository, InMemoryUserRepository};
     use crate::pagination::{Page, PageRequest};
@@ -232,8 +232,8 @@ mod tests {
     use crate::ports::milestone_repository::fakes::{apply_milestone_list_filter, page_milestones};
     use crate::ports::task_repository::fakes::{apply_task_list_filter, page_tasks};
     use crate::ports::{
-        AccessChange, GoalListFilter, MilestoneListFilter, TaskCounts, TaskListFilter,
-        UserRepository,
+        AccessChange, GoalListFilter, MeasureSettings, MilestoneListFilter, TaskCounts,
+        TaskListFilter, UserRepository,
     };
 
     use super::*;
@@ -263,6 +263,9 @@ mod tests {
             status_override: None,
             target_date: None,
             owner_id: None,
+            measure: None,
+            start_date: now.date_naive(),
+            checkin_cadence: CheckinCadence::None,
             created_at: now,
             updated_at: now,
         }
@@ -510,14 +513,33 @@ mod tests {
                 return Err(RepositoryError::NotFound);
             };
             // Mirror Postgres: an ordinary update never writes status_override
-            // (roadmap 3.2) or owner_id (D17).
+            // (roadmap 3.2), owner_id (D17) or the measure columns (D24).
             let updated = Goal {
                 status_override: existing.status_override,
                 owner_id: existing.owner_id,
+                measure: existing.measure.clone(),
+                start_date: existing.start_date,
+                checkin_cadence: existing.checkin_cadence,
                 ..goal
             };
             goals.insert(updated.id, updated.clone());
             Ok(updated)
+        }
+
+        async fn set_measure_settings(
+            &self,
+            id: GoalId,
+            settings: MeasureSettings,
+        ) -> Result<Goal, RepositoryError> {
+            let mut goals = self.locked();
+            let Some(goal) = goals.get_mut(&id) else {
+                return Err(RepositoryError::NotFound);
+            };
+            goal.measure = settings.measure;
+            goal.start_date = settings.start_date;
+            goal.checkin_cadence = settings.checkin_cadence;
+            goal.updated_at = Utc::now();
+            Ok(goal.clone())
         }
 
         async fn set_status_override(

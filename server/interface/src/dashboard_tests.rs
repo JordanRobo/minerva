@@ -26,7 +26,9 @@ use application::status_override::StatusOverrideService;
 use application::task_status::TaskStatusService;
 use chrono::{NaiveDate, Utc};
 use diesel::prelude::*;
-use domain::{Goal, GoalId, Milestone, MilestoneId, Role, Status, Task, TaskId, User, UserId};
+use domain::{
+    CheckinCadence, Goal, GoalId, Milestone, MilestoneId, Role, Status, Task, TaskId, User, UserId,
+};
 use infrastructure::Argon2PasswordHasher;
 use infrastructure::Sha256SessionTokens;
 use infrastructure::db::PgPool;
@@ -251,6 +253,9 @@ fn test_goal(status: Status) -> Goal {
         status_override: None,
         target_date: None,
         owner_id: None,
+        measure: None,
+        start_date: now.date_naive(),
+        checkin_cadence: CheckinCadence::None,
         created_at: now,
         updated_at: now,
     }

@@ -28,8 +28,8 @@ use application::status_override::StatusOverrideService;
 use chrono::Utc;
 use diesel::prelude::*;
 use domain::{
-    Goal, GoalId, GoalMilestone, Milestone, MilestoneId, Role, Status, Task, TaskId, TaskStatus,
-    User, UserId,
+    CheckinCadence, Goal, GoalId, GoalMilestone, Milestone, MilestoneId, Role, Status, Task,
+    TaskId, TaskStatus, User, UserId,
 };
 use infrastructure::Sha256SessionTokens;
 use infrastructure::db::PgPool;
@@ -264,6 +264,9 @@ fn test_goal() -> Goal {
         status_override: None,
         target_date: None,
         owner_id: None,
+        measure: None,
+        start_date: now.date_naive(),
+        checkin_cadence: CheckinCadence::None,
         created_at: now,
         updated_at: now,
     }

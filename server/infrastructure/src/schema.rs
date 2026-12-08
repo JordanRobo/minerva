@@ -17,6 +17,19 @@ diesel::table! {
 }
 
 diesel::table! {
+    goal_checkins (id) {
+        id -> Uuid,
+        goal_id -> Uuid,
+        value -> Float8,
+        measured_on -> Date,
+        note -> Nullable<Text>,
+        entered_by -> Nullable<Uuid>,
+        created_at -> Timestamptz,
+        updated_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
     goal_milestones (goal_id, milestone_id) {
         goal_id -> Uuid,
         milestone_id -> Uuid,
@@ -35,6 +48,12 @@ diesel::table! {
         updated_at -> Timestamptz,
         status_override -> Nullable<Text>,
         owner_id -> Nullable<Uuid>,
+        measure_kind -> Nullable<Text>,
+        measure_unit -> Nullable<Text>,
+        measure_start_value -> Nullable<Float8>,
+        measure_target_value -> Nullable<Float8>,
+        start_date -> Date,
+        checkin_cadence -> Text,
     }
 }
 
@@ -157,6 +176,8 @@ diesel::table! {
     }
 }
 
+diesel::joinable!(goal_checkins -> goals (goal_id));
+diesel::joinable!(goal_checkins -> users (entered_by));
 diesel::joinable!(goal_milestones -> goals (goal_id));
 diesel::joinable!(goal_milestones -> milestones (milestone_id));
 diesel::joinable!(goals -> users (owner_id));
@@ -172,6 +193,7 @@ diesel::joinable!(user_identities -> users (user_id));
 
 diesel::allow_tables_to_appear_in_same_query!(
     account_tokens,
+    goal_checkins,
     goal_milestones,
     goals,
     milestones,

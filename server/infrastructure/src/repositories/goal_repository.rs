@@ -1,7 +1,7 @@
 //! Postgres implementation of [`GoalRepository`].
 
 use application::pagination::{Page, PageRequest};
-use application::ports::{GoalListFilter, GoalRepository, RepositoryError};
+use application::ports::{GoalListFilter, GoalRepository, MeasureSettings, RepositoryError};
 use chrono::Utc;
 use diesel::prelude::*;
 use diesel::sql_types::{Nullable, Text};
@@ -10,7 +10,9 @@ use uuid::Uuid;
 
 use crate::db::{PgPool, run_on_postgres};
 use crate::error::map_diesel_error;
-use crate::repositories::mapping::{GoalRow, goal_from_row, status_source_to_db, status_to_db};
+use crate::repositories::mapping::{
+    GoalRow, checkin_cadence_to_db, goal_from_row, measure_to_db, status_source_to_db, status_to_db,
+};
 use crate::schema::goals;
 
 // Diesel has no built-in `COALESCE`, so declare it: the effective-status
@@ -37,6 +39,8 @@ impl GoalRepository for PostgresGoalRepository {
     async fn create(&self, goal: Goal) -> Result<Goal, RepositoryError> {
         let pool = self.pool.clone();
         run_on_postgres(pool, move |conn| {
+            let (measure_kind, measure_unit, measure_start, measure_target) =
+                measure_to_db(&goal.measure);
             diesel::insert_into(goals::table)
                 .values((
                     goals::id.eq(goal.id.0),
@@ -49,6 +53,13 @@ impl GoalRepository for PostgresGoalRepository {
                     goals::created_at.eq(&goal.created_at),
                     goals::updated_at.eq(&goal.updated_at),
                     goals::status_override.eq(goal.status_override.map(status_to_db)),
+                    // The measure columns (D24) travel with the goal itself.
+                    goals::measure_kind.eq(measure_kind),
+                    goals::measure_unit.eq(measure_unit),
+                    goals::measure_start_value.eq(measure_start),
+                    goals::measure_target_value.eq(measure_target),
+                    goals::start_date.eq(goal.start_date),
+                    goals::checkin_cadence.eq(checkin_cadence_to_db(goal.checkin_cadence)),
                 ))
                 .execute(conn)
                 .map_err(map_diesel_error)?;
@@ -121,9 +132,9 @@ impl GoalRepository for PostgresGoalRepository {
                 .execute(conn)
                 .map_err(map_diesel_error)?;
             // A goal that vanished between read and write is a conflict the
-            // caller needs to see, not a silent no-op. The override and owner
-            // columns are deliberately absent: an ordinary update must never
-            // clear or change them (roadmap 3.2, D17).
+            // caller needs to see, not a silent no-op. The override, owner and
+            // measure columns are deliberately absent: an ordinary update must
+            // never clear or change them (roadmap 3.2, D17, D24).
             if updated == 0 {
                 return Err(RepositoryError::NotFound);
             }
@@ -211,6 +222,35 @@ impl GoalRepository for PostgresGoalRepository {
             let row: GoalRow = diesel::update(goals::table.find(id.0))
                 .set((
                     goals::owner_id.eq(owner_id.map(|u| u.0)),
+                    goals::updated_at.eq(Utc::now()),
+                ))
+                .returning(goals::all_columns)
+                .get_result(conn)
+                .map_err(map_diesel_error)?;
+            goal_from_row(row)
+        })
+        .await
+    }
+
+    async fn set_measure_settings(
+        &self,
+        id: GoalId,
+        settings: MeasureSettings,
+    ) -> Result<Goal, RepositoryError> {
+        let pool = self.pool.clone();
+        run_on_postgres(pool, move |conn| {
+            // One UPDATE ... RETURNING writing only the measure columns and
+            // updated_at, mirroring set_owner (D17): nothing else can be
+            // clobbered, and `measure: None` clears a measure outright (D24).
+            let (kind, unit, start, target) = measure_to_db(&settings.measure);
+            let row: GoalRow = diesel::update(goals::table.find(id.0))
+                .set((
+                    goals::measure_kind.eq(kind),
+                    goals::measure_unit.eq(unit),
+                    goals::measure_start_value.eq(start),
+                    goals::measure_target_value.eq(target),
+                    goals::start_date.eq(settings.start_date),
+                    goals::checkin_cadence.eq(checkin_cadence_to_db(settings.checkin_cadence)),
                     goals::updated_at.eq(Utc::now()),
                 ))
                 .returning(goals::all_columns)

@@ -245,8 +245,8 @@ mod tests {
 
     use chrono::{DateTime, NaiveDate, Utc};
     use domain::{
-        Goal, GoalId, GoalMilestone, Milestone, MilestoneId, ProgressSnapshot, Status,
-        StatusSource, Task, TaskId, TaskStatus, UserId,
+        CheckinCadence, Goal, GoalId, GoalMilestone, Milestone, MilestoneId, ProgressSnapshot,
+        Status, StatusSource, Task, TaskId, TaskStatus, UserId,
     };
 
     use crate::pagination::{Page, PageRequest};
@@ -521,6 +521,9 @@ mod tests {
             status_override: None,
             target_date: None,
             owner_id: None,
+            measure: None,
+            start_date: now.date_naive(),
+            checkin_cadence: CheckinCadence::None,
             created_at: now,
             updated_at: now,
         }

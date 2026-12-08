@@ -14,7 +14,7 @@ use application::ports::{
 };
 use application::status_override::StatusOverrideService;
 use chrono::{DateTime, NaiveDate, Utc};
-use domain::{Goal, GoalId, Status, StatusSource, UserId, percent_complete};
+use domain::{CheckinCadence, Goal, GoalId, Status, StatusSource, UserId, percent_complete};
 use infrastructure::repositories::PostgresGoalRepository;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
@@ -423,6 +423,10 @@ pub async fn create_goal(
         status_override: None,
         target_date: body.target_date,
         owner_id,
+        // A goal is created unmeasured; measuring is configured separately (D24).
+        measure: None,
+        start_date: now.date_naive(),
+        checkin_cadence: CheckinCadence::None,
         created_at: now,
         updated_at: now,
     };

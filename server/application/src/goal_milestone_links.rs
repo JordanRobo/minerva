@@ -214,12 +214,12 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use chrono::{DateTime, NaiveDate, TimeZone, Utc};
-    use domain::{Status, UserId};
+    use domain::{CheckinCadence, Status, UserId};
 
     use crate::pagination::{Page, PageRequest};
     use crate::ports::goal_repository::fakes::{apply_goal_list_filter, page_goals};
     use crate::ports::milestone_repository::fakes::{apply_milestone_list_filter, page_milestones};
-    use crate::ports::{GoalListFilter, MilestoneListFilter};
+    use crate::ports::{GoalListFilter, MeasureSettings, MilestoneListFilter};
     use crate::status_computation::fakes::{RecomputeCall, RecordingRecomputation};
 
     use super::*;
@@ -243,6 +243,9 @@ mod tests {
             status_override: None,
             target_date: None,
             owner_id: None,
+            measure: None,
+            start_date: now.date_naive(),
+            checkin_cadence: CheckinCadence::None,
             created_at: now,
             updated_at: now,
         }
@@ -351,6 +354,22 @@ mod tests {
             }
             goal.status = status;
             Ok(true)
+        }
+
+        async fn set_measure_settings(
+            &self,
+            id: GoalId,
+            settings: MeasureSettings,
+        ) -> Result<Goal, RepositoryError> {
+            let mut goals = self.goals.lock().unwrap();
+            let Some(goal) = goals.get_mut(&id) else {
+                return Err(RepositoryError::NotFound);
+            };
+            goal.measure = settings.measure;
+            goal.start_date = settings.start_date;
+            goal.checkin_cadence = settings.checkin_cadence;
+            goal.updated_at = Utc::now();
+            Ok(goal.clone())
         }
 
         async fn set_owner(

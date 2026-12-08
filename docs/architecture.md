@@ -1314,7 +1314,10 @@ back to the milestone rollup until a measurement beyond the baseline exists;
 (D12) still win. Closing a goal as Achieved or Not achieved freezes a delivery
 snapshot and locks every write to it (409) until an Admin reopens it with a
 reason. The task-summed aggregates on goal responses (3.17, D23) become
-delivery progress, shown beside — not instead of — measured progress.
+delivery progress, shown beside — not instead of — measured progress. The
+storage layer for it is already in place (3.18 step 1): the measure fields and
+cadence live on the goal, dated check-ins in `goal_checkins`, with dedicated
+repositories — but no service or endpoint reads any of it yet.
 
 ### Goal↔milestone links
 

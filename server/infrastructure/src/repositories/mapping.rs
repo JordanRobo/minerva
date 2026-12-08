@@ -14,17 +14,21 @@ use uuid::Uuid;
 
 use application::ports::RepositoryError;
 use domain::{
-    AccountToken, AccountTokenId, AccountTokenKind, Goal, GoalId, Milestone, MilestoneId,
-    NewSnapshot, ProgressSnapshot, ProgressSnapshotId, ProgressTarget, Role, Session, SessionId,
-    SnapshotReason, SsoGroupRule, SsoGroupRuleId, Status, StatusSource, Task, TaskComment,
-    TaskCommentId, TaskId, TaskRelation, TaskRelationId, TaskRelationType, TaskStatus, User,
-    UserId, UserIdentity, UserIdentityId,
+    AccountToken, AccountTokenId, AccountTokenKind, CheckinCadence, Goal, GoalCheckin,
+    GoalCheckinId, GoalId, GoalMeasure, Milestone, MilestoneId, NewSnapshot, ProgressSnapshot,
+    ProgressSnapshotId, ProgressTarget, Role, Session, SessionId, SnapshotReason, SsoGroupRule,
+    SsoGroupRuleId, Status, StatusSource, Task, TaskComment, TaskCommentId, TaskId, TaskRelation,
+    TaskRelationId, TaskRelationType, TaskStatus, User, UserId, UserIdentity, UserIdentityId,
 };
 
 /// A row of the `goals` table: id, title, description, status,
 /// status_source, target_date, created_at, updated_at, status_override,
-/// owner_id — in that order. `status_override` is `None` while no manual
-/// override is set; `owner_id` is `None` while the goal has no owner (D17).
+/// owner_id, measure_kind, measure_unit, measure_start_value,
+/// measure_target_value, start_date, checkin_cadence — in that order.
+/// `status_override` is `None` while no manual override is set; `owner_id`
+/// is `None` while the goal has no owner (D17). The three measure value
+/// columns are all `None` for a yes/no measure or a goal without one (the
+/// table's CHECK constraint, D24).
 pub type GoalRow = (
     Uuid,
     String,
@@ -36,10 +40,30 @@ pub type GoalRow = (
     DateTime<Utc>,
     Option<String>,
     Option<Uuid>,
+    Option<String>,
+    Option<String>,
+    Option<f64>,
+    Option<f64>,
+    NaiveDate,
+    String,
 );
 
-/// A row of the `milestones` table, which has the same columns as `goals`.
-pub type MilestoneRow = GoalRow;
+/// A row of the `milestones` table: id, title, description, status,
+/// status_source, target_date, created_at, updated_at, status_override,
+/// owner_id — in that order. (Milestones have no measure columns; only
+/// goals do, D24.)
+pub type MilestoneRow = (
+    Uuid,
+    String,
+    Option<String>,
+    String,
+    String,
+    Option<NaiveDate>,
+    DateTime<Utc>,
+    DateTime<Utc>,
+    Option<String>,
+    Option<Uuid>,
+);
 
 /// The value stored in a `status` column for [`Status`].
 pub fn status_to_db(status: Status) -> &'static str {
@@ -103,6 +127,12 @@ pub fn goal_from_row(row: GoalRow) -> Result<Goal, RepositoryError> {
         updated_at,
         status_override,
         owner_id,
+        measure_kind,
+        measure_unit,
+        measure_start_value,
+        measure_target_value,
+        start_date,
+        checkin_cadence,
     ) = row;
     Ok(Goal {
         id: GoalId(id),
@@ -112,6 +142,117 @@ pub fn goal_from_row(row: GoalRow) -> Result<Goal, RepositoryError> {
         status_override: status_override.as_deref().map(status_from_db).transpose()?,
         target_date,
         owner_id: owner_id.map(UserId),
+        measure: measure_from_db(
+            measure_kind.as_deref(),
+            measure_unit,
+            measure_start_value,
+            measure_target_value,
+        )?,
+        start_date,
+        checkin_cadence: checkin_cadence_from_db(&checkin_cadence)?,
+        created_at,
+        updated_at,
+    })
+}
+
+/// The value stored in a `measure_kind` column, with the unit and value
+/// columns beside it: `(measure_kind, measure_unit, measure_start_value,
+/// measure_target_value)` — all `None` for a goal without a measure and for
+/// a yes/no measure (the table's CHECK constraint, D24).
+pub fn measure_to_db(
+    measure: &Option<GoalMeasure>,
+) -> (Option<&'static str>, Option<&str>, Option<f64>, Option<f64>) {
+    match measure {
+        None => (None, None, None, None),
+        Some(GoalMeasure::YesNo) => (Some("yes_no"), None, None, None),
+        Some(GoalMeasure::Numeric {
+            unit,
+            start_value,
+            target_value,
+        }) => (
+            Some("numeric"),
+            Some(unit.as_str()),
+            Some(*start_value),
+            Some(*target_value),
+        ),
+    }
+}
+
+/// The [`GoalMeasure`] stored in the measure columns. A `None` kind is no
+/// measure (a legacy goal, D24). A kind set without its columns — or an
+/// unknown kind — violates the table's CHECK constraint and is a
+/// data-integrity problem, so it is reported rather than guessed at.
+pub fn measure_from_db(
+    kind: Option<&str>,
+    unit: Option<String>,
+    start_value: Option<f64>,
+    target_value: Option<f64>,
+) -> Result<Option<GoalMeasure>, RepositoryError> {
+    match (kind, unit, start_value, target_value) {
+        (None, _, _, _) => Ok(None),
+        (Some("yes_no"), _, _, _) => Ok(Some(GoalMeasure::YesNo)),
+        (Some("numeric"), Some(unit), Some(start_value), Some(target_value)) => Ok(Some(
+            GoalMeasure::numeric(&unit, start_value, target_value)
+                .map_err(|err| RepositoryError::Unexpected(err.to_string()))?,
+        )),
+        (Some(kind), _, _, _) => Err(RepositoryError::Unexpected(format!(
+            "measure row with kind {kind:?} violates the measure invariants"
+        ))),
+    }
+}
+
+/// The value stored in a `checkin_cadence` column for [`CheckinCadence`].
+pub fn checkin_cadence_to_db(cadence: CheckinCadence) -> &'static str {
+    match cadence {
+        CheckinCadence::None => "none",
+        CheckinCadence::Weekly => "weekly",
+        CheckinCadence::Fortnightly => "fortnightly",
+        CheckinCadence::Monthly => "monthly",
+        CheckinCadence::Termly => "termly",
+    }
+}
+
+/// The [`CheckinCadence`] stored in a `checkin_cadence` column. Unknown
+/// values are reported like [`status_from_db`]'s: the CHECK constraint
+/// should make them impossible.
+pub fn checkin_cadence_from_db(cadence: &str) -> Result<CheckinCadence, RepositoryError> {
+    match cadence {
+        "none" => Ok(CheckinCadence::None),
+        "weekly" => Ok(CheckinCadence::Weekly),
+        "fortnightly" => Ok(CheckinCadence::Fortnightly),
+        "monthly" => Ok(CheckinCadence::Monthly),
+        "termly" => Ok(CheckinCadence::Termly),
+        other => Err(RepositoryError::Unexpected(format!(
+            "unknown checkin_cadence value {other:?} in database"
+        ))),
+    }
+}
+
+/// A row of the `goal_checkins` table: id, goal_id, value, measured_on,
+/// note, entered_by, created_at, updated_at — in that order. `entered_by`
+/// is `None` when the person who entered the check-in has since been
+/// deleted (ON DELETE SET NULL, like D17).
+pub type GoalCheckinRow = (
+    Uuid,
+    Uuid,
+    f64,
+    NaiveDate,
+    Option<String>,
+    Option<Uuid>,
+    DateTime<Utc>,
+    DateTime<Utc>,
+);
+
+/// Build a [`GoalCheckin`] from a `goal_checkins` row.
+pub fn goal_checkin_from_row(row: GoalCheckinRow) -> Result<GoalCheckin, RepositoryError> {
+    let (id, goal_id, value, measured_on, note, entered_by, created_at, updated_at) = row;
+    Ok(GoalCheckin {
+        id: GoalCheckinId(id),
+        goal_id: GoalId(goal_id),
+        value,
+        measured_on,
+        note,
+        entered_by: entered_by.map(UserId),
         created_at,
         updated_at,
     })

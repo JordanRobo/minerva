@@ -111,18 +111,7 @@ impl GoalMilestoneRepository for PostgresGoalMilestoneRepository {
                     goals::created_at.asc(),
                     goals::id.asc(),
                 ))
-                .select((
-                    goals::id,
-                    goals::title,
-                    goals::description,
-                    goals::status,
-                    goals::status_source,
-                    goals::target_date,
-                    goals::created_at,
-                    goals::updated_at,
-                    goals::status_override,
-                    goals::owner_id,
-                ))
+                .select(goals::all_columns)
                 .load(conn)
                 .map_err(map_diesel_error)?;
             rows.into_iter().map(goal_from_row).collect()
@@ -225,18 +214,7 @@ impl GoalMilestoneRepository for PostgresGoalMilestoneRepository {
                     goals::created_at.asc(),
                     goals::id.asc(),
                 ))
-                .select((
-                    goals::id,
-                    goals::title,
-                    goals::description,
-                    goals::status,
-                    goals::status_source,
-                    goals::target_date,
-                    goals::created_at,
-                    goals::updated_at,
-                    goals::status_override,
-                    goals::owner_id,
-                ))
+                .select(goals::all_columns)
                 .limit(limit)
                 .offset(offset)
                 .load(conn)

@@ -4,6 +4,8 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::goal_checkin::CheckinCadence;
+use crate::goal_measure::GoalMeasure;
 use crate::milestone::Milestone;
 use crate::status::{Status, StatusSource};
 use crate::user::UserId;
@@ -26,7 +28,9 @@ impl Default for GoalId {
 }
 
 /// An outcome the project is organized around, broken into milestones.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+///
+/// No `Eq`: a numeric measure carries f64 values (D24).
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Goal {
     pub id: GoalId,
     pub title: String,
@@ -43,6 +47,16 @@ pub struct Goal {
     /// goal may exist before anyone owns it; the domain does not check that
     /// the user exists — that is an application concern.
     pub owner_id: Option<UserId>,
+    /// What this goal measures, if it has one (D24). `None` is a legacy goal
+    /// with no measure: it keeps the delivery-based behaviour and is nudged
+    /// to add one.
+    pub measure: Option<GoalMeasure>,
+    /// When measuring starts (D24): explicit, defaulted to the creation date
+    /// at goal creation.
+    pub start_date: NaiveDate,
+    /// The expected check-in rhythm (D24); [`CheckinCadence::None`] means no
+    /// overdue flag.
+    pub checkin_cadence: CheckinCadence,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -178,6 +192,9 @@ mod tests {
             status_override: None,
             target_date: None,
             owner_id: None,
+            measure: None,
+            start_date: NaiveDate::from_ymd_opt(2026, 1, 15).expect("valid date"),
+            checkin_cadence: CheckinCadence::None,
             created_at: now,
             updated_at: now,
         }

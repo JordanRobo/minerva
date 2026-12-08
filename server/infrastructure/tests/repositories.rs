@@ -5,11 +5,12 @@
 
 use application::pagination::PageRequest;
 use application::ports::{
-    AccessChange, DashboardEntityId, DashboardKind, DashboardRepository, GoalListFilter,
-    GoalMilestoneRepository, GoalRepository, MilestoneListFilter, MilestoneRepository,
-    ProgressSnapshotRepository, RepositoryError, StatusCount, StatusRollup, TaskCommentRepository,
-    TaskCounts, TaskListFilter, TaskRelationCreateError, TaskRelationRepository, TaskRepository,
-    TimelineFilter, TrendRow, UserIdentityRepository, UserRepository,
+    AccessChange, DashboardEntityId, DashboardKind, DashboardRepository, GoalCheckinRepository,
+    GoalListFilter, GoalMilestoneRepository, GoalRepository, MeasureSettings, MilestoneListFilter,
+    MilestoneRepository, ProgressSnapshotRepository, RepositoryError, StatusCount, StatusRollup,
+    TaskCommentRepository, TaskCounts, TaskListFilter, TaskRelationCreateError,
+    TaskRelationRepository, TaskRepository, TimelineFilter, TrendRow, UserIdentityRepository,
+    UserRepository,
 };
 use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use diesel::connection::SimpleConnection;
@@ -18,10 +19,10 @@ use diesel::result::DatabaseErrorKind;
 use std::collections::{HashMap, HashSet};
 
 use domain::{
-    Goal, GoalId, GoalMilestone, Milestone, MilestoneId, NewSnapshot, ProgressSnapshotId,
-    ProgressTarget, Role, SnapshotReason, Status, StatusSource, Task, TaskComment, TaskCommentId,
-    TaskId, TaskRelation, TaskRelationId, TaskRelationType, TaskStatus, User, UserId, UserIdentity,
-    UserSummary,
+    CheckinCadence, Goal, GoalCheckin, GoalCheckinId, GoalId, GoalMeasure, GoalMilestone,
+    Milestone, MilestoneId, NewSnapshot, ProgressSnapshotId, ProgressTarget, Role, SnapshotReason,
+    Status, StatusSource, Task, TaskComment, TaskCommentId, TaskId, TaskRelation, TaskRelationId,
+    TaskRelationType, TaskStatus, User, UserId, UserIdentity, UserSummary,
 };
 
 /// `Utc::now()` has nanosecond precision but Postgres `timestamptz` only
@@ -33,10 +34,10 @@ fn now() -> DateTime<Utc> {
 use infrastructure::db::PgPool;
 use infrastructure::repositories::mapping::{TaskRelationRow, task_relation_from_row};
 use infrastructure::repositories::{
-    PostgresDashboardRepository, PostgresGoalMilestoneRepository, PostgresGoalRepository,
-    PostgresMilestoneRepository, PostgresProgressSnapshotRepository, PostgresTaskCommentRepository,
-    PostgresTaskRelationRepository, PostgresTaskRepository, PostgresUserIdentityRepository,
-    PostgresUserRepository,
+    PostgresDashboardRepository, PostgresGoalCheckinRepository, PostgresGoalMilestoneRepository,
+    PostgresGoalRepository, PostgresMilestoneRepository, PostgresProgressSnapshotRepository,
+    PostgresTaskCommentRepository, PostgresTaskRelationRepository, PostgresTaskRepository,
+    PostgresUserIdentityRepository, PostgresUserRepository,
 };
 use infrastructure::schema::{goals, milestones, task_relations, tasks};
 use uuid::Uuid;
@@ -78,6 +79,9 @@ fn test_goal() -> Goal {
         status_override: None,
         target_date: None,
         owner_id: None,
+        measure: None,
+        start_date: now.date_naive(),
+        checkin_cadence: CheckinCadence::None,
         created_at: now,
         updated_at: now,
     }
@@ -217,6 +221,9 @@ async fn goal_repository_round_trip() {
         status_override: None,
         target_date: None,
         owner_id: None,
+        measure: None,
+        start_date: now.date_naive(),
+        checkin_cadence: CheckinCadence::None,
         created_at: now,
         updated_at: now,
     };
@@ -301,6 +308,9 @@ async fn goal_status_override_round_trip() {
         status_override: None,
         target_date: None,
         owner_id: None,
+        measure: None,
+        start_date: now.date_naive(),
+        checkin_cadence: CheckinCadence::None,
         created_at: now,
         updated_at: now,
     };
@@ -4723,6 +4733,9 @@ async fn progress_snapshot_migration_backfills_legacy_rows_and_reverts() {
                 goals::status_source.eq("computed"),
                 goals::created_at.eq(&at(1, 1)),
                 goals::updated_at.eq(&at(1, 1)),
+                // Only the snapshot columns are reverted here; the goals
+                // table keeps its current shape, including D24's start_date.
+                goals::start_date.eq(date(1, 1)),
             ))
             .execute(&mut conn)
             .expect("could not seed a goal");
@@ -5633,4 +5646,541 @@ async fn dashboard_timeline_orders_filters_and_lists_links() {
     let mut conn = admin_pool.get().expect("admin pool connects");
     conn.batch_execute(format!("DROP DATABASE {db_name}").as_str())
         .expect("could not drop the scratch database");
+}
+
+// ---- Roadmap 3.18 (D24): measured goals and dated check-ins ----
+
+/// D24: create persists every measure shape; an ordinary update never touches
+/// the measure columns; `set_measure_settings` is the only writer, clears
+/// outright, and moves only its own columns plus `updated_at`.
+#[tokio::test]
+async fn goal_measure_settings_round_trip() {
+    let Some(pool) = pool() else { return };
+    let repo = PostgresGoalRepository::new(pool);
+
+    // create persists a numeric measure ...
+    let mut numeric = test_goal();
+    numeric.title = "Numeric measure goal".into();
+    numeric.measure = Some(GoalMeasure::numeric("kg", 10.0, 25.0).unwrap());
+    numeric.start_date = date(1, 10);
+    numeric.checkin_cadence = CheckinCadence::Weekly;
+    numeric.created_at = at(1, 1);
+    numeric.updated_at = at(1, 1);
+    repo.create(numeric.clone()).await.unwrap();
+    assert_eq!(repo.find_by_id(numeric.id).await.unwrap().unwrap(), numeric);
+
+    // ... a yes/no measure ...
+    let mut yes_no = test_goal();
+    yes_no.title = "Yes/no measure goal".into();
+    yes_no.measure = Some(GoalMeasure::YesNo);
+    yes_no.created_at = at(1, 1);
+    yes_no.updated_at = at(1, 1);
+    repo.create(yes_no.clone()).await.unwrap();
+    assert_eq!(repo.find_by_id(yes_no.id).await.unwrap().unwrap(), yes_no);
+    // ... and no measure at all, the shape of test_goal itself, already
+    // round-tripped by goal_repository_round_trip above.
+
+    // An ordinary update neither changes nor clears them (the protected-
+    // column rule, same as owner and override): the stale submission is
+    // stored minus the measure columns.
+    let mut stale = numeric.clone();
+    stale.title = "Edited measure goal".into();
+    stale.measure = None;
+    stale.start_date = date(6, 6);
+    stale.checkin_cadence = CheckinCadence::Monthly;
+    repo.update(stale).await.unwrap();
+    let after = repo.find_by_id(numeric.id).await.unwrap().unwrap();
+    assert_eq!(after.title, "Edited measure goal");
+    assert_eq!(after.measure, numeric.measure);
+    assert_eq!(after.start_date, date(1, 10));
+    assert_eq!(after.checkin_cadence, CheckinCadence::Weekly);
+
+    // The dedicated writer moves only its own columns and bumps updated_at.
+    let measure = GoalMeasure::numeric("reads", 0.0, 100.0).unwrap();
+    let set = repo
+        .set_measure_settings(
+            yes_no.id,
+            MeasureSettings {
+                measure: Some(measure.clone()),
+                start_date: date(2, 1),
+                checkin_cadence: CheckinCadence::Termly,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(set.measure, Some(measure));
+    assert_eq!(set.start_date, date(2, 1));
+    assert_eq!(set.checkin_cadence, CheckinCadence::Termly);
+    assert_eq!(set.title, yes_no.title);
+    assert_eq!(set.status, Status::OnTrack);
+    assert_eq!(set.created_at, at(1, 1));
+    assert!(set.updated_at > at(1, 1));
+    assert_eq!(repo.find_by_id(yes_no.id).await.unwrap().unwrap(), set);
+
+    // A None measure clears the goal back to unmeasured.
+    let cleared = repo
+        .set_measure_settings(
+            yes_no.id,
+            MeasureSettings {
+                measure: None,
+                start_date: date(3, 1),
+                checkin_cadence: CheckinCadence::None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(cleared.measure, None);
+    assert_eq!(cleared.checkin_cadence, CheckinCadence::None);
+    assert_eq!(repo.find_by_id(yes_no.id).await.unwrap().unwrap(), cleared);
+
+    // An unknown goal is a typed NotFound.
+    assert!(matches!(
+        repo.set_measure_settings(
+            GoalId::new(),
+            MeasureSettings {
+                measure: None,
+                start_date: date(1, 1),
+                checkin_cadence: CheckinCadence::None,
+            },
+        )
+        .await,
+        Err(RepositoryError::NotFound)
+    ));
+
+    repo.delete(numeric.id).await.unwrap();
+    repo.delete(yes_no.id).await.unwrap();
+}
+
+/// The `goals_measure_shape` CHECK mirrors the domain (D24): an absent or
+/// yes/no measure carries no unit or values; a numeric one carries all
+/// three, with a non-blank trimmed unit of at most 40 characters and
+/// differing start and target.
+#[tokio::test]
+async fn goals_measure_shape_check_mirrors_the_domain() {
+    let Some(pool) = pool() else { return };
+    let mut conn = pool.get().expect("pool connection");
+
+    let insert_goal = |conn: &mut diesel::PgConnection,
+                       id: Uuid,
+                       kind: Option<&str>,
+                       unit: Option<&str>,
+                       start: Option<f64>,
+                       target: Option<f64>|
+     -> Result<(), diesel::result::Error> {
+        let text = |value: Option<&str>| match value {
+            Some(v) => format!("'{v}'"),
+            None => "NULL".to_owned(),
+        };
+        let number = |value: Option<f64>| match value {
+            Some(v) => v.to_string(),
+            None => "NULL".to_owned(),
+        };
+        diesel::sql_query(format!(
+            "INSERT INTO goals (id, title, status, status_source, created_at, updated_at, \
+             start_date, measure_kind, measure_unit, measure_start_value, measure_target_value) \
+             VALUES ('{id}', 'Measure shape goal', 'on_track', 'computed', \
+             '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '2026-01-10', \
+             {}, {}, {}, {})",
+            text(kind),
+            text(unit),
+            number(start),
+            number(target),
+        ))
+        .execute(conn)
+        .map(|_| ())
+    };
+    let assert_check_violation = |result: Result<(), diesel::result::Error>, case: &str| {
+        assert!(
+            matches!(
+                result,
+                Err(diesel::result::Error::DatabaseError(
+                    DatabaseErrorKind::CheckViolation,
+                    _
+                ))
+            ),
+            "{case} should be rejected by the measure shape CHECK"
+        );
+    };
+
+    // The accepted shapes: unmeasured, yes/no, and numeric (a padded unit
+    // counts trimmed).
+    for (kind, unit, start, target) in [
+        (None, None, None, None),
+        (Some("yes_no"), None, None, None),
+        (Some("numeric"), Some(" kg "), Some(10.0), Some(25.0)),
+    ] {
+        let id = Uuid::new_v4();
+        insert_goal(&mut conn, id, kind, unit, start, target)
+            .unwrap_or_else(|e| panic!("valid {kind:?} shape rejected: {e}"));
+        diesel::sql_query(format!("DELETE FROM goals WHERE id = '{id}'"))
+            .execute(&mut conn)
+            .unwrap();
+    }
+
+    // A numeric measure missing any of its three parts ...
+    assert_check_violation(
+        insert_goal(
+            &mut conn,
+            Uuid::new_v4(),
+            Some("numeric"),
+            None,
+            Some(1.0),
+            Some(2.0),
+        ),
+        "numeric without a unit",
+    );
+    assert_check_violation(
+        insert_goal(
+            &mut conn,
+            Uuid::new_v4(),
+            Some("numeric"),
+            Some("kg"),
+            None,
+            Some(2.0),
+        ),
+        "numeric without a start value",
+    );
+    assert_check_violation(
+        insert_goal(
+            &mut conn,
+            Uuid::new_v4(),
+            Some("numeric"),
+            Some("kg"),
+            Some(1.0),
+            None,
+        ),
+        "numeric without a target value",
+    );
+    // ... with a unit that is blank or too long after trimming ...
+    assert_check_violation(
+        insert_goal(
+            &mut conn,
+            Uuid::new_v4(),
+            Some("numeric"),
+            Some("   "),
+            Some(1.0),
+            Some(2.0),
+        ),
+        "blank unit",
+    );
+    assert_check_violation(
+        insert_goal(
+            &mut conn,
+            Uuid::new_v4(),
+            Some("numeric"),
+            Some(&"u".repeat(41)),
+            Some(1.0),
+            Some(2.0),
+        ),
+        "41-character unit",
+    );
+    // ... or with start and target equal (a goal that needs no change is not
+    // a goal).
+    assert_check_violation(
+        insert_goal(
+            &mut conn,
+            Uuid::new_v4(),
+            Some("numeric"),
+            Some("kg"),
+            Some(5.0),
+            Some(5.0),
+        ),
+        "equal start and target",
+    );
+    // An absent or yes/no measure carrying numeric parts is rejected too.
+    assert_check_violation(
+        insert_goal(
+            &mut conn,
+            Uuid::new_v4(),
+            Some("yes_no"),
+            None,
+            Some(1.0),
+            None,
+        ),
+        "yes/no with a start value",
+    );
+    assert_check_violation(
+        insert_goal(
+            &mut conn,
+            Uuid::new_v4(),
+            Some("yes_no"),
+            Some("kg"),
+            None,
+            None,
+        ),
+        "yes/no with a unit",
+    );
+    assert_check_violation(
+        insert_goal(&mut conn, Uuid::new_v4(), None, Some("kg"), None, None),
+        "unmeasured with a unit",
+    );
+}
+
+/// The note CHECK mirrors `normalize_checkin_note` (D24): blank after
+/// trimming (whitespace of any kind, at any position) is rejected, the
+/// trimmed length is capped at 1000, and interior newlines survive.
+#[tokio::test]
+async fn goal_checkin_note_check_bounds_whitespace_and_length() {
+    let Some(pool) = pool() else { return };
+    let mut conn = pool.get().expect("pool connection");
+
+    let goal_id = Uuid::new_v4();
+    diesel::sql_query(format!(
+        "INSERT INTO goals (id, title, status, status_source, created_at, updated_at, start_date) \
+         VALUES ('{goal_id}', 'Checkin note goal', 'on_track', 'computed', \
+         '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '2026-01-10')"
+    ))
+    .execute(&mut conn)
+    .unwrap();
+
+    let insert_note =
+        |conn: &mut diesel::PgConnection, note: &str| -> Result<(), diesel::result::Error> {
+            diesel::sql_query(format!(
+                "INSERT INTO goal_checkins \
+             (id, goal_id, value, measured_on, note, created_at, updated_at) \
+             VALUES ('{}', '{goal_id}', 1, '2026-01-10', '{note}', \
+             '2026-01-10T00:00:00Z', '2026-01-10T00:00:00Z')",
+                Uuid::new_v4()
+            ))
+            .execute(conn)
+            .map(|_| ())
+        };
+
+    // Blank after trimming — spaces, tabs and newlines alike.
+    for blank in [" ", "\t", "\n", " \n\t "] {
+        assert!(
+            matches!(
+                insert_note(&mut conn, blank),
+                Err(diesel::result::Error::DatabaseError(
+                    DatabaseErrorKind::CheckViolation,
+                    _
+                ))
+            ),
+            "note {blank:?} should be rejected"
+        );
+    }
+    // One character over the trimmed limit.
+    assert!(
+        matches!(
+            insert_note(&mut conn, &"a".repeat(1001)),
+            Err(diesel::result::Error::DatabaseError(
+                DatabaseErrorKind::CheckViolation,
+                _
+            ))
+        ),
+        "a 1001-character note should be rejected"
+    );
+    // Exactly 1000 with surrounding whitespace the check trims away, and
+    // interior newlines, are both accepted.
+    insert_note(&mut conn, &format!(" \n{} \n", "a".repeat(1000)))
+        .expect("a trimmed 1000-character note satisfies the CHECK");
+    insert_note(&mut conn, "line one\nline two").expect("interior newlines are kept");
+
+    diesel::sql_query(format!("DELETE FROM goals WHERE id = '{goal_id}'"))
+        .execute(&mut conn)
+        .unwrap();
+}
+
+/// A check-in round-trips through storage; the update writes only on real
+/// change; deleting the entrant leaves it unattributed; deleting the goal
+/// cascades it (D24).
+#[tokio::test]
+async fn goal_checkin_repository_round_trip() {
+    let Some(pool) = pool() else { return };
+    let goals_repo = PostgresGoalRepository::new(pool.clone());
+    let repo = PostgresGoalCheckinRepository::new(pool.clone());
+    let users = PostgresUserRepository::new(pool.clone());
+
+    let mut goal = test_goal();
+    goal.created_at = at(1, 1);
+    goal.updated_at = at(1, 1);
+    goals_repo.create(goal.clone()).await.unwrap();
+
+    let now = now();
+    let user = User {
+        id: UserId::new(),
+        email: format!("entrant-{}@example.com", Uuid::new_v4()),
+        password_hash: None,
+        display_name: "Checkin test user".into(),
+        role: Role::Staff,
+        deactivated_at: None,
+        role_managed_by_sso: false,
+        sso_role_exempt: false,
+        created_at: now,
+        updated_at: now,
+    };
+    users.create(user.clone()).await.unwrap();
+
+    let checkin = GoalCheckin::new(
+        goal.id,
+        12.5,
+        date(2, 1),
+        Some("half term".into()),
+        Some(user.id),
+        now,
+        now,
+    )
+    .unwrap();
+    let created = repo.create(checkin.clone()).await.unwrap();
+    assert_eq!(created, checkin);
+    assert_eq!(repo.find_by_id(checkin.id).await.unwrap().unwrap(), checkin);
+
+    // Re-submitting the stored value, date and note writes nothing and
+    // leaves updated_at alone (the set_body precedent).
+    let same = repo
+        .update(checkin.id, 12.5, date(2, 1), Some("half term".into()))
+        .await
+        .unwrap();
+    assert_eq!(same, checkin);
+
+    // A real change replaces all three and bumps only updated_at.
+    let edited = repo
+        .update(checkin.id, 14.0, date(2, 8), None)
+        .await
+        .unwrap();
+    assert_eq!(edited.value, 14.0);
+    assert_eq!(edited.measured_on, date(2, 8));
+    assert_eq!(edited.note, None);
+    assert_eq!(edited.entered_by, Some(user.id));
+    assert_eq!(edited.created_at, now);
+    assert!(edited.updated_at > now);
+    assert_eq!(repo.find_by_id(checkin.id).await.unwrap().unwrap(), edited);
+
+    // Deleting the entrant leaves the measurement in place, unattributed
+    // (ON DELETE SET NULL, like D17).
+    {
+        let mut conn = pool.get().expect("pool connection");
+        diesel::sql_query(format!("DELETE FROM users WHERE id = '{}'", user.id.0))
+            .execute(&mut conn)
+            .unwrap();
+    }
+    assert_eq!(
+        repo.find_by_id(checkin.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .entered_by,
+        None
+    );
+
+    // Unknown ids are a typed NotFound for update and delete; find answers
+    // None; delete is hard.
+    assert!(matches!(
+        repo.update(GoalCheckinId::new(), 1.0, date(1, 1), None)
+            .await,
+        Err(RepositoryError::NotFound)
+    ));
+    assert!(matches!(
+        repo.delete(GoalCheckinId::new()).await,
+        Err(RepositoryError::NotFound)
+    ));
+    repo.delete(checkin.id).await.unwrap();
+    assert_eq!(repo.find_by_id(checkin.id).await.unwrap(), None);
+
+    // Deleting the goal cascades its check-ins: the goal's history is its
+    // check-ins (D24).
+    let doomed = GoalCheckin::new(goal.id, 1.0, date(3, 1), None, None, now, now).unwrap();
+    repo.create(doomed.clone()).await.unwrap();
+    goals_repo.delete(goal.id).await.unwrap();
+    assert_eq!(repo.find_by_id(doomed.id).await.unwrap(), None);
+}
+
+/// The page walks identical measured_on and created_at values safely: the id
+/// tie-break makes the stored order total, so every row appears exactly once
+/// with the total intact on every page and an empty page past the end (D16).
+#[tokio::test]
+async fn checkin_paging_walks_identical_dates_exactly_once() {
+    let Some(pool) = pool() else { return };
+    let goals_repo = PostgresGoalRepository::new(pool.clone());
+    let repo = PostgresGoalCheckinRepository::new(pool.clone());
+
+    let mut goal = test_goal();
+    goal.created_at = at(1, 1);
+    goal.updated_at = at(1, 1);
+    goals_repo.create(goal.clone()).await.unwrap();
+
+    // Five check-ins sharing measured_on AND created_at: only ids differ.
+    let ts = at(1, 2);
+    let mut ids = Vec::new();
+    for value in 1..=5u32 {
+        let checkin =
+            GoalCheckin::new(goal.id, value as f64, date(2, 1), None, None, ts, ts).unwrap();
+        ids.push(checkin.id);
+        repo.create(checkin).await.unwrap();
+    }
+
+    let mut collected = Vec::new();
+    let mut offset = 0;
+    loop {
+        let page = repo
+            .list_page_for_goal(goal.id, &PageRequest::new(Some(2), Some(offset)).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(page.total, 5, "the total ignores paging (D16)");
+        if page.items.is_empty() {
+            break;
+        }
+        assert!(page.items.len() <= 2);
+        collected.extend(page.items.into_iter().map(|checkin| checkin.id));
+        offset += 2;
+    }
+    // Exactly once each, in the stored order (measured_on, created_at, id —
+    // here: id descending).
+    ids.sort_by_key(|id| std::cmp::Reverse(id.0));
+    assert_eq!(collected, ids);
+
+    goals_repo.delete(goal.id).await.unwrap();
+}
+
+/// `latest_for_goals` answers the newest check-in per goal in one call:
+/// measured_on, then created_at, then id; goals without check-ins are simply
+/// absent; an empty input answers empty.
+#[tokio::test]
+async fn latest_checkin_per_goal_in_one_call() {
+    let Some(pool) = pool() else { return };
+    let goals_repo = PostgresGoalRepository::new(pool.clone());
+    let repo = PostgresGoalCheckinRepository::new(pool.clone());
+
+    let make_goal = || {
+        let mut goal = test_goal();
+        goal.created_at = at(1, 1);
+        goal.updated_at = at(1, 1);
+        goal
+    };
+    let goal_a = make_goal();
+    let goal_b = make_goal();
+    let goal_c = make_goal();
+    for goal in [&goal_a, &goal_b, &goal_c] {
+        goals_repo.create(goal.clone()).await.unwrap();
+    }
+
+    // Goal A: an older, then two newer — the latest wins by created_at.
+    let older =
+        GoalCheckin::new(goal_a.id, 1.0, date(1, 5), None, None, at(1, 1), at(1, 1)).unwrap();
+    let earlier_tie =
+        GoalCheckin::new(goal_a.id, 2.0, date(1, 9), None, None, at(1, 1), at(1, 1)).unwrap();
+    let winner =
+        GoalCheckin::new(goal_a.id, 3.0, date(1, 9), None, None, at(1, 2), at(1, 2)).unwrap();
+    // Goal B: a single check-in. Goal C: none.
+    let lone =
+        GoalCheckin::new(goal_b.id, 4.0, date(1, 7), None, None, at(1, 1), at(1, 1)).unwrap();
+    for checkin in [&older, &earlier_tie, &winner, &lone] {
+        repo.create(checkin.clone()).await.unwrap();
+    }
+
+    let latest = repo
+        .latest_for_goals(&[goal_a.id, goal_b.id, goal_c.id, GoalId::new()])
+        .await
+        .unwrap();
+    assert_eq!(latest.get(&goal_a.id).map(|c| c.id), Some(winner.id));
+    assert_eq!(latest.get(&goal_b.id).map(|c| c.id), Some(lone.id));
+    assert!(!latest.contains_key(&goal_c.id));
+    assert_eq!(latest.len(), 2);
+
+    // An empty input answers empty without touching the database.
+    assert!(repo.latest_for_goals(&[]).await.unwrap().is_empty());
+
+    for goal in [&goal_a, &goal_b, &goal_c] {
+        goals_repo.delete(goal.id).await.unwrap();
+    }
 }

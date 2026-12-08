@@ -404,7 +404,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use chrono::{DateTime, NaiveDate, Utc};
-    use domain::{Goal, Milestone, Status, Task, TaskId, TaskStatus, UserId};
+    use domain::{CheckinCadence, Goal, Milestone, Status, Task, TaskId, TaskStatus, UserId};
 
     use crate::pagination::{Page, PageRequest};
     use crate::ports::goal_repository::fakes::InMemoryGoalRepository;
@@ -656,6 +656,9 @@ mod tests {
             status_override: override_status,
             target_date: None,
             owner_id: None,
+            measure: None,
+            start_date: now.date_naive(),
+            checkin_cadence: CheckinCadence::None,
             created_at: now,
             updated_at: now,
         }
