@@ -241,7 +241,7 @@ impl GoalRepository for PostgresGoalRepository {
         run_on_postgres(pool, move |conn| {
             // One UPDATE ... RETURNING writing only the measure columns and
             // updated_at, mirroring set_owner (D17): nothing else can be
-            // clobbered, and `measure: None` clears a measure outright (D24).
+            // clobbered (D24).
             let (kind, unit, start, target) = measure_to_db(&settings.measure);
             let row: GoalRow = diesel::update(goals::table.find(id.0))
                 .set((

@@ -79,7 +79,7 @@ fn test_goal() -> Goal {
         status_override: None,
         target_date: None,
         owner_id: None,
-        measure: None,
+        measure: GoalMeasure::YesNo,
         start_date: now.date_naive(),
         checkin_cadence: CheckinCadence::None,
         created_at: now,
@@ -221,7 +221,7 @@ async fn goal_repository_round_trip() {
         status_override: None,
         target_date: None,
         owner_id: None,
-        measure: None,
+        measure: GoalMeasure::YesNo,
         start_date: now.date_naive(),
         checkin_cadence: CheckinCadence::None,
         created_at: now,
@@ -308,7 +308,7 @@ async fn goal_status_override_round_trip() {
         status_override: None,
         target_date: None,
         owner_id: None,
-        measure: None,
+        measure: GoalMeasure::YesNo,
         start_date: now.date_naive(),
         checkin_cadence: CheckinCadence::None,
         created_at: now,
@@ -4734,8 +4734,10 @@ async fn progress_snapshot_migration_backfills_legacy_rows_and_reverts() {
                 goals::created_at.eq(&at(1, 1)),
                 goals::updated_at.eq(&at(1, 1)),
                 // Only the snapshot columns are reverted here; the goals
-                // table keeps its current shape, including D24's start_date.
+                // table keeps its current shape, including D24's required
+                // measure and start_date.
                 goals::start_date.eq(date(1, 1)),
+                goals::measure_kind.eq("yes_no"),
             ))
             .execute(&mut conn)
             .expect("could not seed a goal");
@@ -5650,9 +5652,9 @@ async fn dashboard_timeline_orders_filters_and_lists_links() {
 
 // ---- Roadmap 3.18 (D24): measured goals and dated check-ins ----
 
-/// D24: create persists every measure shape; an ordinary update never touches
-/// the measure columns; `set_measure_settings` is the only writer, clears
-/// outright, and moves only its own columns plus `updated_at`.
+/// D24: every goal has a measure; create persists both shapes; an ordinary
+/// update never touches the measure columns; `set_measure_settings` is the
+/// only writer and moves only its own columns plus `updated_at`.
 #[tokio::test]
 async fn goal_measure_settings_round_trip() {
     let Some(pool) = pool() else { return };
@@ -5661,7 +5663,7 @@ async fn goal_measure_settings_round_trip() {
     // create persists a numeric measure ...
     let mut numeric = test_goal();
     numeric.title = "Numeric measure goal".into();
-    numeric.measure = Some(GoalMeasure::numeric("kg", 10.0, 25.0).unwrap());
+    numeric.measure = GoalMeasure::numeric("kg", 10.0, 25.0).unwrap();
     numeric.start_date = date(1, 10);
     numeric.checkin_cadence = CheckinCadence::Weekly;
     numeric.created_at = at(1, 1);
@@ -5669,23 +5671,21 @@ async fn goal_measure_settings_round_trip() {
     repo.create(numeric.clone()).await.unwrap();
     assert_eq!(repo.find_by_id(numeric.id).await.unwrap().unwrap(), numeric);
 
-    // ... a yes/no measure ...
+    // ... and a yes/no measure.
     let mut yes_no = test_goal();
     yes_no.title = "Yes/no measure goal".into();
-    yes_no.measure = Some(GoalMeasure::YesNo);
+    yes_no.measure = GoalMeasure::YesNo;
     yes_no.created_at = at(1, 1);
     yes_no.updated_at = at(1, 1);
     repo.create(yes_no.clone()).await.unwrap();
     assert_eq!(repo.find_by_id(yes_no.id).await.unwrap().unwrap(), yes_no);
-    // ... and no measure at all, the shape of test_goal itself, already
-    // round-tripped by goal_repository_round_trip above.
 
     // An ordinary update neither changes nor clears them (the protected-
     // column rule, same as owner and override): the stale submission is
     // stored minus the measure columns.
     let mut stale = numeric.clone();
     stale.title = "Edited measure goal".into();
-    stale.measure = None;
+    stale.measure = GoalMeasure::YesNo;
     stale.start_date = date(6, 6);
     stale.checkin_cadence = CheckinCadence::Monthly;
     repo.update(stale).await.unwrap();
@@ -5701,14 +5701,14 @@ async fn goal_measure_settings_round_trip() {
         .set_measure_settings(
             yes_no.id,
             MeasureSettings {
-                measure: Some(measure.clone()),
+                measure: measure.clone(),
                 start_date: date(2, 1),
                 checkin_cadence: CheckinCadence::Termly,
             },
         )
         .await
         .unwrap();
-    assert_eq!(set.measure, Some(measure));
+    assert_eq!(set.measure, measure);
     assert_eq!(set.start_date, date(2, 1));
     assert_eq!(set.checkin_cadence, CheckinCadence::Termly);
     assert_eq!(set.title, yes_no.title);
@@ -5717,28 +5717,12 @@ async fn goal_measure_settings_round_trip() {
     assert!(set.updated_at > at(1, 1));
     assert_eq!(repo.find_by_id(yes_no.id).await.unwrap().unwrap(), set);
 
-    // A None measure clears the goal back to unmeasured.
-    let cleared = repo
-        .set_measure_settings(
-            yes_no.id,
-            MeasureSettings {
-                measure: None,
-                start_date: date(3, 1),
-                checkin_cadence: CheckinCadence::None,
-            },
-        )
-        .await
-        .unwrap();
-    assert_eq!(cleared.measure, None);
-    assert_eq!(cleared.checkin_cadence, CheckinCadence::None);
-    assert_eq!(repo.find_by_id(yes_no.id).await.unwrap().unwrap(), cleared);
-
     // An unknown goal is a typed NotFound.
     assert!(matches!(
         repo.set_measure_settings(
             GoalId::new(),
             MeasureSettings {
-                measure: None,
+                measure: GoalMeasure::YesNo,
                 start_date: date(1, 1),
                 checkin_cadence: CheckinCadence::None,
             },
@@ -5751,7 +5735,8 @@ async fn goal_measure_settings_round_trip() {
     repo.delete(yes_no.id).await.unwrap();
 }
 
-/// The `goals_measure_shape` CHECK mirrors the domain (D24): an absent or
+/// Every goal has a measure (D24): a missing `measure_kind` is rejected by
+/// NOT NULL, and the `goals_measure_shape` CHECK mirrors the domain — a
 /// yes/no measure carries no unit or values; a numeric one carries all
 /// three, with a non-blank trimmed unit of at most 40 characters and
 /// differing start and target.
@@ -5802,15 +5787,28 @@ async fn goals_measure_shape_check_mirrors_the_domain() {
         );
     };
 
-    // The accepted shapes: unmeasured, yes/no, and numeric (a padded unit
-    // counts trimmed).
+    // A goal without a measure kind is rejected outright: every goal has
+    // one (D24).
+    let missing_kind = insert_goal(&mut conn, Uuid::new_v4(), None, None, None, None);
+    assert!(
+        matches!(
+            missing_kind,
+            Err(diesel::result::Error::DatabaseError(
+                DatabaseErrorKind::NotNullViolation,
+                _
+            ))
+        ),
+        "a missing measure_kind should be rejected by NOT NULL"
+    );
+
+    // The accepted shapes: yes/no and numeric (a padded unit counts
+    // trimmed).
     for (kind, unit, start, target) in [
-        (None, None, None, None),
-        (Some("yes_no"), None, None, None),
-        (Some("numeric"), Some(" kg "), Some(10.0), Some(25.0)),
+        ("yes_no", None, None, None),
+        ("numeric", Some(" kg "), Some(10.0), Some(25.0)),
     ] {
         let id = Uuid::new_v4();
-        insert_goal(&mut conn, id, kind, unit, start, target)
+        insert_goal(&mut conn, id, Some(kind), unit, start, target)
             .unwrap_or_else(|e| panic!("valid {kind:?} shape rejected: {e}"));
         diesel::sql_query(format!("DELETE FROM goals WHERE id = '{id}'"))
             .execute(&mut conn)
@@ -5887,7 +5885,7 @@ async fn goals_measure_shape_check_mirrors_the_domain() {
         ),
         "equal start and target",
     );
-    // An absent or yes/no measure carrying numeric parts is rejected too.
+    // A yes/no measure carrying numeric parts is rejected too.
     assert_check_violation(
         insert_goal(
             &mut conn,
@@ -5910,10 +5908,6 @@ async fn goals_measure_shape_check_mirrors_the_domain() {
         ),
         "yes/no with a unit",
     );
-    assert_check_violation(
-        insert_goal(&mut conn, Uuid::new_v4(), None, Some("kg"), None, None),
-        "unmeasured with a unit",
-    );
 }
 
 /// The note CHECK mirrors `normalize_checkin_note` (D24): blank after
@@ -5926,9 +5920,10 @@ async fn goal_checkin_note_check_bounds_whitespace_and_length() {
 
     let goal_id = Uuid::new_v4();
     diesel::sql_query(format!(
-        "INSERT INTO goals (id, title, status, status_source, created_at, updated_at, start_date) \
+        "INSERT INTO goals (id, title, status, status_source, created_at, updated_at, start_date, \
+         measure_kind) \
          VALUES ('{goal_id}', 'Checkin note goal', 'on_track', 'computed', \
-         '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '2026-01-10')"
+         '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '2026-01-10', 'yes_no')"
     ))
     .execute(&mut conn)
     .unwrap();

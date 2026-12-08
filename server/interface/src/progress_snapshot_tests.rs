@@ -32,8 +32,9 @@ use application::task_status::TaskStatusService;
 use chrono::{NaiveDate, Utc};
 use diesel::prelude::*;
 use domain::{
-    CheckinCadence, Goal, GoalId, Milestone, MilestoneId, NewSnapshot, ProgressSnapshot, Role,
-    SnapshotReason, Status, StatusSource, Task, TaskId, TaskStatus, User, UserId,
+    CheckinCadence, Goal, GoalId, GoalMeasure, Milestone, MilestoneId, NewSnapshot,
+    ProgressSnapshot, Role, SnapshotReason, Status, StatusSource, Task, TaskId, TaskStatus, User,
+    UserId,
 };
 use infrastructure::Sha256SessionTokens;
 use infrastructure::db::PgPool;
@@ -148,6 +149,7 @@ macro_rules! test_app {
                 .app_data(web::Data::new(GoalService::new(
                     Arc::new(PostgresGoalRepository::new(pool.clone())),
                     computation.clone(),
+                    Arc::new(SystemClock),
                 )))
                 .app_data(web::Data::new(TaskStatusService::new(
                     Arc::new(PostgresTaskRepository::new(pool.clone())),
@@ -312,7 +314,7 @@ fn test_goal(status: Status) -> Goal {
         status_override: None,
         target_date: None,
         owner_id: None,
-        measure: None,
+        measure: GoalMeasure::YesNo,
         start_date: now.date_naive(),
         checkin_cadence: CheckinCadence::None,
         created_at: now,

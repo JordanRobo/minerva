@@ -7,14 +7,16 @@
 use actix_web::{HttpResponse, web};
 use application::assignment::AssignmentService;
 use application::goal_list::GoalListService;
-use application::goal_service::GoalService;
+use application::goal_service::{GoalCreateError, GoalService};
 use application::pagination::{PageRequest, PageRequestError};
 use application::ports::{
     GoalListFilter, GoalMilestoneRepository, GoalRepository, TaskRepository, UserRepository,
 };
 use application::status_override::StatusOverrideService;
 use chrono::{DateTime, NaiveDate, Utc};
-use domain::{CheckinCadence, Goal, GoalId, Status, StatusSource, UserId, percent_complete};
+use domain::{
+    CheckinCadence, Goal, GoalId, GoalMeasure, Status, StatusSource, UserId, percent_complete,
+};
 use infrastructure::repositories::PostgresGoalRepository;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
@@ -423,14 +425,18 @@ pub async fn create_goal(
         status_override: None,
         target_date: body.target_date,
         owner_id,
-        // A goal is created unmeasured; measuring is configured separately (D24).
-        measure: None,
+        // shortcut: the create API carries no measure until 3.18 step 3;
+        // until then new goals start as a yes/no outcome, which every goal
+        // must carry (D24).
+        measure: GoalMeasure::YesNo,
         start_date: now.date_naive(),
         checkin_cadence: CheckinCadence::None,
         created_at: now,
         updated_at: now,
     };
-    match service.create(goal).await {
+    // The service owns the measuring defaults (D24): no start date means
+    // today, no cadence means none.
+    match service.create(goal, None, None).await {
         Ok(goal) => {
             let people = resolve_summaries(users.as_ref(), [goal.owner_id])
                 .await
@@ -442,7 +448,8 @@ pub async fn create_goal(
                     .await?,
             )))
         }
-        Err(err) => Err(repo_error_response(err)),
+        Err(GoalCreateError::InvalidDates(err)) => Err(ApiError::bad_request(err.to_string())),
+        Err(GoalCreateError::Repository(err)) => Err(repo_error_response(err)),
     }
 }
 

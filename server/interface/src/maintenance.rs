@@ -217,8 +217,8 @@ mod tests {
     use application::status_computation::StatusRecomputation;
     use chrono::{DateTime, NaiveDate};
     use domain::{
-        CheckinCadence, Goal, GoalId, Milestone, MilestoneId, ProgressSnapshot, SnapshotReason,
-        Status, StatusSource,
+        CheckinCadence, Goal, GoalId, GoalMeasure, Milestone, MilestoneId, ProgressSnapshot,
+        SnapshotReason, Status, StatusSource,
     };
     use infrastructure::migrations::run_migrations;
     use infrastructure::repositories::{
@@ -383,7 +383,7 @@ mod tests {
             status_override: None,
             target_date: None,
             owner_id: None,
-            measure: None,
+            measure: GoalMeasure::YesNo,
             start_date: created.date_naive(),
             checkin_cadence: CheckinCadence::None,
             created_at: created,

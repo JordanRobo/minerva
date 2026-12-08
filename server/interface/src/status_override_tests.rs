@@ -21,7 +21,9 @@ use application::status_computation::{StatusComputationService, StatusRecomputat
 use application::status_override::StatusOverrideService;
 use chrono::Utc;
 use diesel::prelude::*;
-use domain::{CheckinCadence, Goal, GoalId, Milestone, MilestoneId, Role, Status, User, UserId};
+use domain::{
+    CheckinCadence, Goal, GoalId, GoalMeasure, Milestone, MilestoneId, Role, Status, User, UserId,
+};
 use infrastructure::Sha256SessionTokens;
 use infrastructure::db::PgPool;
 use infrastructure::repositories::{
@@ -216,7 +218,7 @@ fn test_goal(status: Status) -> Goal {
         status_override: None,
         target_date: None,
         owner_id: None,
-        measure: None,
+        measure: GoalMeasure::YesNo,
         start_date: now.date_naive(),
         checkin_cadence: CheckinCadence::None,
         created_at: now,

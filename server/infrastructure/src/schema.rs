@@ -48,7 +48,7 @@ diesel::table! {
         updated_at -> Timestamptz,
         status_override -> Nullable<Text>,
         owner_id -> Nullable<Uuid>,
-        measure_kind -> Nullable<Text>,
+        measure_kind -> Text,
         measure_unit -> Nullable<Text>,
         measure_start_value -> Nullable<Float8>,
         measure_target_value -> Nullable<Float8>,
@@ -78,11 +78,11 @@ diesel::table! {
         goal_id -> Nullable<Uuid>,
         milestone_id -> Nullable<Uuid>,
         taken_at -> Timestamptz,
-        snapshot_date -> Date,
         status -> Text,
+        percent_complete -> Nullable<Int2>,
         status_source -> Text,
         reason -> Text,
-        percent_complete -> Nullable<Int2>,
+        snapshot_date -> Date,
     }
 }
 

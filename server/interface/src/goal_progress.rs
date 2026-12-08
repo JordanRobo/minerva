@@ -95,7 +95,7 @@ pub(crate) async fn load_goal_progress(
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use domain::{CheckinCadence, MilestoneId, Task, TaskId, TaskStatus, UserId};
+    use domain::{CheckinCadence, GoalMeasure, MilestoneId, Task, TaskId, TaskStatus, UserId};
 
     use super::*;
 
@@ -109,7 +109,7 @@ mod tests {
             status_override: None,
             target_date: None,
             owner_id: None,
-            measure: None,
+            measure: GoalMeasure::YesNo,
             start_date: now.date_naive(),
             checkin_cadence: CheckinCadence::None,
             created_at: now,

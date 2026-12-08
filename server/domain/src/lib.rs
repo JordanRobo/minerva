@@ -26,7 +26,7 @@ pub mod user;
 pub mod user_identity;
 
 pub use account_token::{AccountToken, AccountTokenId, AccountTokenKind, AccountTokenStatus};
-pub use goal::{Goal, GoalId};
+pub use goal::{Goal, GoalDatesError, GoalId, validate_goal_dates};
 pub use goal_checkin::{
     CheckinCadence, CheckinNoteError, CheckinValueError, GoalCheckin, GoalCheckinId,
     MAX_CHECKIN_NOTE_CHARS, normalize_checkin_note,

@@ -24,7 +24,9 @@ use application::ports::{
 use application::status_computation::{StatusComputationService, StatusRecomputation};
 use chrono::{NaiveDate, Utc};
 use diesel::prelude::*;
-use domain::{CheckinCadence, Goal, GoalId, Milestone, MilestoneId, Role, Status, User, UserId};
+use domain::{
+    CheckinCadence, Goal, GoalId, GoalMeasure, Milestone, MilestoneId, Role, Status, User, UserId,
+};
 use infrastructure::Sha256SessionTokens;
 use infrastructure::db::PgPool;
 use infrastructure::repositories::{
@@ -223,7 +225,7 @@ fn test_goal(target_date: Option<NaiveDate>) -> Goal {
         status_override: None,
         target_date,
         owner_id: None,
-        measure: None,
+        measure: GoalMeasure::YesNo,
         start_date: now.date_naive(),
         checkin_cadence: CheckinCadence::None,
         created_at: now,

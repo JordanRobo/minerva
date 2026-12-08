@@ -224,7 +224,7 @@ mod tests {
     use std::sync::{Arc, Mutex, MutexGuard};
 
     use chrono::Utc;
-    use domain::{CheckinCadence, Role, Status, TaskStatus, User};
+    use domain::{CheckinCadence, GoalMeasure, Role, Status, TaskStatus, User};
 
     use crate::auth::fakes::{FailingUserRepository, InMemoryUserRepository};
     use crate::pagination::{Page, PageRequest};
@@ -263,7 +263,7 @@ mod tests {
             status_override: None,
             target_date: None,
             owner_id: None,
-            measure: None,
+            measure: GoalMeasure::YesNo,
             start_date: now.date_naive(),
             checkin_cadence: CheckinCadence::None,
             created_at: now,

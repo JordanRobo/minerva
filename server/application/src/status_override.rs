@@ -191,7 +191,7 @@ mod tests {
     use std::sync::{Arc, Mutex, MutexGuard};
 
     use chrono::Utc;
-    use domain::{CheckinCadence, StatusSource, UserId};
+    use domain::{CheckinCadence, GoalMeasure, StatusSource, UserId};
 
     use crate::pagination::{Page, PageRequest};
     use crate::ports::goal_repository::fakes::{apply_goal_list_filter, page_goals};
@@ -211,7 +211,7 @@ mod tests {
             status_override: None,
             target_date: None,
             owner_id: None,
-            measure: None,
+            measure: GoalMeasure::YesNo,
             start_date: now.date_naive(),
             checkin_cadence: CheckinCadence::None,
             created_at: now,

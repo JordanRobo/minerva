@@ -426,6 +426,7 @@ mod tests {
                     .app_data(web::Data::new(GoalService::new(
                         Arc::new(PostgresGoalRepository::new(pool.clone())),
                         computation,
+                        Arc::new(SystemClock),
                     )))
                     .app_data(web::Data::new(MilestoneListService::new(Arc::new(
                         PostgresMilestoneRepository::new(pool.clone()),

@@ -26,9 +26,9 @@ use domain::{
 /// owner_id, measure_kind, measure_unit, measure_start_value,
 /// measure_target_value, start_date, checkin_cadence — in that order.
 /// `status_override` is `None` while no manual override is set; `owner_id`
-/// is `None` while the goal has no owner (D17). The three measure value
-/// columns are all `None` for a yes/no measure or a goal without one (the
-/// table's CHECK constraint, D24).
+/// is `None` while the goal has no owner (D17). Every goal has a measure
+/// (D24): the three measure value columns are all `None` for a yes/no
+/// measure, all set for a numeric one (the table's CHECK constraint).
 pub type GoalRow = (
     Uuid,
     String,
@@ -40,7 +40,7 @@ pub type GoalRow = (
     DateTime<Utc>,
     Option<String>,
     Option<Uuid>,
-    Option<String>,
+    String,
     Option<String>,
     Option<f64>,
     Option<f64>,
@@ -143,7 +143,7 @@ pub fn goal_from_row(row: GoalRow) -> Result<Goal, RepositoryError> {
         target_date,
         owner_id: owner_id.map(UserId),
         measure: measure_from_db(
-            measure_kind.as_deref(),
+            &measure_kind,
             measure_unit,
             measure_start_value,
             measure_target_value,
@@ -157,20 +157,19 @@ pub fn goal_from_row(row: GoalRow) -> Result<Goal, RepositoryError> {
 
 /// The value stored in a `measure_kind` column, with the unit and value
 /// columns beside it: `(measure_kind, measure_unit, measure_start_value,
-/// measure_target_value)` — all `None` for a goal without a measure and for
-/// a yes/no measure (the table's CHECK constraint, D24).
+/// measure_target_value)` — all `None` for a yes/no measure, all set for a
+/// numeric one (the table's CHECK constraint, D24).
 pub fn measure_to_db(
-    measure: &Option<GoalMeasure>,
-) -> (Option<&'static str>, Option<&str>, Option<f64>, Option<f64>) {
+    measure: &GoalMeasure,
+) -> (&'static str, Option<&str>, Option<f64>, Option<f64>) {
     match measure {
-        None => (None, None, None, None),
-        Some(GoalMeasure::YesNo) => (Some("yes_no"), None, None, None),
-        Some(GoalMeasure::Numeric {
+        GoalMeasure::YesNo => ("yes_no", None, None, None),
+        GoalMeasure::Numeric {
             unit,
             start_value,
             target_value,
-        }) => (
-            Some("numeric"),
+        } => (
+            "numeric",
             Some(unit.as_str()),
             Some(*start_value),
             Some(*target_value),
@@ -178,24 +177,23 @@ pub fn measure_to_db(
     }
 }
 
-/// The [`GoalMeasure`] stored in the measure columns. A `None` kind is no
-/// measure (a legacy goal, D24). A kind set without its columns — or an
-/// unknown kind — violates the table's CHECK constraint and is a
-/// data-integrity problem, so it is reported rather than guessed at.
+/// The [`GoalMeasure`] stored in the measure columns. Every goal has one
+/// (D24); a kind set without its columns — or an unknown kind — violates
+/// the table's CHECK constraint and is a data-integrity problem, so it is
+/// reported rather than guessed at.
 pub fn measure_from_db(
-    kind: Option<&str>,
+    kind: &str,
     unit: Option<String>,
     start_value: Option<f64>,
     target_value: Option<f64>,
-) -> Result<Option<GoalMeasure>, RepositoryError> {
+) -> Result<GoalMeasure, RepositoryError> {
     match (kind, unit, start_value, target_value) {
-        (None, _, _, _) => Ok(None),
-        (Some("yes_no"), _, _, _) => Ok(Some(GoalMeasure::YesNo)),
-        (Some("numeric"), Some(unit), Some(start_value), Some(target_value)) => Ok(Some(
+        ("yes_no", _, _, _) => Ok(GoalMeasure::YesNo),
+        ("numeric", Some(unit), Some(start_value), Some(target_value)) => {
             GoalMeasure::numeric(&unit, start_value, target_value)
-                .map_err(|err| RepositoryError::Unexpected(err.to_string()))?,
-        )),
-        (Some(kind), _, _, _) => Err(RepositoryError::Unexpected(format!(
+                .map_err(|err| RepositoryError::Unexpected(err.to_string()))
+        }
+        (kind, _, _, _) => Err(RepositoryError::Unexpected(format!(
             "measure row with kind {kind:?} violates the measure invariants"
         ))),
     }

@@ -12,9 +12,7 @@ use crate::ports::RepositoryError;
 /// touches them (the protected-column rule, as with owners and overrides).
 #[derive(Debug, Clone, PartialEq)]
 pub struct MeasureSettings {
-    /// `None` clears the measure, returning the goal to legacy
-    /// delivery-based behaviour (D24).
-    pub measure: Option<GoalMeasure>,
+    pub measure: GoalMeasure,
     pub start_date: NaiveDate,
     pub checkin_cadence: CheckinCadence,
 }
@@ -376,7 +374,7 @@ pub mod fakes {
                 status_override,
                 target_date,
                 owner_id: None,
-                measure: None,
+                measure: GoalMeasure::YesNo,
                 start_date: date(1, 1),
                 checkin_cadence: CheckinCadence::None,
                 created_at,
@@ -730,7 +728,7 @@ pub mod fakes {
             repo.set_measure_settings(
                 goal.id,
                 MeasureSettings {
-                    measure: GoalMeasure::numeric("books", 0.0, 1000.0).ok(),
+                    measure: GoalMeasure::numeric("books", 0.0, 1000.0).unwrap(),
                     start_date: date(2, 1),
                     checkin_cadence: CheckinCadence::Weekly,
                 },
@@ -738,11 +736,11 @@ pub mod fakes {
             .await
             .unwrap();
 
-            // An update carrying stale (empty) settings must not clear or
-            // change them (D24); the editable fields still move.
+            // An update carrying stale settings must not change them (D24);
+            // the editable fields still move.
             let stale = Goal {
                 title: "Alpha renamed".to_owned(),
-                measure: None,
+                measure: GoalMeasure::YesNo,
                 start_date: date(1, 1),
                 checkin_cadence: CheckinCadence::None,
                 updated_at: at(9),
@@ -753,7 +751,7 @@ pub mod fakes {
             assert_eq!(stored.title, "Alpha renamed");
             assert_eq!(
                 stored.measure,
-                GoalMeasure::numeric("books", 0.0, 1000.0).ok()
+                GoalMeasure::numeric("books", 0.0, 1000.0).unwrap()
             );
             assert_eq!(stored.start_date, date(2, 1));
             assert_eq!(stored.checkin_cadence, CheckinCadence::Weekly);
@@ -770,14 +768,14 @@ pub mod fakes {
                 .set_measure_settings(
                     goal.id,
                     MeasureSettings {
-                        measure: Some(GoalMeasure::YesNo),
+                        measure: GoalMeasure::YesNo,
                         start_date: date(3, 1),
                         checkin_cadence: CheckinCadence::Termly,
                     },
                 )
                 .await
                 .unwrap();
-            assert_eq!(updated.measure, Some(GoalMeasure::YesNo));
+            assert_eq!(updated.measure, GoalMeasure::YesNo);
             assert_eq!(updated.start_date, date(3, 1));
             assert_eq!(updated.checkin_cadence, CheckinCadence::Termly);
             // Everything else is untouched; only updated_at moved.
@@ -786,26 +784,12 @@ pub mod fakes {
             assert_eq!(stored.target_date, goal.target_date);
             assert!(stored.updated_at > goal.updated_at);
 
-            // None clears the measure back to legacy behaviour...
-            let cleared = repo
-                .set_measure_settings(
-                    goal.id,
-                    MeasureSettings {
-                        measure: None,
-                        start_date: date(3, 1),
-                        checkin_cadence: CheckinCadence::None,
-                    },
-                )
-                .await
-                .unwrap();
-            assert_eq!(cleared.measure, None);
-
-            // ...and an unknown id is a typed NotFound.
+            // An unknown id is a typed NotFound.
             assert!(matches!(
                 repo.set_measure_settings(
                     GoalId::new(),
                     MeasureSettings {
-                        measure: None,
+                        measure: GoalMeasure::YesNo,
                         start_date: date(3, 1),
                         checkin_cadence: CheckinCadence::None,
                     },

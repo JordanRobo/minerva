@@ -29,7 +29,9 @@ use application::status_computation::{StatusComputationService, StatusRecomputat
 use application::status_override::StatusOverrideService;
 use chrono::Utc;
 use diesel::prelude::*;
-use domain::{CheckinCadence, Goal, GoalId, Milestone, MilestoneId, Role, Status, User, UserId};
+use domain::{
+    CheckinCadence, Goal, GoalId, GoalMeasure, Milestone, MilestoneId, Role, Status, User, UserId,
+};
 use infrastructure::Sha256SessionTokens;
 use infrastructure::db::PgPool;
 use infrastructure::repositories::{
@@ -145,6 +147,7 @@ macro_rules! test_app {
                 .app_data(web::Data::new(GoalService::new(
                     Arc::new(PostgresGoalRepository::new(pool.clone())),
                     computation.clone(),
+                    Arc::new(SystemClock),
                 )))
                 .app_data(web::Data::new(MilestoneService::new(
                     Arc::new(PostgresMilestoneRepository::new(pool.clone())),
@@ -271,7 +274,7 @@ fn test_goal(title: &str) -> Goal {
         status_override: None,
         target_date: None,
         owner_id: None,
-        measure: None,
+        measure: GoalMeasure::YesNo,
         start_date: now.date_naive(),
         checkin_cadence: CheckinCadence::None,
         created_at: now,

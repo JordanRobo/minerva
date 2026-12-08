@@ -215,6 +215,7 @@ macro_rules! test_app {
                 .app_data(web::Data::new(GoalService::new(
                     Arc::new(PostgresGoalRepository::new(pool.clone())),
                     computation,
+                    Arc::new(SystemClock),
                 )))
                 .app_data(web::Data::new(AssignmentService::new(
                     Arc::new(PostgresTaskRepository::new(pool.clone())),

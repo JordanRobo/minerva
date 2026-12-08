@@ -1,21 +1,20 @@
--- Roadmap 3.18 (D24): measured goals — a goal can carry a measure (what is
--- being measured, where it started and the absolute target) plus dated
--- check-ins staff record from an outside measurement. A goal with no measure
--- (all measure columns NULL) is a legacy goal that keeps the delivery-based
--- behaviour. Direction (up/down) is derived from target vs start, never
--- stored; neither is any UI entry mode.
-ALTER TABLE goals ADD COLUMN measure_kind TEXT NULL CHECK (measure_kind IN ('numeric', 'yes_no'));
+-- Roadmap 3.18 (D24): measured goals — every goal carries a measure (what is
+-- being measured, where it started and the absolute target, or a yes/no
+-- outcome) plus dated check-ins staff record from an outside measurement.
+-- Direction (up/down) is derived from target vs start, never stored; neither
+-- is any UI entry mode.
+ALTER TABLE goals ADD COLUMN measure_kind TEXT NOT NULL CHECK (measure_kind IN ('numeric', 'yes_no'));
 ALTER TABLE goals ADD COLUMN measure_unit TEXT NULL;
 ALTER TABLE goals ADD COLUMN measure_start_value DOUBLE PRECISION NULL;
 ALTER TABLE goals ADD COLUMN measure_target_value DOUBLE PRECISION NULL;
 
--- The shape of a measure mirrors the domain (GoalMeasure): a yes/no measure —
--- or none at all — carries no unit or values; a numeric measure carries all
--- three, with the unit non-blank after trimming and 1..40 characters, and
--- start and target differing (a goal that needs no change is not a goal).
+-- The shape of a measure mirrors the domain (GoalMeasure): a yes/no measure
+-- carries no unit or values; a numeric measure carries all three, with the
+-- unit non-blank after trimming and 1..40 characters, and start and target
+-- differing (a goal that needs no change is not a goal).
 ALTER TABLE goals ADD CONSTRAINT goals_measure_shape CHECK (
     (
-        (measure_kind IS NULL OR measure_kind = 'yes_no')
+        measure_kind = 'yes_no'
         AND measure_unit IS NULL
         AND measure_start_value IS NULL
         AND measure_target_value IS NULL
@@ -30,15 +29,11 @@ ALTER TABLE goals ADD CONSTRAINT goals_measure_shape CHECK (
     )
 );
 
--- When measuring starts (D24). Existing goals get the UTC date of their
--- creation; the column is added nullable, backfilled, then made NOT NULL
--- without a default so every new insert must state it.
-ALTER TABLE goals ADD COLUMN start_date DATE;
-UPDATE goals SET start_date = (created_at AT TIME ZONE 'UTC')::date;
-ALTER TABLE goals ALTER COLUMN start_date SET NOT NULL;
+-- When measuring starts (D24): stated at goal creation, without a default so
+-- every insert must say it.
+ALTER TABLE goals ADD COLUMN start_date DATE NOT NULL;
 
--- The expected check-in rhythm (D24); 'none' means no overdue flag, and it
--- is also what existing rows get.
+-- The expected check-in rhythm (D24); 'none' means no overdue flag.
 ALTER TABLE goals ADD COLUMN checkin_cadence TEXT NOT NULL DEFAULT 'none'
     CHECK (checkin_cadence IN ('none', 'weekly', 'fortnightly', 'monthly', 'termly'));
 

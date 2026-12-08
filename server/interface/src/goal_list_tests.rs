@@ -22,7 +22,7 @@ use application::ports::{
 };
 use chrono::{DateTime, NaiveDate, Utc};
 use diesel::prelude::*;
-use domain::{CheckinCadence, Goal, GoalId, Role, Status, User, UserId};
+use domain::{CheckinCadence, Goal, GoalId, GoalMeasure, Role, Status, User, UserId};
 use infrastructure::Sha256SessionTokens;
 use infrastructure::db::PgPool;
 use infrastructure::repositories::{
@@ -208,7 +208,7 @@ fn list_goal(
         status_override: None,
         target_date,
         owner_id: None,
-        measure: None,
+        measure: GoalMeasure::YesNo,
         start_date: created_at.date_naive(),
         checkin_cadence: CheckinCadence::None,
         created_at,

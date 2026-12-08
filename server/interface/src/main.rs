@@ -86,7 +86,9 @@ use application::auth::password::PasswordAuthProvider;
 use application::auth::provider::{AuthProviders, RedirectProvider};
 use application::bootstrap::{BootstrapAdmin, BootstrapOutcome, bootstrap_admin};
 use application::dashboard::DashboardService;
+use application::goal_checkins::GoalCheckinService;
 use application::goal_list::GoalListService;
+use application::goal_measure::GoalMeasureService;
 use application::goal_milestone_links::GoalMilestoneLinkService;
 use application::goal_service::GoalService;
 use application::milestone_list::MilestoneListService;
@@ -117,12 +119,12 @@ use infrastructure::db::build_pool;
 use infrastructure::migrations::run_migrations;
 use infrastructure::oidc::{OidcConfig, OpenIdConnectProvider};
 use infrastructure::repositories::{
-    PostgresAccountTokenRepository, PostgresDashboardRepository, PostgresGoalMilestoneRepository,
-    PostgresGoalRepository, PostgresMilestoneRepository, PostgresProgressSnapshotRepository,
-    PostgresRateLimiter, PostgresSessionRepository, PostgresSsoGroupRuleRepository,
-    PostgresTaskCommentRepository, PostgresTaskRelationRepository, PostgresTaskRepository,
-    PostgresUserIdentityRepository, PostgresUserRepository, RedisRateLimiter,
-    RedisSessionRepository,
+    PostgresAccountTokenRepository, PostgresDashboardRepository, PostgresGoalCheckinRepository,
+    PostgresGoalMilestoneRepository, PostgresGoalRepository, PostgresMilestoneRepository,
+    PostgresProgressSnapshotRepository, PostgresRateLimiter, PostgresSessionRepository,
+    PostgresSsoGroupRuleRepository, PostgresTaskCommentRepository, PostgresTaskRelationRepository,
+    PostgresTaskRepository, PostgresUserIdentityRepository, PostgresUserRepository,
+    RedisRateLimiter, RedisSessionRepository,
 };
 use std::sync::Arc;
 
@@ -292,6 +294,26 @@ async fn main() -> std::io::Result<()> {
     // milestones), so those handlers keep talking to the repository directly.
     let goal_service = web::Data::new(GoalService::new(
         Arc::new(PostgresGoalRepository::new(pool.clone())),
+        recomputation.clone(),
+        Arc::new(SystemClock),
+    ));
+    // Goal measure settings (roadmap 3.18 step 2, D24): the measure, start
+    // date and check-in cadence go through the service so the date rule and
+    // the numeric-to-yes/no guard live in one place; the write touches only
+    // the three settings columns.
+    let goal_measure_service = web::Data::new(GoalMeasureService::new(
+        Arc::new(PostgresGoalRepository::new(pool.clone())),
+        Arc::new(PostgresGoalCheckinRepository::new(pool.clone())),
+    ));
+    // Goal check-ins (roadmap 3.18 step 2, D24): recording, reading, editing
+    // and deleting measurements go through the service; like task comments it
+    // takes the snapshot trigger and the recompute — and never calls them (a
+    // check-in changes no status until 3.20), pinned by counting fakes.
+    let goal_checkin_service = web::Data::new(GoalCheckinService::new(
+        Arc::new(PostgresGoalRepository::new(pool.clone())),
+        Arc::new(PostgresGoalCheckinRepository::new(pool.clone())),
+        Arc::new(SystemClock),
+        status_snapshots.clone(),
         recomputation.clone(),
     ));
     // Task comments (roadmap 3.12, D20): create/read/edit/delete go through
@@ -591,6 +613,8 @@ async fn main() -> std::io::Result<()> {
             .app_data(task_service.clone())
             .app_data(milestone_service.clone())
             .app_data(goal_service.clone())
+            .app_data(goal_measure_service.clone())
+            .app_data(goal_checkin_service.clone())
             .app_data(task_comment_service.clone())
             .app_data(assignment_service.clone())
             .app_data(task_list_service.clone())
