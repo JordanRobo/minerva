@@ -1340,6 +1340,26 @@ snapshot and locks every write to it (409) until an Admin reopens it with a
 reason. The task-summed aggregates on goal responses (3.17, D23) become
 delivery progress, shown beside — not instead of — measured progress.
 
+Close-out storage (3.19 step 1, D24) keeps a closing as its own row in
+`goal_closures` — never as fields on the goal — freezing the outcome
+(achieved / not_achieved), the optional note, the closer and closing instant,
+the final measured value, the measure and dates as they stood at closing, and
+a delivery snapshot (the milestone and task counts of that moment), so later
+reporting can compare delivery with outcome. At most one closure per goal is
+*current* (never reopened); the partial unique index
+`(goal_id) WHERE reopened_at IS NULL` is the single arbiter, and a second
+current closure is the repository's typed `AlreadyClosed`. Reopening stamps
+who, when and why onto the current closure with one conditional
+`UPDATE ... WHERE reopened_at IS NULL RETURNING` and frees the slot; a goal
+without a current closure is the typed `NotClosed`. Accepted race window: a
+close is a check ("is the goal open?") followed by an insert, and two
+concurrent closes can pass the check together — the unique index turns the
+loser into `AlreadyClosed`, so the one-current-closure rule never depends on
+the check. Reopening has no such window: the conditional write is the whole
+reopen, so the racing second reopen loses the `WHERE` and is refused rather
+than re-stamping the record. Closures are not readable over HTTP yet (the
+endpoints land with 3.19 step 3).
+
 ### Goal↔milestone links
 
 Goals and milestones are related through the `goal_milestones` table (roadmap

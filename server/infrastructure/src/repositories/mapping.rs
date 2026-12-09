@@ -14,11 +14,12 @@ use uuid::Uuid;
 
 use application::ports::RepositoryError;
 use domain::{
-    AccountToken, AccountTokenId, AccountTokenKind, CheckinCadence, Goal, GoalCheckin,
-    GoalCheckinId, GoalId, GoalMeasure, Milestone, MilestoneId, NewSnapshot, ProgressSnapshot,
-    ProgressSnapshotId, ProgressTarget, Role, Session, SessionId, SnapshotReason, SsoGroupRule,
-    SsoGroupRuleId, Status, StatusSource, Task, TaskComment, TaskCommentId, TaskId, TaskRelation,
-    TaskRelationId, TaskRelationType, TaskStatus, User, UserId, UserIdentity, UserIdentityId,
+    AccountToken, AccountTokenId, AccountTokenKind, CheckinCadence, DeliverySnapshot, Goal,
+    GoalCheckin, GoalCheckinId, GoalClosure, GoalClosureId, GoalId, GoalMeasure, GoalOutcome,
+    GoalReopen, Milestone, MilestoneId, NewSnapshot, ProgressSnapshot, ProgressSnapshotId,
+    ProgressTarget, Role, Session, SessionId, SnapshotReason, SsoGroupRule, SsoGroupRuleId, Status,
+    StatusSource, Task, TaskComment, TaskCommentId, TaskId, TaskRelation, TaskRelationId,
+    TaskRelationType, TaskStatus, User, UserId, UserIdentity, UserIdentityId,
 };
 
 /// A row of the `goals` table: id, title, description, status,
@@ -254,6 +255,139 @@ pub fn goal_checkin_from_row(row: GoalCheckinRow) -> Result<GoalCheckin, Reposit
         entered_by: entered_by.map(UserId),
         created_at,
         updated_at,
+    })
+}
+
+/// The value stored in a `goal_closures.outcome` column (D24).
+pub fn outcome_to_db(outcome: GoalOutcome) -> &'static str {
+    match outcome {
+        GoalOutcome::Achieved => "achieved",
+        GoalOutcome::NotAchieved => "not_achieved",
+    }
+}
+
+/// The [`GoalOutcome`] stored in an outcome column. Unknown values are
+/// reported like [`status_from_db`]'s: the CHECK constraint should make them
+/// impossible.
+pub fn outcome_from_db(outcome: &str) -> Result<GoalOutcome, RepositoryError> {
+    match outcome {
+        "achieved" => Ok(GoalOutcome::Achieved),
+        "not_achieved" => Ok(GoalOutcome::NotAchieved),
+        other => Err(RepositoryError::Unexpected(format!(
+            "unknown closure outcome value {other:?} in database"
+        ))),
+    }
+}
+
+/// A row of the `goal_closures` table: id, goal_id, outcome, note,
+/// closed_by, closed_at, final_value, measure_kind, measure_unit,
+/// measure_start_value, measure_target_value, start_date, target_date,
+/// milestones_total, milestones_done, tasks_total, tasks_done, reopened_at,
+/// reopened_by, reopen_reason — in that order. `closed_by` and `reopened_by`
+/// are `None` when those people have since been deleted (ON DELETE SET
+/// NULL, like D17); the reopen fields are all `None` together while the
+/// closure is current (the table's CHECK, D24).
+#[allow(clippy::type_complexity)]
+pub type GoalClosureRow = (
+    Uuid,
+    Uuid,
+    String,
+    Option<String>,
+    Option<Uuid>,
+    DateTime<Utc>,
+    Option<f64>,
+    String,
+    Option<String>,
+    Option<f64>,
+    Option<f64>,
+    NaiveDate,
+    Option<NaiveDate>,
+    i32,
+    i32,
+    i32,
+    i32,
+    Option<DateTime<Utc>>,
+    Option<Uuid>,
+    Option<String>,
+);
+
+/// Build a [`GoalClosure`] from a `goal_closures` row. The frozen invariants
+/// were checked at write time (the table's CHECKs); a row that violates them
+/// is a data-integrity problem and is reported, never guessed at.
+#[allow(clippy::too_many_arguments)]
+pub fn goal_closure_from_row(row: GoalClosureRow) -> Result<GoalClosure, RepositoryError> {
+    let (
+        id,
+        goal_id,
+        outcome,
+        note,
+        closed_by,
+        closed_at,
+        final_value,
+        measure_kind,
+        measure_unit,
+        measure_start_value,
+        measure_target_value,
+        start_date,
+        target_date,
+        milestones_total,
+        milestones_done,
+        tasks_total,
+        tasks_done,
+        reopened_at,
+        reopened_by,
+        reopen_reason,
+    ) = row;
+    if let Some(value) = final_value
+        && !value.is_finite()
+    {
+        return Err(RepositoryError::Unexpected(
+            "frozen final value is not finite".to_owned(),
+        ));
+    }
+    let count = |value: i32| -> Result<u32, RepositoryError> {
+        u32::try_from(value).map_err(|_| {
+            RepositoryError::Unexpected("delivery count is negative in database".to_owned())
+        })
+    };
+    let delivery = DeliverySnapshot::new(
+        count(milestones_total)?,
+        count(milestones_done)?,
+        count(tasks_total)?,
+        count(tasks_done)?,
+    )
+    .map_err(|err| RepositoryError::Unexpected(err.to_string()))?;
+    let reopen = match (reopened_at, reopened_by, reopen_reason) {
+        (Some(reopened_at), by, Some(reason)) => Some(GoalReopen {
+            reopened_at,
+            reopened_by: by.map(UserId),
+            reason,
+        }),
+        (None, None, None) => None,
+        _ => {
+            return Err(RepositoryError::Unexpected(
+                "reopen row with when and why out of step".to_owned(),
+            ));
+        }
+    };
+    Ok(GoalClosure {
+        id: GoalClosureId(id),
+        goal_id: GoalId(goal_id),
+        outcome: outcome_from_db(&outcome)?,
+        note,
+        closed_by: closed_by.map(UserId),
+        closed_at,
+        final_value,
+        measure: measure_from_db(
+            &measure_kind,
+            measure_unit,
+            measure_start_value,
+            measure_target_value,
+        )?,
+        start_date,
+        target_date,
+        delivery,
+        reopen,
     })
 }
 

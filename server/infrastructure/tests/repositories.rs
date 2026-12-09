@@ -6,11 +6,11 @@
 use application::pagination::PageRequest;
 use application::ports::{
     AccessChange, DashboardEntityId, DashboardKind, DashboardRepository, GoalCheckinRepository,
-    GoalListFilter, GoalMilestoneRepository, GoalRepository, MeasureSettings, MilestoneListFilter,
-    MilestoneRepository, ProgressSnapshotRepository, RepositoryError, StatusCount, StatusRollup,
-    TaskCommentRepository, TaskCounts, TaskListFilter, TaskRelationCreateError,
-    TaskRelationRepository, TaskRepository, TimelineFilter, TrendRow, UserIdentityRepository,
-    UserRepository,
+    GoalClosureCreateError, GoalClosureRepository, GoalListFilter, GoalMilestoneRepository,
+    GoalReopenError, GoalRepository, MeasureSettings, MilestoneListFilter, MilestoneRepository,
+    ProgressSnapshotRepository, RepositoryError, StatusCount, StatusRollup, TaskCommentRepository,
+    TaskCounts, TaskListFilter, TaskRelationCreateError, TaskRelationRepository, TaskRepository,
+    TimelineFilter, TrendRow, UserIdentityRepository, UserRepository,
 };
 use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use diesel::connection::SimpleConnection;
@@ -19,10 +19,11 @@ use diesel::result::DatabaseErrorKind;
 use std::collections::{HashMap, HashSet};
 
 use domain::{
-    CheckinCadence, Goal, GoalCheckin, GoalCheckinId, GoalId, GoalMeasure, GoalMilestone,
-    Milestone, MilestoneId, NewSnapshot, ProgressSnapshotId, ProgressTarget, Role, SnapshotReason,
-    Status, StatusSource, Task, TaskComment, TaskCommentId, TaskId, TaskRelation, TaskRelationId,
-    TaskRelationType, TaskStatus, User, UserId, UserIdentity, UserSummary,
+    CheckinCadence, DeliverySnapshot, Goal, GoalCheckin, GoalCheckinId, GoalClosure, GoalClosureId,
+    GoalId, GoalMeasure, GoalMilestone, GoalOutcome, Milestone, MilestoneId, NewSnapshot,
+    ProgressSnapshotId, ProgressTarget, Role, SnapshotReason, Status, StatusSource, Task,
+    TaskComment, TaskCommentId, TaskId, TaskRelation, TaskRelationId, TaskRelationType, TaskStatus,
+    User, UserId, UserIdentity, UserSummary,
 };
 
 /// `Utc::now()` has nanosecond precision but Postgres `timestamptz` only
@@ -34,12 +35,13 @@ fn now() -> DateTime<Utc> {
 use infrastructure::db::PgPool;
 use infrastructure::repositories::mapping::{TaskRelationRow, task_relation_from_row};
 use infrastructure::repositories::{
-    PostgresDashboardRepository, PostgresGoalCheckinRepository, PostgresGoalMilestoneRepository,
-    PostgresGoalRepository, PostgresMilestoneRepository, PostgresProgressSnapshotRepository,
-    PostgresTaskCommentRepository, PostgresTaskRelationRepository, PostgresTaskRepository,
-    PostgresUserIdentityRepository, PostgresUserRepository,
+    PostgresDashboardRepository, PostgresGoalCheckinRepository, PostgresGoalClosureRepository,
+    PostgresGoalMilestoneRepository, PostgresGoalRepository, PostgresMilestoneRepository,
+    PostgresProgressSnapshotRepository, PostgresTaskCommentRepository,
+    PostgresTaskRelationRepository, PostgresTaskRepository, PostgresUserIdentityRepository,
+    PostgresUserRepository,
 };
-use infrastructure::schema::{goals, milestones, task_relations, tasks};
+use infrastructure::schema::{goal_closures, goals, milestones, task_relations, tasks};
 use uuid::Uuid;
 
 /// Set once the migrations have been applied by [`pool`], so the tests are
@@ -6376,4 +6378,547 @@ async fn goal_milestone_checkin_prompt_lives_on_the_link_row() {
     links.unlink(goal.id, milestone.id).await.unwrap();
     goals.delete(goal.id).await.unwrap();
     milestones.delete(milestone.id).await.unwrap();
+}
+
+// ---------------------------------------------------------------------------
+// Roadmap 3.19 (D24): goal close-out.
+// ---------------------------------------------------------------------------
+
+/// A closure with a numeric measure frozen at `closed_at`, deterministic id.
+fn closure_frozen(goal_id: GoalId, id: u128, closed_at: DateTime<Utc>) -> GoalClosure {
+    GoalClosure {
+        id: GoalClosureId(Uuid::from_u128(id)),
+        goal_id,
+        outcome: GoalOutcome::NotAchieved,
+        note: Some("recounted at term end".to_owned()),
+        closed_by: None,
+        closed_at,
+        final_value: Some(812.5),
+        measure: GoalMeasure::numeric("books", 0.0, 1000.0).unwrap(),
+        start_date: date(1, 1),
+        target_date: Some(date(6, 30)),
+        delivery: DeliverySnapshot::new(3, 2, 10, 7).unwrap(),
+        reopen: None,
+    }
+}
+
+async fn create_test_user(pool: &PgPool, name: &str) -> UserId {
+    let users = PostgresUserRepository::new(pool.clone());
+    let user = User {
+        id: UserId::new(),
+        email: format!("{name}-{}@example.com", Uuid::new_v4()),
+        password_hash: Some("not-a-real-hash".into()),
+        display_name: name.into(),
+        role: Role::Staff,
+        deactivated_at: None,
+        role_managed_by_sso: false,
+        sso_role_exempt: false,
+        created_at: now(),
+        updated_at: now(),
+    };
+    let id = user.id;
+    users.create(user).await.expect("create user");
+    id
+}
+
+fn delete_test_user(pool: &PgPool, id: UserId) {
+    let mut conn = pool.get().expect("pool connection");
+    diesel::delete(infrastructure::schema::users::table.find(id.0))
+        .execute(&mut *conn)
+        .expect("delete user");
+}
+
+#[tokio::test]
+async fn goal_closure_round_trips_its_frozen_fields_and_reopen_stamp() {
+    let Some(pool) = pool() else { return };
+    let goals = PostgresGoalRepository::new(pool.clone());
+    let closures = PostgresGoalClosureRepository::new(pool.clone());
+
+    let goal = test_goal();
+    goals.create(goal.clone()).await.unwrap();
+    let closer = create_test_user(&pool, "closer").await;
+    let reopener = create_test_user(&pool, "reopener").await;
+
+    // Numeric closure: every frozen field round-trips, final value included.
+    let closure = GoalClosure {
+        closed_by: Some(closer),
+        ..closure_frozen(goal.id, 101, at(2, 1))
+    };
+    let created = closures.create(closure.clone()).await.unwrap();
+    assert_eq!(created, closure);
+    let listed = closures.list_for_goal(goal.id).await.unwrap();
+    assert_eq!(listed, vec![closure.clone()]);
+
+    // Yes/no closure: no final value to freeze.
+    let other = test_goal();
+    goals.create(other.clone()).await.unwrap();
+    let yes_no = GoalClosure {
+        id: GoalClosureId(Uuid::from_u128(102)),
+        goal_id: other.id,
+        outcome: GoalOutcome::Achieved,
+        note: None,
+        closed_by: None,
+        closed_at: at(2, 1),
+        final_value: None,
+        measure: GoalMeasure::YesNo,
+        start_date: date(1, 1),
+        target_date: None,
+        delivery: DeliverySnapshot::new(0, 0, 0, 0).unwrap(),
+        reopen: None,
+    };
+    closures.create(yes_no.clone()).await.unwrap();
+    assert_eq!(
+        closures.list_for_goal(other.id).await.unwrap(),
+        vec![yes_no]
+    );
+
+    // The reopen stamps only the reopen fields; everything frozen stays.
+    let reopened = closures
+        .mark_reopened(goal.id, at(3, 1), Some(reopener), "data error".to_owned())
+        .await
+        .unwrap();
+    assert_eq!(reopened.closed_at, closure.closed_at);
+    assert_eq!(reopened.note, closure.note);
+    assert_eq!(reopened.final_value, closure.final_value);
+    assert_eq!(reopened.measure, closure.measure);
+    assert_eq!(reopened.delivery, closure.delivery);
+    let reopen = reopened.reopen.clone().expect("reopen is stamped");
+    assert_eq!(reopen.reopened_at, at(3, 1));
+    assert_eq!(reopen.reopened_by, Some(reopener));
+    assert_eq!(reopen.reason, "data error");
+
+    for g in [goal.id, other.id] {
+        goals.delete(g).await.unwrap();
+    }
+    delete_test_user(&pool, closer);
+    delete_test_user(&pool, reopener);
+}
+
+#[tokio::test]
+async fn a_second_current_closure_is_already_closed_until_reopened() {
+    let Some(pool) = pool() else { return };
+    let goals = PostgresGoalRepository::new(pool.clone());
+    let closures = PostgresGoalClosureRepository::new(pool.clone());
+    let goal = test_goal();
+    goals.create(goal.clone()).await.unwrap();
+
+    closures
+        .create(closure_frozen(goal.id, 201, at(1, 1)))
+        .await
+        .unwrap();
+    assert!(matches!(
+        closures
+            .create(closure_frozen(goal.id, 202, at(2, 1)))
+            .await,
+        Err(GoalClosureCreateError::AlreadyClosed)
+    ));
+
+    // Reopening frees the slot; history then holds both, newest first.
+    closures
+        .mark_reopened(goal.id, at(2, 2), None, "why".to_owned())
+        .await
+        .unwrap();
+    closures
+        .create(closure_frozen(goal.id, 202, at(2, 1)))
+        .await
+        .unwrap();
+    let history = closures.list_for_goal(goal.id).await.unwrap();
+    assert_eq!(history.len(), 2);
+    assert_eq!(history[0].id.0.as_u128(), 202);
+    assert_eq!(history[1].id.0.as_u128(), 201);
+
+    goals.delete(goal.id).await.unwrap();
+}
+
+#[tokio::test]
+async fn mark_reopened_needs_a_current_closure() {
+    let Some(pool) = pool() else { return };
+    let goals = PostgresGoalRepository::new(pool.clone());
+    let closures = PostgresGoalClosureRepository::new(pool.clone());
+    let goal = test_goal();
+    goals.create(goal.clone()).await.unwrap();
+
+    // Never closed.
+    assert!(matches!(
+        closures
+            .mark_reopened(goal.id, at(1, 1), None, "why".to_owned())
+            .await,
+        Err(GoalReopenError::NotClosed)
+    ));
+
+    // Closed, reopened once — a second reopen has no current row to stamp.
+    closures
+        .create(closure_frozen(goal.id, 301, at(1, 1)))
+        .await
+        .unwrap();
+    closures
+        .mark_reopened(goal.id, at(2, 1), None, "why".to_owned())
+        .await
+        .unwrap();
+    assert!(matches!(
+        closures
+            .mark_reopened(goal.id, at(3, 1), None, "why".to_owned())
+            .await,
+        Err(GoalReopenError::NotClosed)
+    ));
+
+    goals.delete(goal.id).await.unwrap();
+}
+
+#[tokio::test]
+async fn goal_closures_checks_mirror_the_domain() {
+    let Some(pool) = pool() else { return };
+    let mut conn = pool.get().expect("pool connection");
+
+    // A plain goal row for the foreign key (raw SQL, as in the other CHECK
+    // tests; its own measure columns keep the goals CHECK satisfied).
+    let goal_id = Uuid::new_v4();
+    diesel::sql_query(format!(
+        "INSERT INTO goals (id, title, status, status_source, created_at, updated_at, \
+         start_date, measure_kind) \
+         VALUES ('{goal_id}', 'Closure CHECK goal', 'on_track', 'computed', \
+         '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '2026-01-01', 'yes_no')"
+    ))
+    .execute(&mut *conn)
+    .unwrap();
+
+    let insert_closure = |conn: &mut diesel::PgConnection,
+                          id: Uuid,
+                          note: Option<&str>,
+                          kind: &str,
+                          unit: Option<&str>,
+                          start: Option<f64>,
+                          target: Option<f64>,
+                          ms_total: i64,
+                          ms_done: i64,
+                          reopened_at: Option<&str>,
+                          reopen_reason: Option<&str>|
+     -> Result<(), diesel::result::Error> {
+        let text = |value: Option<&str>| match value {
+            Some(v) => format!("'{v}'"),
+            None => "NULL".to_owned(),
+        };
+        let number = |value: Option<f64>| match value {
+            Some(v) => v.to_string(),
+            None => "NULL".to_owned(),
+        };
+        diesel::sql_query(format!(
+            "INSERT INTO goal_closures (id, goal_id, outcome, note, closed_at, measure_kind, \
+             measure_unit, measure_start_value, measure_target_value, start_date, \
+             milestones_total, milestones_done, tasks_total, tasks_done, reopened_at, \
+             reopen_reason) \
+             VALUES ('{id}', '{goal_id}', 'achieved', {}, '2026-01-01T00:00:00Z', '{}', \
+             {}, {}, {}, '2026-01-01', {ms_total}, {ms_done}, 0, 0, {}, {})",
+            text(note),
+            kind,
+            text(unit),
+            number(start),
+            number(target),
+            text(reopened_at),
+            text(reopen_reason),
+        ))
+        .execute(conn)
+        .map(|_| ())
+    };
+    let assert_check_violation = |result: Result<(), diesel::result::Error>, case: &str| {
+        assert!(
+            matches!(
+                result,
+                Err(diesel::result::Error::DatabaseError(
+                    DatabaseErrorKind::CheckViolation,
+                    _
+                ))
+            ),
+            "{case} should be rejected by a goal_closures CHECK"
+        );
+    };
+
+    assert_check_violation(
+        insert_closure(
+            &mut conn,
+            Uuid::new_v4(),
+            Some(&"a".repeat(2001)),
+            "yes_no",
+            None,
+            None,
+            None,
+            0,
+            0,
+            None,
+            None,
+        ),
+        "a 2001-character note",
+    );
+    assert_check_violation(
+        insert_closure(
+            &mut conn,
+            Uuid::new_v4(),
+            Some("   "),
+            "yes_no",
+            None,
+            None,
+            None,
+            0,
+            0,
+            None,
+            None,
+        ),
+        "a blank-after-trim note",
+    );
+    assert_check_violation(
+        insert_closure(
+            &mut conn,
+            Uuid::new_v4(),
+            None,
+            "numeric",
+            Some("books"),
+            Some(5.0),
+            Some(5.0),
+            0,
+            0,
+            None,
+            None,
+        ),
+        "a numeric snapshot with start equal to target",
+    );
+    assert_check_violation(
+        insert_closure(
+            &mut conn,
+            Uuid::new_v4(),
+            None,
+            "yes_no",
+            Some("books"),
+            None,
+            None,
+            0,
+            0,
+            None,
+            None,
+        ),
+        "a yes_no snapshot carrying values",
+    );
+    assert_check_violation(
+        insert_closure(
+            &mut conn,
+            Uuid::new_v4(),
+            None,
+            "yes_no",
+            None,
+            None,
+            None,
+            2,
+            3,
+            None,
+            None,
+        ),
+        "milestones done above total",
+    );
+    assert_check_violation(
+        insert_closure(
+            &mut conn,
+            Uuid::new_v4(),
+            None,
+            "yes_no",
+            None,
+            None,
+            None,
+            0,
+            0,
+            None,
+            Some("why"),
+        ),
+        "a reason without a reopened_at",
+    );
+    assert_check_violation(
+        insert_closure(
+            &mut conn,
+            Uuid::new_v4(),
+            None,
+            "yes_no",
+            None,
+            None,
+            None,
+            0,
+            0,
+            Some("2026-02-01T00:00:00Z"),
+            None,
+        ),
+        "a reopened_at without a reason",
+    );
+
+    // Accepted: the note at exactly the limit, padded whitespace trimmed.
+    let ok = Uuid::new_v4();
+    insert_closure(
+        &mut conn,
+        ok,
+        Some(&format!(" {} ", "a".repeat(2000))),
+        "yes_no",
+        None,
+        None,
+        None,
+        3,
+        2,
+        None,
+        None,
+    )
+    .expect("a padded 2000-character note must be accepted");
+    diesel::sql_query(format!("DELETE FROM goal_closures WHERE id = '{ok}'"))
+        .execute(&mut *conn)
+        .unwrap();
+    diesel::sql_query(format!("DELETE FROM goals WHERE id = '{goal_id}'"))
+        .execute(&mut *conn)
+        .unwrap();
+}
+
+#[tokio::test]
+async fn deleting_the_goal_cascades_closures_and_deleting_a_user_unattributes_them() {
+    let Some(pool) = pool() else { return };
+    let goals = PostgresGoalRepository::new(pool.clone());
+    let closures = PostgresGoalClosureRepository::new(pool.clone());
+
+    let user = create_test_user(&pool, "both-roles").await;
+
+    // Cascades: deleting the goal via SQL takes its closures with it.
+    let goal = test_goal();
+    goals.create(goal.clone()).await.unwrap();
+    closures
+        .create(closure_frozen(goal.id, 401, at(1, 1)))
+        .await
+        .unwrap();
+    {
+        let mut conn = pool.get().expect("pool connection");
+        diesel::sql_query(format!("DELETE FROM goals WHERE id = '{}'", goal.id.0))
+            .execute(&mut *conn)
+            .unwrap();
+        // Counted per goal: other tests run in parallel on the same table.
+        let left: i64 = goal_closures::table
+            .filter(goal_closures::goal_id.eq(goal.id.0))
+            .count()
+            .get_result(&mut *conn)
+            .expect("count");
+        assert_eq!(left, 0);
+    }
+
+    // SET NULL: deleting the user leaves the closure, unattributed.
+    let goal = test_goal();
+    goals.create(goal.clone()).await.unwrap();
+    let closure = GoalClosure {
+        closed_by: Some(user),
+        ..closure_frozen(goal.id, 403, at(1, 1))
+    };
+    closures.create(closure).await.unwrap();
+    closures
+        .mark_reopened(goal.id, at(2, 1), Some(user), "why".to_owned())
+        .await
+        .unwrap();
+    delete_test_user(&pool, user);
+    let stored = closures
+        .list_for_goal(goal.id)
+        .await
+        .unwrap()
+        .into_iter()
+        .next()
+        .expect("closure survives");
+    assert_eq!(stored.closed_by, None);
+    assert_eq!(stored.reopen.expect("reopen survives").reopened_by, None);
+
+    goals.delete(goal.id).await.unwrap();
+}
+
+#[tokio::test]
+async fn the_batch_reads_report_current_closures_in_one_call() {
+    let Some(pool) = pool() else { return };
+    let goals = PostgresGoalRepository::new(pool.clone());
+    let closures = PostgresGoalClosureRepository::new(pool.clone());
+
+    let closed = test_goal();
+    let reopened = test_goal();
+    let never = test_goal();
+    for goal in [&closed, &reopened, &never] {
+        goals.create(goal.clone()).await.unwrap();
+    }
+    closures
+        .create(closure_frozen(closed.id, 501, at(1, 1)))
+        .await
+        .unwrap();
+    closures
+        .create(closure_frozen(reopened.id, 502, at(1, 1)))
+        .await
+        .unwrap();
+    closures
+        .mark_reopened(reopened.id, at(2, 1), None, "why".to_owned())
+        .await
+        .unwrap();
+
+    let current = closures
+        .current_for_goals(&[closed.id, reopened.id, never.id, GoalId::new()])
+        .await
+        .unwrap();
+    assert_eq!(
+        current.keys().copied().collect::<HashSet<_>>(),
+        HashSet::from([closed.id])
+    );
+    assert_eq!(
+        closures
+            .closed_goal_ids(&[closed.id, reopened.id, never.id, GoalId::new()])
+            .await
+            .unwrap(),
+        HashSet::from([closed.id])
+    );
+    assert!(closures.is_closed(closed.id).await.unwrap());
+    assert!(!closures.is_closed(reopened.id).await.unwrap());
+
+    // Empty inputs answer empty.
+    assert!(closures.current_for_goals(&[]).await.unwrap().is_empty());
+    assert!(closures.closed_goal_ids(&[]).await.unwrap().is_empty());
+
+    for goal in [closed.id, reopened.id, never.id] {
+        goals.delete(goal).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn the_closure_history_is_newest_first_with_an_id_tie_break() {
+    let Some(pool) = pool() else { return };
+    let goals = PostgresGoalRepository::new(pool.clone());
+    let closures = PostgresGoalClosureRepository::new(pool.clone());
+
+    let goal = test_goal();
+    goals.create(goal.clone()).await.unwrap();
+    closures
+        .create(closure_frozen(goal.id, 601, at(1, 1)))
+        .await
+        .unwrap();
+    closures
+        .mark_reopened(goal.id, at(2, 1), None, "why".to_owned())
+        .await
+        .unwrap();
+    // Two closures sharing closed_at tie-break on id DESC.
+    closures
+        .create(closure_frozen(goal.id, 607, at(3, 1)))
+        .await
+        .unwrap();
+    closures
+        .mark_reopened(goal.id, at(4, 1), None, "why".to_owned())
+        .await
+        .unwrap();
+    closures
+        .create(closure_frozen(goal.id, 609, at(3, 1)))
+        .await
+        .unwrap();
+
+    let history = closures.list_for_goal(goal.id).await.unwrap();
+    let order: Vec<u128> = history.iter().map(|c| c.id.0.as_u128()).collect();
+    assert_eq!(order, vec![609, 607, 601]);
+
+    // An unknown goal has no history, and that is not an error.
+    assert!(
+        closures
+            .list_for_goal(GoalId::new())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    goals.delete(goal.id).await.unwrap();
 }

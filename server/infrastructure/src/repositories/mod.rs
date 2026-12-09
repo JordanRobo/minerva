@@ -19,6 +19,7 @@
 pub mod account_token_repository;
 pub mod dashboard_repository;
 pub mod goal_checkin_repository;
+pub mod goal_closure_repository;
 pub mod goal_milestone_repository;
 pub mod goal_repository;
 pub mod mapping;
@@ -38,6 +39,7 @@ pub mod user_repository;
 pub use account_token_repository::PostgresAccountTokenRepository;
 pub use dashboard_repository::PostgresDashboardRepository;
 pub use goal_checkin_repository::PostgresGoalCheckinRepository;
+pub use goal_closure_repository::PostgresGoalClosureRepository;
 pub use goal_milestone_repository::PostgresGoalMilestoneRepository;
 pub use goal_repository::PostgresGoalRepository;
 pub use milestone_repository::PostgresMilestoneRepository;

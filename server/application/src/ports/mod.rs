@@ -11,6 +11,7 @@ pub mod account_token_repository;
 pub mod clock;
 pub mod dashboard_repository;
 pub mod goal_checkin_repository;
+pub mod goal_closure_repository;
 pub mod goal_milestone_repository;
 pub mod goal_repository;
 pub mod milestone_repository;
@@ -37,6 +38,7 @@ pub use dashboard_repository::{
     StatusRollup, TimelineData, TimelineFilter, TimelineGoal, TimelineMilestone, TrendRow,
 };
 pub use goal_checkin_repository::GoalCheckinRepository;
+pub use goal_closure_repository::{GoalClosureCreateError, GoalClosureRepository, GoalReopenError};
 pub use goal_milestone_repository::{GoalMilestoneRepository, LinkedGoal, LinkedMilestone};
 pub use goal_repository::{GoalListFilter, GoalRepository, MeasureSettings};
 pub use milestone_repository::{MilestoneListFilter, MilestoneRepository};
