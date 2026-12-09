@@ -64,7 +64,7 @@ Rules to preserve when adding code:
 
 ## Roadmap
 
-`docs/roadmap.md` is the project checklist and the source of truth for scope. Tick an item when a change completes it, and do not build anything that is not in the roadmap — including its Future releases / Out of scope sections — without asking first.
+`docs/roadmap.md` is the project checklist and the source of truth for scope. Tick an item when a change completes it, and do not build anything that is not in the roadmap — including its Future releases / Out of scope sections — without asking first. Project-level Claude Code sub-agents live in `.claude/agents/`; for multi-layer work delegate in order backend → frontend → qa → docs → reviewer.
 
 ### Docker build notes
 
