@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use domain::{Goal, GoalId, Milestone, MilestoneId, Status};
 
+use crate::goal_lock::{GoalLock, GoalLockError};
 use crate::ports::{
     GoalRepository, MilestoneRepository, RepositoryError, StatusChangeTarget, StatusSnapshotTrigger,
 };
@@ -25,6 +26,10 @@ use crate::status_computation::StatusRecomputation;
 pub enum StatusOverrideError {
     /// No goal or milestone with the given id exists.
     NotFound,
+    /// The goal is closed (D24, roadmap 3.19 step 2): its override stays as
+    /// it was until an Admin reopens it. Milestone overrides are never
+    /// locked.
+    GoalClosed,
     /// The repository failed.
     Repository(RepositoryError),
 }
@@ -33,6 +38,7 @@ impl std::fmt::Display for StatusOverrideError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             StatusOverrideError::NotFound => write!(f, "requested resource was not found"),
+            StatusOverrideError::GoalClosed => write!(f, "the goal is closed"),
             StatusOverrideError::Repository(err) => write!(f, "{err}"),
         }
     }
@@ -48,6 +54,8 @@ pub struct StatusOverrideService {
     milestones: Arc<dyn MilestoneRepository>,
     snapshots: Arc<dyn StatusSnapshotTrigger>,
     computation: Arc<dyn StatusRecomputation>,
+    /// Refuses goal-override writes to a closed goal (D24, 3.19 step 2).
+    lock: Arc<GoalLock>,
 }
 
 impl StatusOverrideService {
@@ -56,12 +64,14 @@ impl StatusOverrideService {
         milestones: Arc<dyn MilestoneRepository>,
         snapshots: Arc<dyn StatusSnapshotTrigger>,
         computation: Arc<dyn StatusRecomputation>,
+        lock: Arc<GoalLock>,
     ) -> Self {
         Self {
             goals,
             milestones,
             snapshots,
             computation,
+            lock,
         }
     }
 
@@ -108,6 +118,12 @@ impl StatusOverrideService {
         status: Option<Status>,
     ) -> Result<Goal, StatusOverrideError> {
         let mut goal = self.find_goal(id).await?;
+        // The closed-goal lock (3.19 step 2): before the no-op check, so
+        // even a repeat override on a closed goal is refused.
+        self.lock.ensure_open(id).await.map_err(|err| match err {
+            GoalLockError::Closed => StatusOverrideError::GoalClosed,
+            GoalLockError::Repository(err) => StatusOverrideError::Repository(err),
+        })?;
         if goal.status_override == status {
             // Idempotent no-op: nothing is written, so no snapshot is taken.
             return Ok(goal);
@@ -200,6 +216,13 @@ mod tests {
     use crate::status_computation::fakes::{RecomputeCall, RecordingRecomputation};
 
     use super::*;
+
+    /// A lock over an empty closure store: nothing is closed here.
+    fn open_goal_lock() -> Arc<GoalLock> {
+        Arc::new(GoalLock::new(Arc::new(
+            crate::ports::goal_closure_repository::fakes::InMemoryGoalClosureRepository::new(),
+        )))
+    }
 
     fn test_goal(status: Status) -> Goal {
         let now = Utc::now();
@@ -587,6 +610,7 @@ mod tests {
             milestones,
             snapshots.clone(),
             computation.clone(),
+            open_goal_lock(),
         );
         (goals, snapshots, computation, service)
     }
@@ -606,6 +630,7 @@ mod tests {
             milestones.clone(),
             snapshots.clone(),
             computation.clone(),
+            open_goal_lock(),
         );
         (milestones, snapshots, computation, service)
     }
@@ -899,6 +924,7 @@ mod tests {
             milestones.clone(),
             snapshots.clone(),
             computation,
+            open_goal_lock(),
         );
         let goal = test_goal(Status::OnTrack);
         goals.create(goal.clone()).await.unwrap();

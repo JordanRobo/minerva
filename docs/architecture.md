@@ -1360,6 +1360,34 @@ reopen, so the racing second reopen loses the `WHERE` and is refused rather
 than re-stamping the record. Closures are not readable over HTTP yet (the
 endpoints land with 3.19 step 3).
 
+The close/reopen service and the write lock (3.19 step 2) keep the rules
+outside the handlers. `GoalClosureService::close` reads live data at the
+moment of closing: the frozen final value is the latest check-in's and only
+for a numeric measure (a yes/no or unmeasured goal issues no check-in query
+at all), and the delivery snapshot costs exactly two lookups — the goal's
+linked milestone ids, then one task-count query over them. The service
+deliberately holds no milestone repository: `milestones_total` is the
+*linked* count, the same number the 3.17 rollups read, and the one deviation
+from a literal "count of milestones" reading. `reopen` stamps through the
+conditional writer and then recomputes the goal best-effort — a failed
+recompute only warns, the reopen stands and the sweeps heal. `GoalLock` sits
+in front of every goal write surface — goal update and delete, owner
+set/clear, goal status override, measure settings, check-in create/update/
+delete, milestone link/unlink and the check-in prompt — answering its typed
+`GoalClosed` (409 `goal_closed` over HTTP) before any store call, validation
+or idempotent path. Reads are never locked, goal create is never locked, and
+milestones are never locked: closing a goal freezes the goal row, its
+check-ins and its links, not the milestones' own lives. Closed goals also
+drop out of the automatic refresh — `recompute_goals` (the single funnel for
+every post-write recompute, the goal rollup for milestones and the hourly
+sweep alike) and the daily snapshot sweep each ask `closed_goal_ids` once per
+batch and skip the closed ones, so a closed goal's stored status and snapshot
+history stay frozen while its linked milestones keep computing. Related
+root-cause fix: a recompute write that loses its row to a concurrent delete
+mid-sweep is now a per-row skip, not a sweep-aborting error — the recompute
+error contract always promised unknown ids are skipped, and the write path
+now holds that line too.
+
 ### Goal↔milestone links
 
 Goals and milestones are related through the `goal_milestones` table (roadmap

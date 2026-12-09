@@ -11,10 +11,14 @@ pub mod authz;
 pub mod bootstrap;
 pub mod dashboard;
 pub mod goal_checkins;
+pub mod goal_closure;
 pub mod goal_list;
+pub mod goal_lock;
 pub mod goal_measure;
 pub mod goal_milestone_links;
 pub mod goal_service;
+#[cfg(test)]
+mod goal_write_lock_tests;
 pub mod milestone_list;
 pub mod milestone_service;
 pub mod oidc_login;

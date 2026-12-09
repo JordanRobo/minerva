@@ -17,8 +17,8 @@ use std::sync::Arc;
 use domain::{Goal, GoalId, MilestoneId, MilestoneProgress, compute_milestone_status};
 
 use crate::ports::{
-    Clock, GoalMilestoneRepository, GoalRepository, MilestoneRepository, RepositoryError,
-    TaskRepository,
+    Clock, GoalClosureRepository, GoalMilestoneRepository, GoalRepository, MilestoneRepository,
+    RepositoryError, TaskRepository,
 };
 
 /// The recompute capability the mutation services call after a write
@@ -98,6 +98,9 @@ pub struct StatusComputationService {
     milestones: Arc<dyn MilestoneRepository>,
     goal_milestones: Arc<dyn GoalMilestoneRepository>,
     tasks: Arc<dyn TaskRepository>,
+    /// Tells which goals are closed (D24): closed goals are skipped by every
+    /// goal recompute (roadmap 3.19 step 2).
+    closures: Arc<dyn GoalClosureRepository>,
     clock: Arc<dyn Clock>,
 }
 
@@ -107,6 +110,7 @@ impl StatusComputationService {
         milestones: Arc<dyn MilestoneRepository>,
         goal_milestones: Arc<dyn GoalMilestoneRepository>,
         tasks: Arc<dyn TaskRepository>,
+        closures: Arc<dyn GoalClosureRepository>,
         clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
@@ -114,6 +118,7 @@ impl StatusComputationService {
             milestones,
             goal_milestones,
             tasks,
+            closures,
             clock,
         }
     }
@@ -152,12 +157,17 @@ impl StatusComputationService {
             };
             let computed = compute_milestone_status(&progress, today);
             // The writer no-ops when the value is unchanged and reports it.
-            if self
+            // A row deleted between the fetch and the write is skipped, not
+            // an error (the error contract): one departing row must never
+            // abort the whole sweep.
+            match self
                 .milestones
                 .set_automatic_status(milestone.id, computed, now)
-                .await?
+                .await
             {
-                changed += 1;
+                Ok(true) => changed += 1,
+                Ok(false) | Err(RepositoryError::NotFound) => {}
+                Err(err) => return Err(err.into()),
             }
         }
         Ok(changed)
@@ -170,8 +180,19 @@ impl StatusComputationService {
         &self,
         goal_ids: &[GoalId],
     ) -> Result<usize, StatusComputationError> {
+        // Closed goals drop out with ONE batch lookup (D24, roadmap 3.19
+        // step 2): their stored automatic status stays exactly as at
+        // closing, and no milestone change reaches them.
+        let closed = if goal_ids.is_empty() {
+            Default::default()
+        } else {
+            self.closures.closed_goal_ids(goal_ids).await?
+        };
         let mut changed = 0usize;
         for &goal_id in goal_ids {
+            if closed.contains(&goal_id) {
+                continue;
+            }
             let Some(goal) = self.goals.find_by_id(goal_id).await? else {
                 continue;
             };
@@ -228,8 +249,14 @@ impl StatusComputationService {
         // The rollup runs on effective statuses: an overridden milestone
         // counts as its override (D19).
         let computed = goal.compute_status_from_milestones(&milestones);
-        // The writer no-ops when the value is unchanged and reports it.
-        Ok(self.goals.set_automatic_status(goal.id, computed).await?)
+        // The writer no-ops when the value is unchanged and reports it; a
+        // goal deleted between the fetch and the write is skipped, not an
+        // error (the error contract), so the sweep continues.
+        match self.goals.set_automatic_status(goal.id, computed).await {
+            Ok(changed) => Ok(changed),
+            Err(RepositoryError::NotFound) => Ok(false),
+            Err(err) => Err(err.into()),
+        }
     }
 }
 
@@ -409,10 +436,12 @@ mod tests {
 
     use chrono::{DateTime, NaiveDate, Utc};
     use domain::{
-        CheckinCadence, Goal, GoalMeasure, Milestone, Status, Task, TaskId, TaskStatus, UserId,
+        CheckinCadence, DeliverySnapshot, Goal, GoalClosure, GoalClosureId, GoalMeasure,
+        GoalOutcome, Milestone, Status, Task, TaskId, TaskStatus, UserId,
     };
 
     use crate::pagination::{Page, PageRequest};
+    use crate::ports::goal_closure_repository::fakes::InMemoryGoalClosureRepository;
     use crate::ports::goal_repository::fakes::InMemoryGoalRepository;
     use crate::ports::milestone_repository::fakes::InMemoryMilestoneRepository;
     use crate::ports::task_repository::fakes::InMemoryTaskRepository;
@@ -518,6 +547,85 @@ mod tests {
             page: &PageRequest,
         ) -> Result<Page<Task>, RepositoryError> {
             self.inner.list_page(filter, page).await
+        }
+    }
+
+    /// Wraps the canonical closure fake, counting `closed_goal_ids` calls so
+    /// a test can pin one batch lookup per recompute — and none at all for
+    /// an empty batch.
+    #[derive(Default)]
+    struct CountingClosures {
+        inner: InMemoryGoalClosureRepository,
+        closed_calls: AtomicUsize,
+    }
+
+    impl CountingClosures {
+        fn closed_calls(&self) -> usize {
+            self.closed_calls.load(Ordering::Relaxed)
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl GoalClosureRepository for CountingClosures {
+        async fn create(
+            &self,
+            closure: GoalClosure,
+        ) -> Result<GoalClosure, crate::ports::GoalClosureCreateError> {
+            self.inner.create(closure).await
+        }
+
+        async fn mark_reopened(
+            &self,
+            goal_id: GoalId,
+            reopened_at: DateTime<Utc>,
+            reopened_by: Option<UserId>,
+            reason: String,
+        ) -> Result<GoalClosure, crate::ports::GoalReopenError> {
+            self.inner
+                .mark_reopened(goal_id, reopened_at, reopened_by, reason)
+                .await
+        }
+
+        async fn current_for_goals(
+            &self,
+            goal_ids: &[GoalId],
+        ) -> Result<HashMap<GoalId, GoalClosure>, RepositoryError> {
+            self.inner.current_for_goals(goal_ids).await
+        }
+
+        async fn closed_goal_ids(
+            &self,
+            goal_ids: &[GoalId],
+        ) -> Result<HashSet<GoalId>, RepositoryError> {
+            self.closed_calls.fetch_add(1, Ordering::Relaxed);
+            self.inner.closed_goal_ids(goal_ids).await
+        }
+
+        async fn list_for_goal(
+            &self,
+            goal_id: GoalId,
+        ) -> Result<Vec<GoalClosure>, RepositoryError> {
+            self.inner.list_for_goal(goal_id).await
+        }
+    }
+
+    /// A current Achieved closure, written straight to the store: seeding is
+    /// the closure service's own test, here the rollup only sees a closed
+    /// goal.
+    fn current_closure(goal_id: GoalId, closed_at: DateTime<Utc>) -> GoalClosure {
+        GoalClosure {
+            id: GoalClosureId(uuid::Uuid::new_v4()),
+            goal_id,
+            outcome: GoalOutcome::Achieved,
+            note: None,
+            closed_by: None,
+            closed_at,
+            final_value: None,
+            measure: GoalMeasure::YesNo,
+            start_date: day(1, 1),
+            target_date: None,
+            delivery: DeliverySnapshot::new(0, 0, 0, 0).unwrap(),
+            reopen: None,
         }
     }
 
@@ -748,6 +856,7 @@ mod tests {
         milestones: Arc<InMemoryMilestoneRepository>,
         goal_milestones: Arc<InMemoryGoalMilestoneRepository>,
         tasks: Arc<CountingTaskRepository>,
+        closures: Arc<CountingClosures>,
         service: StatusComputationService,
     }
 
@@ -759,11 +868,13 @@ mod tests {
             milestones.clone(),
         ));
         let tasks = Arc::new(CountingTaskRepository::new());
+        let closures = Arc::new(CountingClosures::default());
         let service = StatusComputationService::new(
             goals.clone(),
             milestones.clone(),
             goal_milestones.clone(),
             tasks.clone(),
+            closures.clone(),
             Arc::new(FixedClock(today)),
         );
         Setup {
@@ -771,6 +882,7 @@ mod tests {
             milestones,
             goal_milestones,
             tasks,
+            closures,
             service,
         }
     }
@@ -1017,5 +1129,58 @@ mod tests {
         assert_eq!(counts.milestones, 0);
         assert_eq!(counts.goals, 0);
         assert_eq!(setup.tasks.count_calls(), 1 + 2);
+    }
+
+    #[tokio::test]
+    async fn the_goal_rollup_skips_closed_goals_and_asks_the_closure_store_once() {
+        // D24 (roadmap 3.19 step 2): a closed goal keeps its stored status;
+        // no milestone change reaches it.
+        let setup = setup(day(1, 16));
+        let open = goal(Status::OnTrack, None);
+        setup.goals.create(open.clone()).await.unwrap();
+        let open_milestone = milestone(day(1, 1), None, Status::Complete, None);
+        setup
+            .milestones
+            .create(open_milestone.clone())
+            .await
+            .unwrap();
+        setup.goal_milestones.link_pair(open.id, open_milestone.id);
+
+        let closed = goal(Status::OnTrack, None);
+        setup.goals.create(closed.clone()).await.unwrap();
+        let closed_milestone = milestone(day(1, 1), None, Status::Complete, None);
+        setup
+            .milestones
+            .create(closed_milestone.clone())
+            .await
+            .unwrap();
+        setup
+            .goal_milestones
+            .link_pair(closed.id, closed_milestone.id);
+        setup
+            .closures
+            .create(current_closure(closed.id, at(day(1, 15))))
+            .await
+            .unwrap();
+
+        // An empty batch never reaches the closure store.
+        assert_eq!(setup.service.recompute_goals(&[]).await.unwrap(), 0);
+        assert_eq!(setup.closures.closed_calls(), 0);
+
+        // One batch: the open goal rolls up, the closed one is untouched,
+        // the unknown id is skipped — and the store is asked exactly once.
+        let changed = setup
+            .service
+            .recompute_goals(&[open.id, closed.id, GoalId::new()])
+            .await
+            .unwrap();
+        assert_eq!(changed, 1);
+        assert_eq!(setup.closures.closed_calls(), 1);
+
+        let rolled = setup.goals.find_by_id(open.id).await.unwrap().unwrap();
+        assert_eq!(rolled.status, Status::Complete);
+        let frozen = setup.goals.find_by_id(closed.id).await.unwrap().unwrap();
+        assert_eq!(frozen.status, Status::OnTrack);
+        assert_eq!(frozen.updated_at, at(day(1, 1)), "the skip writes nothing");
     }
 }

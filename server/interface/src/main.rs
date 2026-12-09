@@ -91,7 +91,9 @@ use application::auth::provider::{AuthProviders, RedirectProvider};
 use application::bootstrap::{BootstrapAdmin, BootstrapOutcome, bootstrap_admin};
 use application::dashboard::DashboardService;
 use application::goal_checkins::GoalCheckinService;
+use application::goal_closure::GoalClosureService;
 use application::goal_list::GoalListService;
+use application::goal_lock::GoalLock;
 use application::goal_measure::GoalMeasureService;
 use application::goal_milestone_links::GoalMilestoneLinkService;
 use application::goal_service::GoalService;
@@ -124,11 +126,11 @@ use infrastructure::migrations::run_migrations;
 use infrastructure::oidc::{OidcConfig, OpenIdConnectProvider};
 use infrastructure::repositories::{
     PostgresAccountTokenRepository, PostgresDashboardRepository, PostgresGoalCheckinRepository,
-    PostgresGoalMilestoneRepository, PostgresGoalRepository, PostgresMilestoneRepository,
-    PostgresProgressSnapshotRepository, PostgresRateLimiter, PostgresSessionRepository,
-    PostgresSsoGroupRuleRepository, PostgresTaskCommentRepository, PostgresTaskRelationRepository,
-    PostgresTaskRepository, PostgresUserIdentityRepository, PostgresUserRepository,
-    RedisRateLimiter, RedisSessionRepository,
+    PostgresGoalClosureRepository, PostgresGoalMilestoneRepository, PostgresGoalRepository,
+    PostgresMilestoneRepository, PostgresProgressSnapshotRepository, PostgresRateLimiter,
+    PostgresSessionRepository, PostgresSsoGroupRuleRepository, PostgresTaskCommentRepository,
+    PostgresTaskRelationRepository, PostgresTaskRepository, PostgresUserIdentityRepository,
+    PostgresUserRepository, RedisRateLimiter, RedisSessionRepository,
 };
 use std::sync::Arc;
 
@@ -202,11 +204,17 @@ async fn main() -> std::io::Result<()> {
     // recomputes best-effort after each write (roadmap 3.13, step 4). Like
     // the status-override service it takes ports, over its own repository
     // instances on the shared pool.
+    // The closed-goal lock (roadmap 3.19 step 2, D24): one helper every goal
+    // write surface asks before touching anything, over the closure store.
+    let goal_lock = Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+        pool.clone(),
+    ))));
     let status_computation = Arc::new(StatusComputationService::new(
         Arc::new(PostgresGoalRepository::new(pool.clone())),
         Arc::new(PostgresMilestoneRepository::new(pool.clone())),
         Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
         Arc::new(PostgresTaskRepository::new(pool.clone())),
+        Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
         Arc::new(SystemClock),
     ));
     let recomputation: Arc<dyn StatusRecomputation> = status_computation.clone();
@@ -223,6 +231,7 @@ async fn main() -> std::io::Result<()> {
         Arc::new(PostgresTaskRepository::new(pool.clone())),
         Arc::new(PostgresProgressSnapshotRepository::new(pool.clone())),
         recomputation.clone(),
+        Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
         Arc::new(SystemClock),
     ));
     let status_snapshots: Arc<dyn StatusSnapshotTrigger> = Arc::new(
@@ -250,6 +259,7 @@ async fn main() -> std::io::Result<()> {
         Arc::new(PostgresMilestoneRepository::new(pool.clone())),
         status_snapshots.clone(),
         recomputation.clone(),
+        goal_lock.clone(),
     ));
     // Goal–milestone linkage (roadmap 3.4): link/unlink/list go through the
     // service so the existence and idempotency rules live in one place. Like
@@ -260,6 +270,7 @@ async fn main() -> std::io::Result<()> {
         Arc::new(PostgresMilestoneRepository::new(pool.clone())),
         Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
         recomputation.clone(),
+        goal_lock.clone(),
     ));
     // Task relations (roadmap 3.6, D4): create/delete/list go through the
     // service so the existence checks and canonicalisation live in one place.
@@ -293,12 +304,13 @@ async fn main() -> std::io::Result<()> {
         Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
         recomputation.clone(),
     ));
-    // Goal create: computes the goal's initial status. Goal update and delete
-    // are not triggers (a goal's status depends only on its linked
-    // milestones), so those handlers keep talking to the repository directly.
+    // Goal create/update/delete: create computes the goal's initial status;
+    // update and delete run the closed-goal lock first (roadmap 3.19, D24),
+    // so those handlers go through the service too.
     let goal_service = web::Data::new(GoalService::new(
         Arc::new(PostgresGoalRepository::new(pool.clone())),
         recomputation.clone(),
+        goal_lock.clone(),
         Arc::new(SystemClock),
     ));
     // Goal measure settings (roadmap 3.18 step 2, D24): the measure, start
@@ -308,6 +320,7 @@ async fn main() -> std::io::Result<()> {
     let goal_measure_service = web::Data::new(GoalMeasureService::new(
         Arc::new(PostgresGoalRepository::new(pool.clone())),
         Arc::new(PostgresGoalCheckinRepository::new(pool.clone())),
+        goal_lock.clone(),
     ));
     // Goal check-ins (roadmap 3.18 step 2, D24): recording, reading, editing
     // and deleting measurements go through the service; like task comments it
@@ -319,6 +332,21 @@ async fn main() -> std::io::Result<()> {
         Arc::new(SystemClock),
         status_snapshots.clone(),
         recomputation.clone(),
+        goal_lock.clone(),
+    ));
+    // Goal close-out (roadmap 3.19 step 2, D24): closing, reopening and
+    // reading the frozen close-out record go through the service; it reads
+    // the goal's delivery live at close time through the link and task
+    // ports, over its own repository instances on the shared pool. No
+    // endpoints yet — they land with step 3.
+    let goal_closure_service = web::Data::new(GoalClosureService::new(
+        Arc::new(PostgresGoalRepository::new(pool.clone())),
+        Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
+        Arc::new(PostgresGoalCheckinRepository::new(pool.clone())),
+        Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
+        Arc::new(PostgresTaskRepository::new(pool.clone())),
+        recomputation.clone(),
+        Arc::new(SystemClock),
     ));
     // Task comments (roadmap 3.12, D20): create/read/edit/delete go through
     // the service so the existence checks and ownership rules live in one
@@ -379,6 +407,7 @@ async fn main() -> std::io::Result<()> {
         Arc::new(PostgresGoalRepository::new(pool.clone())),
         Arc::new(PostgresMilestoneRepository::new(pool.clone())),
         users.clone(),
+        goal_lock.clone(),
     ));
     // The token store behind invites and password resets (roadmap 2.6); the
     // account-link service below and the OIDC provider (when enabled) both
@@ -619,6 +648,8 @@ async fn main() -> std::io::Result<()> {
             .app_data(goal_service.clone())
             .app_data(goal_measure_service.clone())
             .app_data(goal_checkin_service.clone())
+            .app_data(web::Data::from(goal_lock.clone()))
+            .app_data(goal_closure_service.clone())
             .app_data(task_comment_service.clone())
             .app_data(assignment_service.clone())
             .app_data(task_list_service.clone())

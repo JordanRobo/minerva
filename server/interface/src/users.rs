@@ -291,6 +291,7 @@ mod tests {
     use application::auth::provider::AuthProviders;
     use application::goal_checkins::GoalCheckinService;
     use application::goal_list::GoalListService;
+    use application::goal_lock::GoalLock;
     use application::goal_service::GoalService;
     use application::milestone_list::MilestoneListService;
     use application::ports::{
@@ -303,6 +304,7 @@ mod tests {
     use diesel::prelude::*;
     use domain::{GoalId, SsoGroupRule, SsoGroupRuleId};
     use infrastructure::db::PgPool;
+    use infrastructure::repositories::PostgresGoalClosureRepository;
     use infrastructure::repositories::{
         PostgresAccountTokenRepository, PostgresGoalCheckinRepository,
         PostgresGoalMilestoneRepository, PostgresGoalRepository, PostgresMilestoneRepository,
@@ -395,6 +397,7 @@ mod tests {
                     Arc::new(PostgresMilestoneRepository::new(pool.clone())),
                     Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
                     Arc::new(PostgresTaskRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
                     Arc::new(SystemClock),
                 ));
             // Goal responses carry read-time progress aggregates (roadmap 3.17).
@@ -435,10 +438,16 @@ mod tests {
                         Arc::new(SystemClock),
                         Arc::new(NoopStatusSnapshotTrigger),
                         computation.clone(),
+                        Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                            pool.clone(),
+                        )))),
                     )))
                     .app_data(web::Data::new(GoalService::new(
                         Arc::new(PostgresGoalRepository::new(pool.clone())),
                         computation,
+                        Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                            pool.clone(),
+                        )))),
                         Arc::new(SystemClock),
                     )))
                     .app_data(web::Data::new(MilestoneListService::new(Arc::new(
@@ -452,6 +461,9 @@ mod tests {
                         Arc::new(PostgresGoalRepository::new(pool.clone())),
                         Arc::new(PostgresMilestoneRepository::new(pool.clone())),
                         users.clone(),
+                        Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                            pool.clone(),
+                        )))),
                     )))
                     .app_data(web::Data::new(UserAdminService::new(
                         users,

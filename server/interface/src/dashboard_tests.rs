@@ -16,6 +16,7 @@ use application::assignment::AssignmentService;
 use application::auth::SessionService;
 use application::dashboard::DashboardService;
 use application::goal_checkins::GoalCheckinService;
+use application::goal_lock::GoalLock;
 use application::goal_milestone_links::GoalMilestoneLinkService;
 use application::ports::{
     GoalMilestoneRepository, GoalRepository, MilestoneRepository, NoopStatusSnapshotTrigger,
@@ -35,6 +36,7 @@ use domain::{
 use infrastructure::Argon2PasswordHasher;
 use infrastructure::Sha256SessionTokens;
 use infrastructure::db::PgPool;
+use infrastructure::repositories::PostgresGoalClosureRepository;
 use infrastructure::repositories::{
     PostgresDashboardRepository, PostgresGoalCheckinRepository, PostgresGoalMilestoneRepository,
     PostgresGoalRepository, PostgresMilestoneRepository, PostgresProgressSnapshotRepository,
@@ -98,6 +100,7 @@ macro_rules! test_app {
             Arc::new(PostgresMilestoneRepository::new(pool.clone())),
             Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
             Arc::new(PostgresTaskRepository::new(pool.clone())),
+            Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
             Arc::new(SystemClock),
         ));
         // The override endpoint records a manual-change snapshot through the
@@ -109,6 +112,7 @@ macro_rules! test_app {
             Arc::new(PostgresTaskRepository::new(pool.clone())),
             Arc::new(PostgresProgressSnapshotRepository::new(pool.clone())),
             computation.clone(),
+            Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
             Arc::new(SystemClock),
         ));
         let snapshots: Arc<dyn StatusSnapshotTrigger> =
@@ -118,6 +122,9 @@ macro_rules! test_app {
             Arc::new(PostgresMilestoneRepository::new(pool.clone())),
             snapshots,
             computation.clone(),
+            Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                pool.clone(),
+            )))),
         );
         // The milestone handlers read task counts through the port (roadmap
         // 3.13), so a trait-object registration sits beside the concrete one,
@@ -149,12 +156,18 @@ macro_rules! test_app {
                     Arc::new(SystemClock),
                     Arc::new(NoopStatusSnapshotTrigger),
                     computation.clone(),
+                    Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                        pool.clone(),
+                    )))),
                 )))
                 .app_data(web::Data::new(GoalMilestoneLinkService::new(
                     Arc::new(PostgresGoalRepository::new(pool.clone())),
                     Arc::new(PostgresMilestoneRepository::new(pool.clone())),
                     Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
                     computation,
+                    Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                        pool.clone(),
+                    )))),
                 )))
                 // The owner test sets an owner through the real endpoint
                 // (roadmap 3.11), so the assignment service is wired in like
@@ -164,6 +177,9 @@ macro_rules! test_app {
                     Arc::new(PostgresGoalRepository::new(pool.clone())),
                     Arc::new(PostgresMilestoneRepository::new(pool.clone())),
                     users.clone(),
+                    Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                        pool.clone(),
+                    )))),
                 )))
                 // Dashboard (roadmap 3.15, D22): the summary, trends and
                 // timeline read through the service over its own repository

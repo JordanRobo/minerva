@@ -19,6 +19,7 @@ use std::sync::Arc;
 
 use domain::{Goal, GoalDatesError, GoalId, GoalMeasure, validate_goal_dates};
 
+use crate::goal_lock::{GoalLock, GoalLockError};
 use crate::pagination::PageRequest;
 use crate::ports::{GoalCheckinRepository, GoalRepository, MeasureSettings, RepositoryError};
 
@@ -27,6 +28,9 @@ use crate::ports::{GoalCheckinRepository, GoalRepository, MeasureSettings, Repos
 pub enum GoalMeasureError {
     /// No goal with the given id exists.
     GoalNotFound,
+    /// The goal is closed (D24, roadmap 3.19 step 2): no write until an
+    /// Admin reopens it.
+    GoalClosed,
     /// The new start date falls after the goal's current target date.
     InvalidDates(GoalDatesError),
     /// The goal has check-ins: its numeric measure cannot be traded for a
@@ -41,6 +45,7 @@ impl std::fmt::Display for GoalMeasureError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             GoalMeasureError::GoalNotFound => write!(f, "no goal with the given id exists"),
+            GoalMeasureError::GoalClosed => write!(f, "the goal is closed"),
             GoalMeasureError::InvalidDates(err) => write!(f, "{err}"),
             GoalMeasureError::MeasureHasCheckins => write!(
                 f,
@@ -57,11 +62,21 @@ impl std::error::Error for GoalMeasureError {}
 pub struct GoalMeasureService {
     goals: Arc<dyn GoalRepository>,
     checkins: Arc<dyn GoalCheckinRepository>,
+    /// Refuses every write to a closed goal (D24, roadmap 3.19 step 2).
+    lock: Arc<GoalLock>,
 }
 
 impl GoalMeasureService {
-    pub fn new(goals: Arc<dyn GoalRepository>, checkins: Arc<dyn GoalCheckinRepository>) -> Self {
-        Self { goals, checkins }
+    pub fn new(
+        goals: Arc<dyn GoalRepository>,
+        checkins: Arc<dyn GoalCheckinRepository>,
+        lock: Arc<GoalLock>,
+    ) -> Self {
+        Self {
+            goals,
+            checkins,
+            lock,
+        }
     }
 
     /// Set the goal's measure, start date and check-in cadence. Pinned check
@@ -80,6 +95,16 @@ impl GoalMeasureService {
             .await
             .map_err(GoalMeasureError::Repository)?
             .ok_or(GoalMeasureError::GoalNotFound)?;
+        // The lock runs before any validation or no-op (3.19 step 2): a
+        // closed goal answers GoalClosed even to a request that would
+        // otherwise be an idempotent repeat.
+        self.lock
+            .ensure_open(goal_id)
+            .await
+            .map_err(|err| match err {
+                GoalLockError::Closed => GoalMeasureError::GoalClosed,
+                GoalLockError::Repository(err) => GoalMeasureError::Repository(err),
+            })?;
         validate_goal_dates(settings.start_date, goal.target_date)
             .map_err(GoalMeasureError::InvalidDates)?;
         if goal.measure == settings.measure
@@ -125,6 +150,7 @@ mod tests {
 
     use super::*;
     use crate::ports::goal_checkin_repository::fakes::InMemoryGoalCheckinRepository;
+    use crate::ports::goal_closure_repository::fakes::InMemoryGoalClosureRepository;
     use crate::ports::goal_repository::fakes::InMemoryGoalRepository;
 
     fn day(day: u32) -> NaiveDate {
@@ -156,12 +182,18 @@ mod tests {
     fn setup() -> (
         Arc<InMemoryGoalRepository>,
         Arc<InMemoryGoalCheckinRepository>,
+        Arc<InMemoryGoalClosureRepository>,
         GoalMeasureService,
     ) {
         let goals = Arc::new(InMemoryGoalRepository::new());
         let checkins = Arc::new(InMemoryGoalCheckinRepository::new());
-        let service = GoalMeasureService::new(goals.clone(), checkins.clone());
-        (goals, checkins, service)
+        let closures = Arc::new(InMemoryGoalClosureRepository::new());
+        let service = GoalMeasureService::new(
+            goals.clone(),
+            checkins.clone(),
+            Arc::new(GoalLock::new(closures.clone())),
+        );
+        (goals, checkins, closures, service)
     }
 
     async fn seed(goals: &InMemoryGoalRepository, goal: Goal) -> Goal {
@@ -188,7 +220,7 @@ mod tests {
 
     #[tokio::test]
     async fn success_writes_the_new_settings_and_nothing_else() {
-        let (goals, _checkins, service) = setup();
+        let (goals, _checkins, _closures, service) = setup();
         let goal = seed(&goals, goal_with(numeric("books", 0.0, 1000.0))).await;
 
         let updated = service
@@ -213,7 +245,7 @@ mod tests {
 
     #[tokio::test]
     async fn unknown_goal_and_invalid_dates_write_nothing() {
-        let (goals, _checkins, service) = setup();
+        let (goals, _checkins, _closures, service) = setup();
         let goal = seed(&goals, goal_with(numeric("books", 0.0, 1000.0))).await;
         // A start date past the target date (the 31st is the last of March).
         let after_target = day(31).succ_opt().expect("valid date");
@@ -270,7 +302,7 @@ mod tests {
 
     #[tokio::test]
     async fn numeric_to_yes_no_is_refused_once_a_checkin_exists() {
-        let (goals, checkins, service) = setup();
+        let (goals, checkins, _closures, service) = setup();
         let goal = seed(&goals, goal_with(numeric("books", 0.0, 1000.0))).await;
         seed_checkin(&checkins, goal.id).await;
 
@@ -292,7 +324,7 @@ mod tests {
 
     #[tokio::test]
     async fn numeric_to_yes_no_is_allowed_with_no_checkins() {
-        let (goals, _checkins, service) = setup();
+        let (goals, _checkins, _closures, service) = setup();
         let goal = seed(&goals, goal_with(numeric("books", 0.0, 1000.0))).await;
 
         let updated = service
@@ -311,7 +343,7 @@ mod tests {
 
     #[tokio::test]
     async fn editing_a_numeric_measure_and_gaining_numbers_stay_allowed_with_checkins() {
-        let (goals, checkins, service) = setup();
+        let (goals, checkins, _closures, service) = setup();
         let numeric_goal = seed(&goals, goal_with(numeric("books", 0.0, 1000.0))).await;
         let yes_no_goal = seed(&goals, goal_with(GoalMeasure::YesNo)).await;
         seed_checkin(&checkins, numeric_goal.id).await;
@@ -349,7 +381,7 @@ mod tests {
 
     #[tokio::test]
     async fn repeating_the_stored_settings_writes_nothing() {
-        let (goals, _checkins, service) = setup();
+        let (goals, _checkins, _closures, service) = setup();
         let goal = seed(&goals, goal_with(numeric("books", 0.0, 1000.0))).await;
 
         let repeated = service

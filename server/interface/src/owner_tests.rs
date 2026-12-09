@@ -18,6 +18,7 @@ use application::assignment::AssignmentService;
 use application::auth::SessionService;
 use application::goal_checkins::GoalCheckinService;
 use application::goal_list::GoalListService;
+use application::goal_lock::GoalLock;
 use application::goal_milestone_links::GoalMilestoneLinkService;
 use application::goal_service::GoalService;
 use application::milestone_list::MilestoneListService;
@@ -35,6 +36,7 @@ use domain::{
 };
 use infrastructure::Sha256SessionTokens;
 use infrastructure::db::PgPool;
+use infrastructure::repositories::PostgresGoalClosureRepository;
 use infrastructure::repositories::{
     PostgresGoalCheckinRepository, PostgresGoalMilestoneRepository, PostgresGoalRepository,
     PostgresMilestoneRepository, PostgresSessionRepository, PostgresTaskRepository,
@@ -108,6 +110,7 @@ macro_rules! test_app {
             Arc::new(PostgresMilestoneRepository::new(pool.clone())),
             Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
             Arc::new(PostgresTaskRepository::new(pool.clone())),
+            Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
             Arc::new(SystemClock),
         ));
         let overrides = StatusOverrideService::new(
@@ -115,6 +118,9 @@ macro_rules! test_app {
             Arc::new(PostgresMilestoneRepository::new(pool.clone())),
             Arc::new(NoopStatusSnapshotTrigger),
             computation.clone(),
+            Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                pool.clone(),
+            )))),
         );
         // The milestone handlers read task counts through the port (roadmap
         // 3.13), so a trait-object registration sits beside the concrete one,
@@ -145,10 +151,16 @@ macro_rules! test_app {
                     Arc::new(PostgresMilestoneRepository::new(pool.clone())),
                     Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
                     computation.clone(),
+                    Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                        pool.clone(),
+                    )))),
                 )))
                 .app_data(web::Data::new(GoalService::new(
                     Arc::new(PostgresGoalRepository::new(pool.clone())),
                     computation.clone(),
+                    Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                        pool.clone(),
+                    )))),
                     Arc::new(SystemClock),
                 )))
                 .app_data(web::Data::new(MilestoneService::new(
@@ -165,12 +177,18 @@ macro_rules! test_app {
                     Arc::new(SystemClock),
                     Arc::new(NoopStatusSnapshotTrigger),
                     computation.clone(),
+                    Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                        pool.clone(),
+                    )))),
                 )))
                 .app_data(web::Data::new(AssignmentService::new(
                     Arc::new(PostgresTaskRepository::new(pool.clone())),
                     Arc::new(PostgresGoalRepository::new(pool.clone())),
                     Arc::new(PostgresMilestoneRepository::new(pool.clone())),
                     users,
+                    Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                        pool.clone(),
+                    )))),
                 )))
                 .app_data(web::Data::new(CookieSettings { secure: false }))
                 .configure(routes::configure),

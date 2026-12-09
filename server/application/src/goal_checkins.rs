@@ -24,6 +24,7 @@ use domain::{
     normalize_checkin_note,
 };
 
+use crate::goal_lock::{GoalLock, GoalLockError};
 use crate::pagination::{Page, PageRequest};
 use crate::ports::{
     Clock, GoalCheckinRepository, GoalRepository, RepositoryError, StatusSnapshotTrigger,
@@ -35,6 +36,9 @@ use crate::status_computation::StatusRecomputation;
 pub enum GoalCheckinError {
     /// No goal with the given id exists.
     GoalNotFound,
+    /// The goal is closed (D24, roadmap 3.19 step 2): its check-in history
+    /// is frozen until an Admin reopens it.
+    GoalClosed,
     /// No check-in with the given id exists on the goal. A check-in that
     /// lives on another goal is reported the same way, so its existence is
     /// not leaked.
@@ -57,6 +61,7 @@ impl std::fmt::Display for GoalCheckinError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             GoalCheckinError::GoalNotFound => write!(f, "no goal with the given id exists"),
+            GoalCheckinError::GoalClosed => write!(f, "the goal is closed"),
             GoalCheckinError::CheckinNotFound => {
                 write!(f, "no check-in with the given id exists on the goal")
             }
@@ -92,6 +97,8 @@ pub struct GoalCheckinService {
     snapshots: Arc<dyn StatusSnapshotTrigger>,
     #[allow(dead_code)]
     computation: Arc<dyn StatusRecomputation>,
+    /// Refuses every check-in write to a closed goal (D24, 3.19 step 2).
+    lock: Arc<GoalLock>,
 }
 
 impl GoalCheckinService {
@@ -101,6 +108,7 @@ impl GoalCheckinService {
         clock: Arc<dyn Clock>,
         snapshots: Arc<dyn StatusSnapshotTrigger>,
         computation: Arc<dyn StatusRecomputation>,
+        lock: Arc<GoalLock>,
     ) -> Self {
         Self {
             goals,
@@ -108,6 +116,7 @@ impl GoalCheckinService {
             clock,
             snapshots,
             computation,
+            lock,
         }
     }
 
@@ -138,6 +147,8 @@ impl GoalCheckinService {
         note: Option<&str>,
     ) -> Result<GoalCheckin, GoalCheckinError> {
         let goal = self.ensure_goal(goal_id).await?;
+        // The closed-goal lock (3.19 step 2), right after the goal check.
+        self.lock_or_closed(goal_id).await?;
         Self::ensure_numeric(&goal)?;
         Self::ensure_finite(value)?;
         self.ensure_not_future(measured_on)?;
@@ -164,6 +175,7 @@ impl GoalCheckinService {
         note: Option<&str>,
     ) -> Result<GoalCheckin, GoalCheckinError> {
         self.ensure_goal(goal_id).await?;
+        self.lock_or_closed(goal_id).await?;
         let stored = self.find_on_goal(goal_id, checkin_id).await?;
         Self::ensure_finite(value)?;
         self.ensure_not_future(measured_on)?;
@@ -186,6 +198,7 @@ impl GoalCheckinService {
         checkin_id: GoalCheckinId,
     ) -> Result<(), GoalCheckinError> {
         self.ensure_goal(goal_id).await?;
+        self.lock_or_closed(goal_id).await?;
         self.find_on_goal(goal_id, checkin_id).await?;
         self.checkins
             .delete(checkin_id)
@@ -215,6 +228,17 @@ impl GoalCheckinService {
             .await
             .map_err(GoalCheckinError::Repository)?
             .ok_or(GoalCheckinError::GoalNotFound)
+    }
+
+    /// [`GoalLock::ensure_open`] mapped into this service's error.
+    async fn lock_or_closed(&self, goal_id: GoalId) -> Result<(), GoalCheckinError> {
+        self.lock
+            .ensure_open(goal_id)
+            .await
+            .map_err(|err| match err {
+                GoalLockError::Closed => GoalCheckinError::GoalClosed,
+                GoalLockError::Repository(err) => GoalCheckinError::Repository(err),
+            })
     }
 
     fn ensure_numeric(goal: &Goal) -> Result<(), GoalCheckinError> {
@@ -531,6 +555,10 @@ mod tests {
             Arc::new(FixedClock),
             snapshots.clone(),
             computation.clone(),
+            // Nothing is closed in these tests.
+            Arc::new(GoalLock::new(Arc::new(
+                crate::ports::goal_closure_repository::fakes::InMemoryGoalClosureRepository::new(),
+            ))),
         );
         (goals, checkins, snapshots, computation, service)
     }

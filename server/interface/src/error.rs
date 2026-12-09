@@ -12,6 +12,7 @@ use application::assignment::AssignmentError;
 use application::goal_checkins::GoalCheckinError;
 use application::goal_measure::GoalMeasureError;
 use application::goal_milestone_links::GoalMilestoneLinkError;
+use application::goal_service::GoalWriteError;
 use application::milestone_service::MilestoneServiceError;
 use application::ports::RepositoryError;
 use application::status_override::StatusOverrideError;
@@ -211,6 +212,16 @@ impl ApiError {
         }
     }
 
+    /// 409 — the goal is closed and every write to it is refused until an
+    /// admin reopens it (roadmap 3.19, D24).
+    pub fn goal_closed(message: impl Into<String>) -> Self {
+        Self {
+            code: "goal_closed".to_owned(),
+            message: message.into(),
+            retry_after: None,
+        }
+    }
+
     /// 409 — the operation conflicts with the current state (e.g. a duplicate).
     pub fn conflict(message: impl Into<String>) -> Self {
         Self {
@@ -341,7 +352,8 @@ impl ResponseError for ApiError {
             | "reverse_relation_exists"
             | "user_deactivated"
             | "measure_not_numeric"
-            | "measure_has_checkins" => http::StatusCode::CONFLICT,
+            | "measure_has_checkins"
+            | "goal_closed" => http::StatusCode::CONFLICT,
             "internal_error" => http::StatusCode::INTERNAL_SERVER_ERROR,
             // bad_request, invalid_query, invalid_reference, invalid_token, and any unknown code
             _ => http::StatusCode::BAD_REQUEST,
@@ -405,6 +417,7 @@ pub fn account_link_error_response(error: AccountLinkError) -> ApiError {
 pub fn status_override_error_response(error: StatusOverrideError) -> ApiError {
     match error {
         StatusOverrideError::NotFound => ApiError::not_found(),
+        StatusOverrideError::GoalClosed => ApiError::goal_closed(GOAL_CLOSED_MESSAGE),
         StatusOverrideError::Repository(err) => repo_error_response(err),
     }
 }
@@ -449,6 +462,7 @@ pub fn goal_milestone_link_error_response(error: GoalMilestoneLinkError) -> ApiE
             ApiError::milestone_not_found(error.to_string())
         }
         GoalMilestoneLinkError::LinkNotFound => ApiError::link_not_found(),
+        GoalMilestoneLinkError::GoalClosed => ApiError::goal_closed(GOAL_CLOSED_MESSAGE),
         GoalMilestoneLinkError::Repository(err) => repo_error_response(err),
     }
 }
@@ -463,6 +477,7 @@ pub fn assignment_error_response(error: AssignmentError) -> ApiError {
         AssignmentError::NotFound => ApiError::not_found(),
         AssignmentError::UserNotFound => ApiError::user_not_found(error.to_string()),
         AssignmentError::UserDeactivated => ApiError::user_deactivated(error.to_string()),
+        AssignmentError::GoalClosed => ApiError::goal_closed(GOAL_CLOSED_MESSAGE),
         AssignmentError::Repository(err) => repo_error_response(err),
     }
 }
@@ -506,6 +521,11 @@ pub(crate) const MEASURE_NOT_NUMERIC_MESSAGE: &str =
 /// today (D24).
 pub(crate) const FUTURE_MEASURED_ON_MESSAGE: &str = "The measured-on date can't be in the future.";
 
+/// The plain-language 409 when any write touches a closed goal (D24): the
+/// close-out record is protected until an admin reopens it.
+pub(crate) const GOAL_CLOSED_MESSAGE: &str =
+    "This goal is closed and can't be changed. An admin can reopen it if it needs to.";
+
 /// Translate a [`GoalMeasureError`] into the [`ApiError`] it renders as: a
 /// missing goal -> 404 `goal_not_found`, a start date after the target -> 400
 /// with the shared plain-language date message, a numeric measure with
@@ -514,6 +534,7 @@ pub(crate) const FUTURE_MEASURED_ON_MESSAGE: &str = "The measured-on date can't 
 pub fn goal_measure_error_response(error: GoalMeasureError) -> ApiError {
     match error {
         GoalMeasureError::GoalNotFound => ApiError::goal_not_found(error.to_string()),
+        GoalMeasureError::GoalClosed => ApiError::goal_closed(GOAL_CLOSED_MESSAGE),
         GoalMeasureError::InvalidDates(_) => ApiError::bad_request(START_AFTER_TARGET_MESSAGE),
         GoalMeasureError::MeasureHasCheckins => {
             ApiError::measure_has_checkins(MEASURE_HAS_CHECKINS_MESSAGE)
@@ -531,12 +552,27 @@ pub fn goal_measure_error_response(error: GoalMeasureError) -> ApiError {
 pub fn goal_checkin_error_response(error: GoalCheckinError) -> ApiError {
     match error {
         GoalCheckinError::GoalNotFound => ApiError::goal_not_found(error.to_string()),
+        GoalCheckinError::GoalClosed => ApiError::goal_closed(GOAL_CLOSED_MESSAGE),
         GoalCheckinError::CheckinNotFound => ApiError::checkin_not_found(error.to_string()),
         GoalCheckinError::NotNumeric => ApiError::measure_not_numeric(MEASURE_NOT_NUMERIC_MESSAGE),
         GoalCheckinError::InvalidValue => ApiError::bad_request(error.to_string()),
         GoalCheckinError::FutureDate => ApiError::bad_request(FUTURE_MEASURED_ON_MESSAGE),
         GoalCheckinError::InvalidNote(_) => ApiError::bad_request(error.to_string()),
         GoalCheckinError::Repository(err) => repo_error_response(err),
+    }
+}
+
+/// Translate a [`GoalWriteError`] into the [`ApiError`] it renders as: a
+/// missing goal -> 404 (the generic `not_found` code the goal routes answer
+/// with), a closed goal -> 409 `goal_closed` (D24), a start date after the
+/// target -> 400 with the shared plain-language date message. Repository
+/// failures map like any other.
+pub fn goal_write_error_response(error: GoalWriteError) -> ApiError {
+    match error {
+        GoalWriteError::GoalNotFound => ApiError::not_found(),
+        GoalWriteError::GoalClosed => ApiError::goal_closed(GOAL_CLOSED_MESSAGE),
+        GoalWriteError::InvalidDates(_) => ApiError::bad_request(START_AFTER_TARGET_MESSAGE),
+        GoalWriteError::Repository(err) => repo_error_response(err),
     }
 }
 

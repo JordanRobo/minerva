@@ -19,7 +19,7 @@ use application::status_override::StatusOverrideService;
 use chrono::{DateTime, NaiveDate, Utc};
 use domain::{
     CheckinCadence, Direction, Goal, GoalCheckin, GoalId, GoalMeasure, Status, StatusSource,
-    UserId, percent_complete, validate_goal_dates,
+    UserId, percent_complete,
 };
 use infrastructure::repositories::PostgresGoalRepository;
 use serde::de::Deserializer;
@@ -31,7 +31,8 @@ use uuid::Uuid;
 use crate::access::{EditAccess, ViewAccess};
 use crate::error::{
     ApiError, START_AFTER_TARGET_MESSAGE, assignment_error_response, goal_checkin_error_response,
-    goal_measure_error_response, repo_error_response, status_override_error_response,
+    goal_measure_error_response, goal_write_error_response, repo_error_response,
+    status_override_error_response,
 };
 use crate::goal_progress::{GoalProgress, load_goal_progress};
 use crate::openapi::{CheckinCadenceDoc, DirectionDoc, StatusDoc, StatusSourceDoc};
@@ -759,6 +760,7 @@ pub async fn get_goal(
 #[allow(clippy::too_many_arguments)]
 pub async fn update_goal(
     goals: web::Data<PostgresGoalRepository>,
+    service: web::Data<GoalService>,
     checkins: web::Data<GoalCheckinService>,
     users: web::Data<dyn UserRepository>,
     links: web::Data<dyn GoalMilestoneRepository>,
@@ -771,49 +773,38 @@ pub async fn update_goal(
         return Err(ApiError::bad_request("title must not be empty"));
     }
     let id = GoalId(*path);
-    match goals.find_by_id(id).await {
-        Ok(Some(existing)) => {
-            // A new target may not fall before the stored start date (D24),
-            // the same rule and answer as create and the measure endpoint.
-            validate_goal_dates(existing.start_date, body.target_date)
-                .map_err(|_| ApiError::bad_request(START_AFTER_TARGET_MESSAGE))?;
-            // The spread carries the owner through untouched: an ordinary
-            // update neither sets nor clears it (D17).
-            let updated = Goal {
-                title: body.title.clone(),
-                description: body.description.clone(),
-                target_date: body.target_date,
-                status: existing.status,
-                created_at: existing.created_at,
-                updated_at: Utc::now(),
-                ..existing
-            };
-            match goals.update(updated).await {
-                Ok(goal) => {
-                    let people = resolve_summaries(users.as_ref(), [goal.owner_id])
-                        .await
-                        .map_err(repo_error_response)?;
-                    let latests =
-                        goal_latest_checkins(checkins.as_ref(), std::slice::from_ref(&goal))
-                            .await?;
-                    Ok(HttpResponse::Ok().json(goal_response(
-                        &goal,
-                        &people,
-                        &goal_progress_for(
-                            links.as_ref(),
-                            tasks.as_ref(),
-                            std::slice::from_ref(&goal),
-                        )
-                        .await?,
-                        &latests,
-                    )))
-                }
-                Err(err) => Err(repo_error_response(err)),
-            }
-        }
-        Ok(None) => Err(ApiError::not_found()),
-        Err(err) => Err(repo_error_response(err)),
-    }
+    // A thin read for the untouched fields; the date rule and the closed-goal
+    // lock live in the service (roadmap 3.19, D24).
+    let existing = goals
+        .find_by_id(id)
+        .await
+        .map_err(repo_error_response)?
+        .ok_or_else(ApiError::not_found)?;
+    // The spread carries the owner through untouched: an ordinary
+    // update neither sets nor clears it (D17).
+    let updated = Goal {
+        title: body.title.clone(),
+        description: body.description.clone(),
+        target_date: body.target_date,
+        status: existing.status,
+        created_at: existing.created_at,
+        updated_at: Utc::now(),
+        ..existing
+    };
+    let goal = service
+        .update(updated)
+        .await
+        .map_err(goal_write_error_response)?;
+    let people = resolve_summaries(users.as_ref(), [goal.owner_id])
+        .await
+        .map_err(repo_error_response)?;
+    let latests = goal_latest_checkins(checkins.as_ref(), std::slice::from_ref(&goal)).await?;
+    Ok(HttpResponse::Ok().json(goal_response(
+        &goal,
+        &people,
+        &goal_progress_for(links.as_ref(), tasks.as_ref(), std::slice::from_ref(&goal)).await?,
+        &latests,
+    )))
 }
 
 /// Delete Goal
@@ -834,14 +825,16 @@ pub async fn update_goal(
     )
 )]
 pub async fn delete_goal(
-    goals: web::Data<PostgresGoalRepository>,
+    service: web::Data<GoalService>,
     _access: EditAccess,
     path: web::Path<Uuid>,
 ) -> Result<HttpResponse, ApiError> {
-    match goals.delete(GoalId(*path)).await {
-        Ok(()) => Ok(HttpResponse::NoContent().finish()),
-        Err(err) => Err(repo_error_response(err)),
-    }
+    // Existence check and the closed-goal lock (D24) live in the service.
+    service
+        .delete(GoalId(*path))
+        .await
+        .map_err(goal_write_error_response)?;
+    Ok(HttpResponse::NoContent().finish())
 }
 
 /// Set Goal Status Override

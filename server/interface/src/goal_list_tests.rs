@@ -17,6 +17,7 @@ use actix_web::web;
 use application::auth::SessionService;
 use application::goal_checkins::GoalCheckinService;
 use application::goal_list::GoalListService;
+use application::goal_lock::GoalLock;
 use application::pagination::PageRequest;
 use application::ports::{
     GoalMilestoneRepository, GoalRepository, NoopStatusSnapshotTrigger, SessionRepository,
@@ -28,6 +29,7 @@ use diesel::prelude::*;
 use domain::{CheckinCadence, Goal, GoalId, GoalMeasure, Role, Status, User, UserId};
 use infrastructure::Sha256SessionTokens;
 use infrastructure::db::PgPool;
+use infrastructure::repositories::PostgresGoalClosureRepository;
 use infrastructure::repositories::{
     PostgresGoalCheckinRepository, PostgresGoalMilestoneRepository, PostgresGoalRepository,
     PostgresMilestoneRepository, PostgresSessionRepository, PostgresTaskRepository,
@@ -113,8 +115,12 @@ macro_rules! test_app {
                         Arc::new(PostgresMilestoneRepository::new(pool.clone())),
                         Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
                         Arc::new(PostgresTaskRepository::new(pool.clone())),
+                        Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
                         Arc::new(SystemClock),
                     )),
+                    Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                        pool.clone(),
+                    )))),
                 )))
                 .app_data(web::Data::new(CookieSettings { secure: false }))
                 .configure(routes::configure),

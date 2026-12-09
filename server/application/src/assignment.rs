@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 use domain::{Goal, GoalId, Milestone, MilestoneId, Task, TaskId, UserId};
 
+use crate::goal_lock::{GoalLock, GoalLockError};
 use crate::ports::{
     GoalRepository, MilestoneRepository, RepositoryError, TaskRepository, UserRepository,
 };
@@ -26,6 +27,9 @@ use crate::ports::{
 pub enum AssignmentError {
     /// No task, goal, or milestone with the given id exists.
     NotFound,
+    /// The goal is closed (D24, roadmap 3.19 step 2): no owner change until
+    /// an Admin reopens it.
+    GoalClosed,
     /// No user with the given id exists.
     UserNotFound,
     /// The user exists but is deactivated.
@@ -38,6 +42,7 @@ impl std::fmt::Display for AssignmentError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             AssignmentError::NotFound => write!(f, "requested resource was not found"),
+            AssignmentError::GoalClosed => write!(f, "the goal is closed"),
             AssignmentError::UserNotFound => write!(f, "no user with the given id exists"),
             AssignmentError::UserDeactivated => write!(f, "the user is deactivated"),
             AssignmentError::Repository(err) => write!(f, "{err}"),
@@ -54,6 +59,8 @@ pub struct AssignmentService {
     goals: Arc<dyn GoalRepository>,
     milestones: Arc<dyn MilestoneRepository>,
     users: Arc<dyn UserRepository>,
+    /// Refuses goal-owner writes to a closed goal (D24, roadmap 3.19 step 2).
+    lock: Arc<GoalLock>,
 }
 
 impl AssignmentService {
@@ -62,12 +69,14 @@ impl AssignmentService {
         goals: Arc<dyn GoalRepository>,
         milestones: Arc<dyn MilestoneRepository>,
         users: Arc<dyn UserRepository>,
+        lock: Arc<GoalLock>,
     ) -> Self {
         Self {
             tasks,
             goals,
             milestones,
             users,
+            lock,
         }
     }
 
@@ -113,6 +122,10 @@ impl AssignmentService {
         owner_id: UserId,
     ) -> Result<Goal, AssignmentError> {
         let existing = self.find_goal(id).await?;
+        // The closed-goal lock (3.19 step 2): before the user lookup and
+        // before the no-op check, so even a repeat set on a closed goal is
+        // refused.
+        self.lock_or_closed(id).await?;
         if existing.owner_id == Some(owner_id) {
             // Idempotent no-op: nothing is written, so updated_at is untouched.
             return Ok(existing);
@@ -129,6 +142,7 @@ impl AssignmentService {
     /// no-op that returns the goal without writing.
     pub async fn clear_goal_owner(&self, id: GoalId) -> Result<Goal, AssignmentError> {
         let existing = self.find_goal(id).await?;
+        self.lock_or_closed(id).await?;
         if existing.owner_id.is_none() {
             // Idempotent no-op: nothing is written, so updated_at is untouched.
             return Ok(existing);
@@ -190,6 +204,17 @@ impl AssignmentService {
             .await
             .map_err(AssignmentError::Repository)?
             .ok_or(AssignmentError::NotFound)
+    }
+
+    /// [`GoalLock::ensure_open`] mapped into this service's error.
+    async fn lock_or_closed(&self, goal_id: GoalId) -> Result<(), AssignmentError> {
+        self.lock
+            .ensure_open(goal_id)
+            .await
+            .map_err(|err| match err {
+                GoalLockError::Closed => AssignmentError::GoalClosed,
+                GoalLockError::Repository(err) => AssignmentError::Repository(err),
+            })
     }
 
     async fn find_milestone(&self, id: MilestoneId) -> Result<Milestone, AssignmentError> {
@@ -779,11 +804,15 @@ mod tests {
         let goals = Arc::new(InMemoryGoalRepository::new());
         let milestones = Arc::new(InMemoryMilestoneRepository::new());
         let users = Arc::new(InMemoryUserRepository::new());
+        let lock = Arc::new(GoalLock::new(Arc::new(
+            crate::ports::goal_closure_repository::fakes::InMemoryGoalClosureRepository::new(),
+        )));
         let service = AssignmentService::new(
             tasks.clone(),
             goals.clone(),
             milestones.clone(),
             users.clone(),
+            lock,
         );
         (tasks, goals, milestones, users, service)
     }
@@ -934,7 +963,10 @@ mod tests {
         let goals = Arc::new(InMemoryGoalRepository::new());
         let milestones = Arc::new(InMemoryMilestoneRepository::new());
         let users: Arc<dyn UserRepository> = Arc::new(FailingUserRepository);
-        let service = AssignmentService::new(tasks.clone(), goals, milestones, users);
+        let lock = Arc::new(GoalLock::new(Arc::new(
+            crate::ports::goal_closure_repository::fakes::InMemoryGoalClosureRepository::new(),
+        )));
+        let service = AssignmentService::new(tasks.clone(), goals, milestones, users, lock);
         let task = test_task();
         tasks.create(task.clone()).await.unwrap();
 

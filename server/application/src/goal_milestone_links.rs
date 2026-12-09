@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use domain::{Goal, GoalId, GoalMilestone, Milestone, MilestoneId};
 
+use crate::goal_lock::{GoalLock, GoalLockError};
 use crate::pagination::{Page, PageRequest};
 use crate::ports::{
     GoalMilestoneRepository, GoalRepository, LinkedGoal, LinkedMilestone, MilestoneRepository,
@@ -27,6 +28,9 @@ use crate::status_computation::StatusRecomputation;
 pub enum GoalMilestoneLinkError {
     /// No goal with the given id exists.
     GoalNotFound,
+    /// The goal is closed (D24, roadmap 3.19 step 2): its milestone links
+    /// and check-in prompts are frozen until an Admin reopens it.
+    GoalClosed,
     /// No milestone with the given id exists.
     MilestoneNotFound,
     /// Both entities exist but the pair is not linked (roadmap 3.18, D24).
@@ -39,6 +43,7 @@ impl std::fmt::Display for GoalMilestoneLinkError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             GoalMilestoneLinkError::GoalNotFound => write!(f, "goal was not found"),
+            GoalMilestoneLinkError::GoalClosed => write!(f, "the goal is closed"),
             GoalMilestoneLinkError::MilestoneNotFound => write!(f, "milestone was not found"),
             GoalMilestoneLinkError::LinkNotFound => {
                 write!(f, "milestone is not linked to this goal")
@@ -58,6 +63,8 @@ pub struct GoalMilestoneLinkService {
     milestones: Arc<dyn MilestoneRepository>,
     links: Arc<dyn GoalMilestoneRepository>,
     computation: Arc<dyn StatusRecomputation>,
+    /// Refuses goal-side link writes to a closed goal (D24, 3.19 step 2).
+    lock: Arc<GoalLock>,
 }
 
 impl GoalMilestoneLinkService {
@@ -66,12 +73,14 @@ impl GoalMilestoneLinkService {
         milestones: Arc<dyn MilestoneRepository>,
         links: Arc<dyn GoalMilestoneRepository>,
         computation: Arc<dyn StatusRecomputation>,
+        lock: Arc<GoalLock>,
     ) -> Self {
         Self {
             goals,
             milestones,
             links,
             computation,
+            lock,
         }
     }
 
@@ -141,8 +150,9 @@ impl GoalMilestoneLinkService {
     }
 
     /// Turn the "Record a check-in?" reminder on this link on or off
-    /// (roadmap 3.18, D24). The order is pinned: the goal exists, then the
-    /// milestone, then the link — both entities existing without a link is
+    /// (roadmap 3.18, D24). The order is pinned: the goal exists and is not
+    /// closed (D24, 3.19 step 2), then the milestone, then the link — both
+    /// entities existing without a link is
     /// `LinkNotFound`. Repeating the stored value writes nothing. The flag
     /// only prompts in the UI, so nothing recomputes and no snapshot fires.
     pub async fn set_checkin_prompt(
@@ -195,15 +205,28 @@ impl GoalMilestoneLinkService {
             .map_err(GoalMilestoneLinkError::Repository)
     }
 
-    /// Both ids must exist before a link or unlink; the goal is checked
-    /// first, so a pair missing both reports the goal's absence.
+    /// Both ids must exist before a link write, and the goal must be open;
+    /// the goal is checked first (then its lock), so a closed goal answers
+    /// `GoalClosed` even when the milestone is unknown too.
     async fn require_pair(
         &self,
         goal_id: GoalId,
         milestone_id: MilestoneId,
     ) -> Result<(), GoalMilestoneLinkError> {
         self.require_goal(goal_id).await?;
+        self.lock_or_closed(goal_id).await?;
         self.require_milestone(milestone_id).await
+    }
+
+    /// [`GoalLock::ensure_open`] mapped into this service's error.
+    async fn lock_or_closed(&self, goal_id: GoalId) -> Result<(), GoalMilestoneLinkError> {
+        self.lock
+            .ensure_open(goal_id)
+            .await
+            .map_err(|err| match err {
+                GoalLockError::Closed => GoalMilestoneLinkError::GoalClosed,
+                GoalLockError::Repository(err) => GoalMilestoneLinkError::Repository(err),
+            })
     }
 
     async fn require_goal(&self, id: GoalId) -> Result<(), GoalMilestoneLinkError> {
@@ -816,6 +839,10 @@ mod tests {
             milestones.clone(),
             links.clone(),
             computation.clone(),
+            // Nothing is closed in these tests.
+            Arc::new(GoalLock::new(Arc::new(
+                crate::ports::goal_closure_repository::fakes::InMemoryGoalClosureRepository::new(),
+            ))),
         );
         (goals, milestones, computation, service, links)
     }

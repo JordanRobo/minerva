@@ -212,15 +212,20 @@ pub fn start(pool: PgPool, jobs: Vec<MaintenanceJob>) {
 mod tests {
     use super::*;
     use application::ports::{
-        Clock, GoalRepository, MilestoneRepository, ProgressSnapshotRepository,
+        Clock, GoalClosureRepository, GoalMilestoneRepository, GoalRepository, MilestoneRepository,
+        ProgressSnapshotRepository,
     };
-    use application::status_computation::StatusRecomputation;
+    use application::status_computation::{
+        RecomputedCounts, StatusComputationError, StatusRecomputation,
+    };
     use chrono::{DateTime, NaiveDate};
     use domain::{
-        CheckinCadence, Goal, GoalId, GoalMeasure, Milestone, MilestoneId, ProgressSnapshot,
-        SnapshotReason, Status, StatusSource,
+        CheckinCadence, DeliverySnapshot, Goal, GoalClosure, GoalClosureId, GoalId, GoalMeasure,
+        GoalMilestone, GoalOutcome, Milestone, MilestoneId, ProgressSnapshot, SnapshotReason,
+        Status, StatusSource,
     };
     use infrastructure::migrations::run_migrations;
+    use infrastructure::repositories::PostgresGoalClosureRepository;
     use infrastructure::repositories::{
         PostgresGoalMilestoneRepository, PostgresGoalRepository, PostgresMilestoneRepository,
         PostgresProgressSnapshotRepository, PostgresRateLimiter, PostgresSessionRepository,
@@ -340,6 +345,7 @@ mod tests {
             Arc::new(PostgresMilestoneRepository::new(pool.clone())),
             Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
             Arc::new(PostgresTaskRepository::new(pool.clone())),
+            Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
             Arc::new(FixedClock(today)),
         ))
     }
@@ -392,6 +398,26 @@ mod tests {
         }
     }
 
+    /// A current Achieved closure, seeded straight into the store: these
+    /// end-to-end tests only need the goal to BE closed, not how it got
+    /// there (that is the close-out service's own story).
+    fn closure_for(goal_id: GoalId) -> GoalClosure {
+        GoalClosure {
+            id: GoalClosureId(uuid::Uuid::new_v4()),
+            goal_id,
+            outcome: GoalOutcome::Achieved,
+            note: None,
+            closed_by: None,
+            closed_at: Utc::now(),
+            final_value: None,
+            measure: GoalMeasure::YesNo,
+            start_date: NaiveDate::from_ymd_opt(2026, 1, 1).expect("valid date"),
+            target_date: None,
+            delivery: DeliverySnapshot::new(0, 0, 0, 0).expect("empty delivery"),
+            reopen: None,
+        }
+    }
+
     /// A full daily-snapshot service over the real Postgres tables, with the
     /// clock pinned to `today`. The recompute port is the real service so
     /// the sweep's freshness pass runs for real.
@@ -401,6 +427,7 @@ mod tests {
             Arc::new(PostgresMilestoneRepository::new(pool.clone())),
             Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
             Arc::new(PostgresTaskRepository::new(pool.clone())),
+            Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
             Arc::new(FixedClock(today)),
         ));
         Arc::new(ProgressSnapshotService::new(
@@ -409,6 +436,7 @@ mod tests {
             Arc::new(PostgresTaskRepository::new(pool.clone())),
             Arc::new(PostgresProgressSnapshotRepository::new(pool.clone())),
             computation,
+            Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
             Arc::new(FixedClock(today)),
         ))
     }
@@ -672,5 +700,176 @@ mod tests {
 
         goals.delete(goal.id).await.ok();
         milestones.delete(milestone.id).await.ok();
+    }
+
+    #[tokio::test]
+    async fn the_rollup_leaves_a_closed_goal_out() {
+        // D24 (roadmap 3.19 step 2) over the real schema: the batch skip
+        // reads the same closed state the partial unique index defines.
+        let Some(pool) = pool() else { return };
+        run_migrations(&pool).expect("apply migrations");
+        let goals = PostgresGoalRepository::new(pool.clone());
+        let milestones = PostgresMilestoneRepository::new(pool.clone());
+        let links = PostgresGoalMilestoneRepository::new(pool.clone());
+        let closures = PostgresGoalClosureRepository::new(pool.clone());
+        let computation = recompute_service(
+            &pool,
+            NaiveDate::from_ymd_opt(2026, 2, 15).expect("valid date"),
+        );
+
+        // Two goals, each on one Complete milestone: both would roll up to
+        // Complete — the closure must keep one OnTrack.
+        let open = snapshot_test_goal();
+        let closed = snapshot_test_goal();
+        goals.create(open.clone()).await.expect("seed");
+        goals.create(closed.clone()).await.expect("seed");
+        // Close BEFORE linking: a concurrent sweep catching the gap between
+        // the link and the closure would roll the still-open goal up to
+        // Complete and stick it past the protected status asserted below.
+        closures
+            .create(closure_for(closed.id))
+            .await
+            .expect("close");
+        let mut created_milestones = Vec::new();
+        for goal_id in [open.id, closed.id] {
+            let created = NaiveDate::from_ymd_opt(2026, 1, 1)
+                .expect("valid date")
+                .and_hms_opt(9, 0, 0)
+                .expect("valid time")
+                .and_utc();
+            let done = Milestone {
+                id: MilestoneId::new(),
+                title: "Maintenance closure milestone".into(),
+                description: None,
+                status: Status::Complete,
+                // Manual pin: the rollup reads the effective status, so a
+                // concurrent test's full sweep (0 tasks, no target date →
+                // OnTrack under its frozen clock) cannot undo the Complete
+                // milestone this test rolls up.
+                status_override: Some(Status::Complete),
+                target_date: None,
+                owner_id: None,
+                completed_at: None,
+                created_at: created,
+                updated_at: created,
+            };
+            milestones.create(done.clone()).await.expect("seed");
+            links
+                .link(GoalMilestone {
+                    goal_id,
+                    milestone_id: done.id,
+                })
+                .await
+                .expect("link");
+            created_milestones.push(done.id);
+        }
+
+        // The changed COUNT is not asserted: a concurrent sweep (another
+        // test's or the dev server's) may roll up the open goal first. The
+        // final states below are what the skip guarantees.
+        computation
+            .recompute_goals(&[closed.id, open.id])
+            .await
+            .expect("recompute");
+        assert_eq!(
+            goals.find_by_id(closed.id).await.unwrap().unwrap().status,
+            Status::OnTrack
+        );
+        assert_eq!(
+            goals.find_by_id(open.id).await.unwrap().unwrap().status,
+            Status::Complete
+        );
+
+        goals.delete(open.id).await.ok();
+        goals.delete(closed.id).await.ok(); // cascades the closure away
+        for id in created_milestones {
+            milestones.delete(id).await.ok();
+        }
+    }
+
+    /// The daily-snapshot e2e below tests the closure skip, not the
+    /// recomputation the sweep runs first: firing a real table-wide
+    /// `recompute_all` into the shared parallel suite would clobber other
+    /// tests' deliberately stale statuses (the known sweep-interference
+    /// flake). The rollup skip has its own test above.
+    struct NoopRecompute;
+
+    #[async_trait::async_trait]
+    impl StatusRecomputation for NoopRecompute {
+        async fn recompute_milestones(
+            &self,
+            _milestone_ids: &[MilestoneId],
+        ) -> Result<usize, StatusComputationError> {
+            Ok(0)
+        }
+        async fn recompute_goals(
+            &self,
+            _goal_ids: &[GoalId],
+        ) -> Result<usize, StatusComputationError> {
+            Ok(0)
+        }
+        async fn recompute_goals_for_milestones(
+            &self,
+            _milestone_ids: &[MilestoneId],
+        ) -> Result<usize, StatusComputationError> {
+            Ok(0)
+        }
+        async fn recompute_all(&self) -> Result<RecomputedCounts, StatusComputationError> {
+            Ok(RecomputedCounts {
+                milestones: 0,
+                goals: 0,
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn the_daily_sweep_never_records_a_closed_goal() {
+        // D24: the protected record keeps the history it had at closing —
+        // the sweep filters closed goals out of the missing list.
+        let Some(pool) = pool() else { return };
+        run_migrations(&pool).expect("apply migrations");
+        let today = NaiveDate::from_ymd_opt(2026, 4, 20).expect("valid date");
+        let snapshots = Arc::new(PostgresProgressSnapshotRepository::new(pool.clone()));
+        let service = Arc::new(ProgressSnapshotService::new(
+            Arc::new(PostgresGoalRepository::new(pool.clone())),
+            Arc::new(PostgresMilestoneRepository::new(pool.clone())),
+            Arc::new(PostgresTaskRepository::new(pool.clone())),
+            snapshots.clone(),
+            Arc::new(NoopRecompute),
+            Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
+            Arc::new(FixedClock(today)),
+        ));
+        let goals = PostgresGoalRepository::new(pool.clone());
+        let closures = PostgresGoalClosureRepository::new(pool.clone());
+
+        let open = snapshot_test_goal();
+        let closed = snapshot_test_goal();
+        goals.create(open.clone()).await.expect("seed");
+        goals.create(closed.clone()).await.expect("seed");
+        closures
+            .create(closure_for(closed.id))
+            .await
+            .expect("close");
+
+        // A parallel test deleting an entity mid-recompute can abort the
+        // sweep with a foreign-key error, as in the other sweep tests: retry
+        // like the hourly schedule would until our own row landed.
+        for _ in 0..10 {
+            service.ensure_daily_snapshots().await.ok();
+            if !rows_on(snapshots.list_for_goal(open.id).await.unwrap(), today).is_empty() {
+                break;
+            }
+        }
+        assert_eq!(
+            rows_on(snapshots.list_for_goal(open.id).await.unwrap(), today).len(),
+            1
+        );
+        assert!(
+            rows_on(snapshots.list_for_goal(closed.id).await.unwrap(), today).is_empty(),
+            "a closed goal never gets a daily row",
+        );
+
+        goals.delete(open.id).await.ok();
+        goals.delete(closed.id).await.ok();
     }
 }
