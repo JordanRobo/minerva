@@ -1357,8 +1357,7 @@ concurrent closes can pass the check together — the unique index turns the
 loser into `AlreadyClosed`, so the one-current-closure rule never depends on
 the check. Reopening has no such window: the conditional write is the whole
 reopen, so the racing second reopen loses the `WHERE` and is refused rather
-than re-stamping the record. Closures are not readable over HTTP yet (the
-endpoints land with 3.19 step 3).
+than re-stamping the record.
 
 The close/reopen service and the write lock (3.19 step 2) keep the rules
 outside the handlers. `GoalClosureService::close` reads live data at the
@@ -1387,6 +1386,26 @@ root-cause fix: a recompute write that loses its row to a concurrent delete
 mid-sweep is now a per-row skip, not a sweep-aborting error — the recompute
 error contract always promised unknown ids are skipped, and the write path
 now holds that line too.
+
+The close-out HTTP surface (3.19 step 3) is three endpoints over those
+services. `POST /api/goals/{id}/close` (Staff/Admin) answers 200 with the
+goal response carrying the new `closure` object; a note over 2000 characters
+is a plain 400 and a second close the 409 `goal_already_closed`.
+`POST /api/goals/{id}/reopen` guards with its own `ReopenAccess` extractor
+over the Admin-only `Permission::ReopenGoal`, validates the required reason
+before the closed check (so an open goal answers 409 `goal_not_closed`, and a
+blank or over-long reason 400), and the locked goal becomes writable again
+behind it. `GET /api/goals/{id}/closures` is the plain newest-first history
+for any signed-in role. Every goal response surface carries `closure` —
+including `closed_by`/`reopened_by` as person summaries — resolved with
+exactly ONE `current_for_goals` call per response or page and none for an
+empty page, the closers folded into the shared `summaries_by_ids` batch.
+`GET /api/goals?outcome=` filters on the current closure — `open` /
+`achieved` / `not_achieved`, comma-separated or repeated, selections OR
+together — as one EXISTS (or NOT EXISTS for `open`) over the partial-unique
+current-closure index. The step-2 write lock reads over HTTP as 409
+`goal_closed` with the message "This goal is closed. An administrator can
+reopen it." on every locked route.
 
 ### Goal↔milestone links
 

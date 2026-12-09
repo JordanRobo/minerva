@@ -17,6 +17,7 @@ use actix_web::web;
 use application::assignment::AssignmentService;
 use application::auth::SessionService;
 use application::goal_checkins::GoalCheckinService;
+use application::goal_closure::GoalClosureService;
 use application::goal_list::GoalListService;
 use application::goal_lock::GoalLock;
 use application::goal_milestone_links::GoalMilestoneLinkService;
@@ -189,6 +190,17 @@ macro_rules! test_app {
                     Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
                         pool.clone(),
                     )))),
+                )))
+                // Goal close-out (roadmap 3.19, D24): every goal response
+                // reads the current closure through this service.
+                .app_data(web::Data::new(GoalClosureService::new(
+                    Arc::new(PostgresGoalRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalCheckinRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
+                    Arc::new(PostgresTaskRepository::new(pool.clone())),
+                    computation.clone(),
+                    Arc::new(SystemClock),
                 )))
                 .app_data(web::Data::new(CookieSettings { secure: false }))
                 .configure(routes::configure),

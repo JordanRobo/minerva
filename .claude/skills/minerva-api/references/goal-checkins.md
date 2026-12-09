@@ -94,7 +94,7 @@ Schema `CheckinRequest` (required):
 **404** — No goal with this id
   - standard error envelope: `{"error": {"code", "message"}}`
 
-**409** — The goal is a yes/no goal
+**409** — The goal is a yes/no goal, or the goal is closed (goal_closed)
   - standard error envelope: `{"error": {"code", "message"}}`
 
 ## PUT `/api/goals/{id}/checkins/{checkin_id}`
@@ -145,6 +145,9 @@ Schema `CheckinRequest` (required):
 **404** — No goal, or no check-in on that goal, with this id
   - standard error envelope: `{"error": {"code", "message"}}`
 
+**409** — The goal is closed (goal_closed)
+  - standard error envelope: `{"error": {"code", "message"}}`
+
 ## DELETE `/api/goals/{id}/checkins/{checkin_id}`
 
 **Delete Goal Check-in.**
@@ -170,5 +173,8 @@ Remove a check-in (a hard delete — a mistaken entry is corrected, not kept, D2
   - standard error envelope: `{"error": {"code", "message"}}`
 
 **404** — No goal, or no check-in on that goal, with this id
+  - standard error envelope: `{"error": {"code", "message"}}`
+
+**409** — The goal is closed (goal_closed)
   - standard error envelope: `{"error": {"code", "message"}}`
 

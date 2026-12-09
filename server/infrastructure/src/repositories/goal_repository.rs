@@ -1,19 +1,23 @@
 //! Postgres implementation of [`GoalRepository`].
 
 use application::pagination::{Page, PageRequest};
-use application::ports::{GoalListFilter, GoalRepository, MeasureSettings, RepositoryError};
+use application::ports::{
+    GoalListFilter, GoalListOutcome, GoalRepository, MeasureSettings, RepositoryError,
+};
 use chrono::Utc;
+use diesel::dsl::exists;
 use diesel::prelude::*;
 use diesel::sql_types::{Nullable, Text};
-use domain::{Goal, GoalId, Status, StatusSource, UserId};
+use domain::{Goal, GoalId, GoalOutcome, Status, StatusSource, UserId};
 use uuid::Uuid;
 
 use crate::db::{PgPool, run_on_postgres};
 use crate::error::map_diesel_error;
 use crate::repositories::mapping::{
-    GoalRow, checkin_cadence_to_db, goal_from_row, measure_to_db, status_source_to_db, status_to_db,
+    GoalRow, checkin_cadence_to_db, goal_from_row, measure_to_db, outcome_to_db,
+    status_source_to_db, status_to_db,
 };
-use crate::schema::goals;
+use crate::schema::{goal_closures, goals};
 
 // Diesel has no built-in `COALESCE`, so declare it: the effective-status
 // filter compares `COALESCE(status_override, status)` against the requested
@@ -301,6 +305,44 @@ impl GoalRepository for PostgresGoalRepository {
                     query = query.filter(
                         coalesce(goals::status_override, goals::status.nullable()).eq_any(statuses),
                     );
+                }
+                if !filter.outcomes.is_empty() {
+                    // The outcome filter (roadmap 3.19, D24): `open` matches
+                    // goals with no current closure, a closed outcome matches
+                    // goals whose current closure carries it — the partial
+                    // unique index `(goal_id) WHERE reopened_at IS NULL` is
+                    // what makes "current" unique. Selections OR together.
+                    let current_closure = || {
+                        goal_closures::table
+                            .filter(goal_closures::goal_id.eq(goals::id))
+                            .filter(goal_closures::reopened_at.is_null())
+                    };
+                    let closed: Vec<&'static str> = filter
+                        .outcomes
+                        .iter()
+                        .filter_map(|outcome| match outcome {
+                            GoalListOutcome::Open => None,
+                            GoalListOutcome::Achieved => Some(outcome_to_db(GoalOutcome::Achieved)),
+                            GoalListOutcome::NotAchieved => {
+                                Some(outcome_to_db(GoalOutcome::NotAchieved))
+                            }
+                        })
+                        .collect();
+                    if filter.outcomes.contains(&GoalListOutcome::Open) {
+                        // `.eq(false)`: Diesel's `Exists` implements no `Not`.
+                        let open = exists(current_closure()).eq(false);
+                        query = if closed.is_empty() {
+                            query.filter(open)
+                        } else {
+                            query.filter(open.or(exists(
+                                current_closure().filter(goal_closures::outcome.eq_any(closed)),
+                            )))
+                        };
+                    } else {
+                        query = query.filter(exists(
+                            current_closure().filter(goal_closures::outcome.eq_any(closed)),
+                        ));
+                    }
                 }
                 if let Some(needle) = &filter.q {
                     query = query.filter(goals::title.ilike(escape_like_pattern(needle)));

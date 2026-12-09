@@ -2629,6 +2629,7 @@ async fn goal_list_filters_combine_and_date_bounds_are_inclusive() {
     }
 
     let filter = GoalListFilter {
+        outcomes: vec![],
         q: Some(prefix),
         statuses: vec![Status::Complete],
         target_after: Some(date(6, 1)),

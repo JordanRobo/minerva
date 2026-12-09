@@ -13,9 +13,11 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use application::goal_checkins::GoalCheckinService;
+use application::goal_closure::GoalClosureService;
 
 use crate::access::{EditAccess, ViewAccess};
 use crate::error::{ApiError, goal_milestone_link_error_response, repo_error_response};
+use crate::goal_closures::{closure_person_ids, goal_current_closures};
 use crate::goals::{
     GoalResponse, collect_list_query, goal_latest_checkins, goal_progress_for, goal_response,
     parse_page_request,
@@ -89,7 +91,8 @@ pub struct CheckinPromptRequest {
         (status = 204, description = "Linked (or already linked)"),
         (status = 401, description = "Missing or invalid session", body = ApiError),
         (status = 403, description = "Requires the Staff or Admin role", body = ApiError),
-        (status = 404, description = "No goal or milestone with this id", body = ApiError)
+        (status = 404, description = "No goal or milestone with this id", body = ApiError),
+        (status = 409, description = "The goal is closed (goal_closed)", body = ApiError)
     )
 )]
 pub async fn link_goal_milestone(
@@ -122,7 +125,8 @@ pub async fn link_goal_milestone(
         (status = 204, description = "Unlinked (or not linked)"),
         (status = 401, description = "Missing or invalid session", body = ApiError),
         (status = 403, description = "Requires the Staff or Admin role", body = ApiError),
-        (status = 404, description = "No goal or milestone with this id", body = ApiError)
+        (status = 404, description = "No goal or milestone with this id", body = ApiError),
+        (status = 409, description = "The goal is closed (goal_closed)", body = ApiError)
     )
 )]
 pub async fn unlink_goal_milestone(
@@ -170,7 +174,8 @@ pub async fn unlink_goal_milestone(
             status = 404,
             description = "No goal or milestone with this id, or the pair is not linked (link_not_found)",
             body = ApiError
-        )
+        ),
+        (status = 409, description = "The goal is closed (goal_closed)", body = ApiError)
     )
 )]
 pub async fn set_checkin_prompt(
@@ -319,6 +324,7 @@ pub async fn list_goal_milestones(
 #[allow(clippy::too_many_arguments)]
 pub async fn list_milestone_goals(
     links: web::Data<GoalMilestoneLinkService>,
+    closures: web::Data<GoalClosureService>,
     checkins: web::Data<GoalCheckinService>,
     users: web::Data<dyn UserRepository>,
     goal_links: web::Data<dyn GoalMilestoneRepository>,
@@ -340,10 +346,20 @@ pub async fn list_milestone_goals(
                 .iter()
                 .map(|linked| linked.goal.clone())
                 .collect();
-            // One user query for the whole page's owners (D17).
-            let people = resolve_summaries(users.as_ref(), goals.iter().map(|goal| goal.owner_id))
-                .await
-                .map_err(repo_error_response)?;
+            // One batched call for the whole page's current closures; an
+            // empty page touches no store at all (D24).
+            let current = goal_current_closures(closures.as_ref(), &goals).await?;
+            // One user query for the whole page's owners and the people its
+            // closures name (D17, D24).
+            let people = resolve_summaries(
+                users.as_ref(),
+                goals
+                    .iter()
+                    .map(|goal| goal.owner_id)
+                    .chain(closure_person_ids(current.values())),
+            )
+            .await
+            .map_err(repo_error_response)?;
             // Two batched lookups for the whole page's progress (roadmap 3.17, D23).
             let progress = goal_progress_for(goal_links.as_ref(), tasks.as_ref(), &goals).await?;
             // One batched call for the whole page's latest check-ins (D24).
@@ -353,7 +369,7 @@ pub async fn list_milestone_goals(
                     .items
                     .iter()
                     .map(|linked| LinkedGoalResponse {
-                        goal: goal_response(&linked.goal, &people, &progress, &latests),
+                        goal: goal_response(&linked.goal, &people, &progress, &latests, &current),
                         prompts_checkin: linked.prompts_checkin,
                     })
                     .collect(),

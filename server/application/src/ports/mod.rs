@@ -40,7 +40,7 @@ pub use dashboard_repository::{
 pub use goal_checkin_repository::GoalCheckinRepository;
 pub use goal_closure_repository::{GoalClosureCreateError, GoalClosureRepository, GoalReopenError};
 pub use goal_milestone_repository::{GoalMilestoneRepository, LinkedGoal, LinkedMilestone};
-pub use goal_repository::{GoalListFilter, GoalRepository, MeasureSettings};
+pub use goal_repository::{GoalListFilter, GoalListOutcome, GoalRepository, MeasureSettings};
 pub use milestone_repository::{MilestoneListFilter, MilestoneRepository};
 pub use oidc_provider::{OidcAuthRequest, OidcClaims, OidcError, OidcProvider, PendingOidcLogin};
 pub use password_hasher::{PasswordHashError, PasswordHasher};

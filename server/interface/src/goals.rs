@@ -7,19 +7,20 @@
 use actix_web::{HttpResponse, web};
 use application::assignment::AssignmentService;
 use application::goal_checkins::GoalCheckinService;
+use application::goal_closure::GoalClosureService;
 use application::goal_list::GoalListService;
 use application::goal_measure::GoalMeasureService;
 use application::goal_service::{GoalCreateError, GoalService};
 use application::pagination::{PageRequest, PageRequestError};
 use application::ports::{
-    GoalListFilter, GoalMilestoneRepository, GoalRepository, MeasureSettings, TaskRepository,
-    UserRepository,
+    GoalListFilter, GoalListOutcome, GoalMilestoneRepository, GoalRepository, MeasureSettings,
+    TaskRepository, UserRepository,
 };
 use application::status_override::StatusOverrideService;
 use chrono::{DateTime, NaiveDate, Utc};
 use domain::{
-    CheckinCadence, Direction, Goal, GoalCheckin, GoalId, GoalMeasure, Status, StatusSource,
-    UserId, percent_complete,
+    CheckinCadence, Direction, Goal, GoalCheckin, GoalClosure, GoalId, GoalMeasure, Status,
+    StatusSource, UserId, percent_complete,
 };
 use infrastructure::repositories::PostgresGoalRepository;
 use serde::de::Deserializer;
@@ -33,6 +34,9 @@ use crate::error::{
     ApiError, START_AFTER_TARGET_MESSAGE, assignment_error_response, goal_checkin_error_response,
     goal_measure_error_response, goal_write_error_response, repo_error_response,
     status_override_error_response,
+};
+use crate::goal_closures::{
+    ClosureResponse, closure_person_ids, closure_response, goal_current_closures,
 };
 use crate::goal_progress::{GoalProgress, load_goal_progress};
 use crate::openapi::{CheckinCadenceDoc, DirectionDoc, StatusDoc, StatusSourceDoc};
@@ -97,6 +101,10 @@ pub struct GoalResponse {
     /// with no check-in — unlike `percent_complete`, this is goal progress,
     /// not delivery progress.
     pub measured_percent: Option<u8>,
+    /// The goal's current closure, or null while it is open (D24). The
+    /// history of earlier closings is the closures list's; this is the one
+    /// record that locks the goal.
+    pub closure: Option<ClosureResponse>,
     /// The person the goal is owned by, or null when unowned (D17). A
     /// deactivated owner still appears, with `active` false.
     pub owner: Option<PersonSummary>,
@@ -213,17 +221,20 @@ pub(crate) async fn goal_latest_checkins(
         .map_err(goal_checkin_error_response)
 }
 
-/// Build the response for one goal, looking its owner up in the batch
-/// resolved by [`resolve_summaries`], its progress in the batch resolved by
-/// [`load_goal_progress`] and its latest check-in in the batch resolved by
-/// [`goal_latest_checkins`] — batched queries per response or page, never one
-/// per row (D17, roadmap 3.17, D24). `pub(crate)` so the goal–milestone link
-/// lists reuse it.
+/// Build the response for one goal, looking its owner (and the closer and
+/// reopener of its current closure) up in the batch resolved by
+/// [`resolve_summaries`], its progress in the batch resolved by
+/// [`load_goal_progress`], its latest check-in in the batch resolved by
+/// [`goal_latest_checkins`] and its current closure in the batch resolved by
+/// [`goal_current_closures`] — batched queries per response or page, never
+/// one per row (D17, roadmap 3.17, D24). `pub(crate)` so the goal–milestone
+/// link lists reuse it.
 pub(crate) fn goal_response(
     goal: &Goal,
     people: &HashMap<Uuid, PersonSummary>,
     progress: &GoalProgress,
     latests: &HashMap<GoalId, GoalCheckin>,
+    closures: &HashMap<GoalId, GoalClosure>,
 ) -> GoalResponse {
     // The wire shape reports the effective status and where it came
     // from, plus the automatic value underneath any manual setting. The
@@ -259,6 +270,9 @@ pub(crate) fn goal_response(
             .and_then(|checkin| goal.measure.progress_fraction(checkin.value))
             .map(|fraction| (fraction * 100.0).round() as u8),
         owner: None,
+        closure: closures
+            .get(&goal.id)
+            .map(|closure| closure_response(closure, people)),
         created_at: goal.created_at,
         updated_at: goal.updated_at,
     };
@@ -266,6 +280,36 @@ pub(crate) fn goal_response(
         response.owner = people.get(&owner_id.0).cloned();
     }
     response
+}
+
+/// Build the full response body for one goal — current closure, owner,
+/// progress and latest check-in, each from its own single batched lookup
+/// (D17, roadmap 3.17, D24). The reads and the writes that answer with the
+/// goal wrap this in a 200 (create in its 201); a goal page does the same
+/// batchings once for the whole page instead.
+pub(crate) async fn full_goal_response(
+    goal: &Goal,
+    closures: &GoalClosureService,
+    checkins: &GoalCheckinService,
+    users: &dyn UserRepository,
+    links: &dyn GoalMilestoneRepository,
+    tasks: &dyn TaskRepository,
+) -> Result<GoalResponse, ApiError> {
+    let goals = [goal.clone()];
+    let current = goal_current_closures(closures, &goals).await?;
+    // One user query for the owner and the people named by the closure (D17, D24).
+    let people = resolve_summaries(
+        users,
+        goal.owner_id
+            .into_iter()
+            .map(Some)
+            .chain(closure_person_ids(current.values())),
+    )
+    .await
+    .map_err(repo_error_response)?;
+    let latests = goal_latest_checkins(checkins, &goals).await?;
+    let progress = goal_progress_for(links, tasks, &goals).await?;
+    Ok(goal_response(goal, &people, &progress, &latests, &current))
 }
 
 /// Body for `PUT /api/goals/{id}`. The id, status, and timestamps are
@@ -333,6 +377,7 @@ pub(crate) struct RawListQuery {
     pub limit: Option<String>,
     pub offset: Option<String>,
     pub status: Vec<String>,
+    pub outcome: Vec<String>,
     pub q: Option<String>,
     pub target_after: Option<String>,
     pub target_before: Option<String>,
@@ -341,23 +386,30 @@ pub(crate) struct RawListQuery {
 /// Group the raw query-string pairs into a [`RawListQuery`]. A derived
 /// visitor cannot express what a query string allows: serde_urlencoded hands
 /// every key=value through as a scalar (a `Vec` field would be rejected
-/// outright) and errors on repeated keys, but `status` must accept both
-/// repeats and comma-separated values. So the pairs are grouped here:
-/// `status` accumulates, every other parameter may appear at most once (a
-/// repeat is an error naming it), and unknown parameters are ignored — the
-/// same leniency the derive had.
+/// outright) and errors on repeated keys, but `status` and `outcome` must
+/// accept both repeats and comma-separated values. So the pairs are grouped
+/// here: those two accumulate, every other parameter may appear at most once
+/// (a repeat is an error naming it), and unknown parameters are ignored —
+/// the same leniency the derive had.
 pub(crate) fn collect_list_query(pairs: Vec<(String, String)>) -> Result<RawListQuery, String> {
     let mut query = RawListQuery {
         limit: None,
         offset: None,
         status: Vec::new(),
+        outcome: Vec::new(),
         q: None,
         target_after: None,
         target_before: None,
     };
     for (key, value) in pairs {
         match key.as_str() {
-            "status" => query.status.push(value),
+            "status" | "outcome" => {
+                let list = match key.as_str() {
+                    "status" => &mut query.status,
+                    _ => &mut query.outcome,
+                };
+                list.push(value);
+            }
             "limit" | "offset" | "q" | "target_after" | "target_before" => {
                 let slot: &mut Option<String> = match key.as_str() {
                     "limit" => &mut query.limit,
@@ -451,6 +503,10 @@ pub struct GoalListQuery {
     /// `complete`). The effective status is matched: a manual setting wins
     /// over the automatic one. May be given several times or comma-separated.
     pub status: Vec<String>,
+    /// Only goals with one of these close-out outcomes (`open`, `achieved`,
+    /// `not_achieved`); `open` matches goals that are not closed (roadmap
+    /// 3.19, D24). May be given several times or comma-separated.
+    pub outcome: Vec<String>,
     /// Case-insensitive substring match on the goal title.
     pub q: Option<String>,
     /// Only goals whose target date is on or after this date (`YYYY-MM-DD`).
@@ -470,6 +526,7 @@ impl<'de> Deserialize<'de> for GoalListQuery {
             limit: raw.limit,
             offset: raw.offset,
             status: raw.status,
+            outcome: raw.outcome,
             q: raw.q,
             target_after: raw.target_after,
             target_before: raw.target_before,
@@ -507,6 +564,26 @@ fn parse_goal_list_query(
         }
     }
 
+    let mut outcomes = Vec::new();
+    for raw in &params.outcome {
+        for token in raw.split(',') {
+            let token = token.trim();
+            if token.is_empty() {
+                continue;
+            }
+            outcomes.push(match token {
+                "open" => GoalListOutcome::Open,
+                "achieved" => GoalListOutcome::Achieved,
+                "not_achieved" => GoalListOutcome::NotAchieved,
+                other => {
+                    return Err(ApiError::invalid_query(format!(
+                        "outcome must be one of open, achieved or not_achieved, got {other:?}"
+                    )));
+                }
+            });
+        }
+    }
+
     let q = parse_q(params.q.as_deref())?;
     let target_after = parse_target_date(params.target_after.as_deref(), "target_after")?;
     let target_before = parse_target_date(params.target_before.as_deref(), "target_before")?;
@@ -514,6 +591,7 @@ fn parse_goal_list_query(
     Ok((
         GoalListFilter {
             statuses,
+            outcomes,
             q,
             target_after,
             target_before,
@@ -551,6 +629,7 @@ fn parse_goal_list_query(
 pub async fn create_goal(
     service: web::Data<GoalService>,
     assignment: web::Data<AssignmentService>,
+    closures: web::Data<GoalClosureService>,
     checkins: web::Data<GoalCheckinService>,
     users: web::Data<dyn UserRepository>,
     links: web::Data<dyn GoalMilestoneRepository>,
@@ -606,20 +685,17 @@ pub async fn create_goal(
     // The service owns the measuring defaults (D24): no start date means
     // today, no cadence means none.
     match service.create(goal, start_date, checkin_cadence).await {
-        Ok(goal) => {
-            let people = resolve_summaries(users.as_ref(), [goal.owner_id])
-                .await
-                .map_err(repo_error_response)?;
-            let latests =
-                goal_latest_checkins(checkins.as_ref(), std::slice::from_ref(&goal)).await?;
-            Ok(HttpResponse::Created().json(goal_response(
+        Ok(goal) => Ok(HttpResponse::Created().json(
+            full_goal_response(
                 &goal,
-                &people,
-                &goal_progress_for(links.as_ref(), tasks.as_ref(), std::slice::from_ref(&goal))
-                    .await?,
-                &latests,
-            )))
-        }
+                closures.as_ref(),
+                checkins.as_ref(),
+                users.as_ref(),
+                links.as_ref(),
+                tasks.as_ref(),
+            )
+            .await?,
+        )),
         Err(GoalCreateError::InvalidDates(_)) => {
             Err(ApiError::bad_request(START_AFTER_TARGET_MESSAGE))
         }
@@ -652,9 +728,11 @@ pub async fn create_goal(
         (status = 401, description = "Missing or invalid session", body = ApiError)
     )
 )]
+#[allow(clippy::too_many_arguments)]
 pub async fn list_goals(
     query: web::Query<GoalListQuery>,
     service: web::Data<GoalListService>,
+    closures: web::Data<GoalClosureService>,
     checkins: web::Data<GoalCheckinService>,
     users: web::Data<dyn UserRepository>,
     links: web::Data<dyn GoalMilestoneRepository>,
@@ -664,11 +742,20 @@ pub async fn list_goals(
     let (filter, page_request) = parse_goal_list_query(&query.0)?;
     match service.list_page(&filter, &page_request).await {
         Ok(page) => {
-            // One user query for the whole page's owners (D17).
-            let people =
-                resolve_summaries(users.as_ref(), page.items.iter().map(|goal| goal.owner_id))
-                    .await
-                    .map_err(repo_error_response)?;
+            // One batched call for the whole page's current closures; an
+            // empty page touches no store at all (D24).
+            let current = goal_current_closures(closures.as_ref(), &page.items).await?;
+            // One user query for the whole page's owners and the people its
+            // closures name (D17, D24).
+            let people = resolve_summaries(
+                users.as_ref(),
+                page.items
+                    .iter()
+                    .map(|goal| goal.owner_id)
+                    .chain(closure_person_ids(current.values())),
+            )
+            .await
+            .map_err(repo_error_response)?;
             // Two batched lookups for the whole page's progress (roadmap 3.17, D23).
             let progress = goal_progress_for(links.as_ref(), tasks.as_ref(), &page.items).await?;
             // One batched call for the whole page's latest check-ins (D24).
@@ -677,7 +764,7 @@ pub async fn list_goals(
                 items: page
                     .items
                     .iter()
-                    .map(|goal| goal_response(goal, &people, &progress, &latests))
+                    .map(|goal| goal_response(goal, &people, &progress, &latests, &current))
                     .collect(),
                 total: page.total,
                 limit: page.limit,
@@ -703,8 +790,10 @@ pub async fn list_goals(
         (status = 404, description = "No goal with this id", body = ApiError)
     )
 )]
+#[allow(clippy::too_many_arguments)]
 pub async fn get_goal(
     goals: web::Data<PostgresGoalRepository>,
+    closures: web::Data<GoalClosureService>,
     checkins: web::Data<GoalCheckinService>,
     users: web::Data<dyn UserRepository>,
     links: web::Data<dyn GoalMilestoneRepository>,
@@ -713,20 +802,17 @@ pub async fn get_goal(
     path: web::Path<Uuid>,
 ) -> Result<HttpResponse, ApiError> {
     match goals.find_by_id(GoalId(*path)).await {
-        Ok(Some(goal)) => {
-            let people = resolve_summaries(users.as_ref(), [goal.owner_id])
-                .await
-                .map_err(repo_error_response)?;
-            let latests =
-                goal_latest_checkins(checkins.as_ref(), std::slice::from_ref(&goal)).await?;
-            Ok(HttpResponse::Ok().json(goal_response(
+        Ok(Some(goal)) => Ok(HttpResponse::Ok().json(
+            full_goal_response(
                 &goal,
-                &people,
-                &goal_progress_for(links.as_ref(), tasks.as_ref(), std::slice::from_ref(&goal))
-                    .await?,
-                &latests,
-            )))
-        }
+                closures.as_ref(),
+                checkins.as_ref(),
+                users.as_ref(),
+                links.as_ref(),
+                tasks.as_ref(),
+            )
+            .await?,
+        )),
         Ok(None) => Err(ApiError::not_found()),
         Err(err) => Err(repo_error_response(err)),
     }
@@ -754,13 +840,15 @@ pub async fn get_goal(
         ),
         (status = 401, description = "Missing or invalid session", body = ApiError),
         (status = 403, description = "Requires the Staff or Admin role", body = ApiError),
-        (status = 404, description = "No goal with this id", body = ApiError)
+        (status = 404, description = "No goal with this id", body = ApiError),
+        (status = 409, description = "The goal is closed (goal_closed)", body = ApiError)
     )
 )]
 #[allow(clippy::too_many_arguments)]
 pub async fn update_goal(
     goals: web::Data<PostgresGoalRepository>,
     service: web::Data<GoalService>,
+    closures: web::Data<GoalClosureService>,
     checkins: web::Data<GoalCheckinService>,
     users: web::Data<dyn UserRepository>,
     links: web::Data<dyn GoalMilestoneRepository>,
@@ -795,16 +883,17 @@ pub async fn update_goal(
         .update(updated)
         .await
         .map_err(goal_write_error_response)?;
-    let people = resolve_summaries(users.as_ref(), [goal.owner_id])
-        .await
-        .map_err(repo_error_response)?;
-    let latests = goal_latest_checkins(checkins.as_ref(), std::slice::from_ref(&goal)).await?;
-    Ok(HttpResponse::Ok().json(goal_response(
-        &goal,
-        &people,
-        &goal_progress_for(links.as_ref(), tasks.as_ref(), std::slice::from_ref(&goal)).await?,
-        &latests,
-    )))
+    Ok(HttpResponse::Ok().json(
+        full_goal_response(
+            &goal,
+            closures.as_ref(),
+            checkins.as_ref(),
+            users.as_ref(),
+            links.as_ref(),
+            tasks.as_ref(),
+        )
+        .await?,
+    ))
 }
 
 /// Delete Goal
@@ -821,7 +910,8 @@ pub async fn update_goal(
         (status = 204, description = "Goal deleted"),
         (status = 401, description = "Missing or invalid session", body = ApiError),
         (status = 403, description = "Requires the Staff or Admin role", body = ApiError),
-        (status = 404, description = "No goal with this id", body = ApiError)
+        (status = 404, description = "No goal with this id", body = ApiError),
+        (status = 409, description = "The goal is closed (goal_closed)", body = ApiError)
     )
 )]
 pub async fn delete_goal(
@@ -854,12 +944,14 @@ pub async fn delete_goal(
         (status = 400, description = "Unknown status value", body = ApiError),
         (status = 401, description = "Missing or invalid session", body = ApiError),
         (status = 403, description = "Requires the Staff or Admin role", body = ApiError),
-        (status = 404, description = "No goal with this id", body = ApiError)
+        (status = 404, description = "No goal with this id", body = ApiError),
+        (status = 409, description = "The goal is closed (goal_closed)", body = ApiError)
     )
 )]
 #[allow(clippy::too_many_arguments)]
 pub async fn set_goal_status_override(
     overrides: web::Data<StatusOverrideService>,
+    closures: web::Data<GoalClosureService>,
     checkins: web::Data<GoalCheckinService>,
     users: web::Data<dyn UserRepository>,
     links: web::Data<dyn GoalMilestoneRepository>,
@@ -872,20 +964,17 @@ pub async fn set_goal_status_override(
         .set_goal_override(GoalId(*path), body.status)
         .await
     {
-        Ok(goal) => {
-            let people = resolve_summaries(users.as_ref(), [goal.owner_id])
-                .await
-                .map_err(repo_error_response)?;
-            let latests =
-                goal_latest_checkins(checkins.as_ref(), std::slice::from_ref(&goal)).await?;
-            Ok(HttpResponse::Ok().json(goal_response(
+        Ok(goal) => Ok(HttpResponse::Ok().json(
+            full_goal_response(
                 &goal,
-                &people,
-                &goal_progress_for(links.as_ref(), tasks.as_ref(), std::slice::from_ref(&goal))
-                    .await?,
-                &latests,
-            )))
-        }
+                closures.as_ref(),
+                checkins.as_ref(),
+                users.as_ref(),
+                links.as_ref(),
+                tasks.as_ref(),
+            )
+            .await?,
+        )),
         Err(err) => Err(status_override_error_response(err)),
     }
 }
@@ -905,11 +994,14 @@ pub async fn set_goal_status_override(
         (status = 200, description = "The goal with its automatic status", body = GoalResponse),
         (status = 401, description = "Missing or invalid session", body = ApiError),
         (status = 403, description = "Requires the Staff or Admin role", body = ApiError),
-        (status = 404, description = "No goal with this id", body = ApiError)
+        (status = 404, description = "No goal with this id", body = ApiError),
+        (status = 409, description = "The goal is closed (goal_closed)", body = ApiError)
     )
 )]
+#[allow(clippy::too_many_arguments)]
 pub async fn clear_goal_status_override(
     overrides: web::Data<StatusOverrideService>,
+    closures: web::Data<GoalClosureService>,
     checkins: web::Data<GoalCheckinService>,
     users: web::Data<dyn UserRepository>,
     links: web::Data<dyn GoalMilestoneRepository>,
@@ -918,20 +1010,17 @@ pub async fn clear_goal_status_override(
     path: web::Path<Uuid>,
 ) -> Result<HttpResponse, ApiError> {
     match overrides.clear_goal_override(GoalId(*path)).await {
-        Ok(goal) => {
-            let people = resolve_summaries(users.as_ref(), [goal.owner_id])
-                .await
-                .map_err(repo_error_response)?;
-            let latests =
-                goal_latest_checkins(checkins.as_ref(), std::slice::from_ref(&goal)).await?;
-            Ok(HttpResponse::Ok().json(goal_response(
+        Ok(goal) => Ok(HttpResponse::Ok().json(
+            full_goal_response(
                 &goal,
-                &people,
-                &goal_progress_for(links.as_ref(), tasks.as_ref(), std::slice::from_ref(&goal))
-                    .await?,
-                &latests,
-            )))
-        }
+                closures.as_ref(),
+                checkins.as_ref(),
+                users.as_ref(),
+                links.as_ref(),
+                tasks.as_ref(),
+            )
+            .await?,
+        )),
         Err(err) => Err(status_override_error_response(err)),
     }
 }
@@ -957,12 +1046,17 @@ pub async fn clear_goal_status_override(
             description = "No goal with this id, or no user with the given owner_id",
             body = ApiError
         ),
-        (status = 409, description = "The user is deactivated", body = ApiError)
+        (
+            status = 409,
+            description = "The user is deactivated, or the goal is closed (goal_closed)",
+            body = ApiError
+        )
     )
 )]
 #[allow(clippy::too_many_arguments)]
 pub async fn set_goal_owner(
     assignment: web::Data<AssignmentService>,
+    closures: web::Data<GoalClosureService>,
     checkins: web::Data<GoalCheckinService>,
     users: web::Data<dyn UserRepository>,
     links: web::Data<dyn GoalMilestoneRepository>,
@@ -975,20 +1069,17 @@ pub async fn set_goal_owner(
         .set_goal_owner(GoalId(*path), UserId(body.owner_id))
         .await
     {
-        Ok(goal) => {
-            let people = resolve_summaries(users.as_ref(), [goal.owner_id])
-                .await
-                .map_err(repo_error_response)?;
-            let latests =
-                goal_latest_checkins(checkins.as_ref(), std::slice::from_ref(&goal)).await?;
-            Ok(HttpResponse::Ok().json(goal_response(
+        Ok(goal) => Ok(HttpResponse::Ok().json(
+            full_goal_response(
                 &goal,
-                &people,
-                &goal_progress_for(links.as_ref(), tasks.as_ref(), std::slice::from_ref(&goal))
-                    .await?,
-                &latests,
-            )))
-        }
+                closures.as_ref(),
+                checkins.as_ref(),
+                users.as_ref(),
+                links.as_ref(),
+                tasks.as_ref(),
+            )
+            .await?,
+        )),
         Err(err) => Err(assignment_error_response(err)),
     }
 }
@@ -1007,11 +1098,14 @@ pub async fn set_goal_owner(
         (status = 200, description = "The updated goal", body = GoalResponse),
         (status = 401, description = "Missing or invalid session", body = ApiError),
         (status = 403, description = "Requires the Staff or Admin role", body = ApiError),
-        (status = 404, description = "No goal with this id", body = ApiError)
+        (status = 404, description = "No goal with this id", body = ApiError),
+        (status = 409, description = "The goal is closed (goal_closed)", body = ApiError)
     )
 )]
+#[allow(clippy::too_many_arguments)]
 pub async fn clear_goal_owner(
     assignment: web::Data<AssignmentService>,
+    closures: web::Data<GoalClosureService>,
     checkins: web::Data<GoalCheckinService>,
     users: web::Data<dyn UserRepository>,
     links: web::Data<dyn GoalMilestoneRepository>,
@@ -1020,20 +1114,17 @@ pub async fn clear_goal_owner(
     path: web::Path<Uuid>,
 ) -> Result<HttpResponse, ApiError> {
     match assignment.clear_goal_owner(GoalId(*path)).await {
-        Ok(goal) => {
-            let people = resolve_summaries(users.as_ref(), [goal.owner_id])
-                .await
-                .map_err(repo_error_response)?;
-            let latests =
-                goal_latest_checkins(checkins.as_ref(), std::slice::from_ref(&goal)).await?;
-            Ok(HttpResponse::Ok().json(goal_response(
+        Ok(goal) => Ok(HttpResponse::Ok().json(
+            full_goal_response(
                 &goal,
-                &people,
-                &goal_progress_for(links.as_ref(), tasks.as_ref(), std::slice::from_ref(&goal))
-                    .await?,
-                &latests,
-            )))
-        }
+                closures.as_ref(),
+                checkins.as_ref(),
+                users.as_ref(),
+                links.as_ref(),
+                tasks.as_ref(),
+            )
+            .await?,
+        )),
         Err(err) => Err(assignment_error_response(err)),
     }
 }
@@ -1066,7 +1157,8 @@ pub async fn clear_goal_owner(
         (status = 404, description = "No goal with this id", body = ApiError),
         (
             status = 409,
-            description = "The goal already has check-ins, so its measure cannot become yes/no",
+            description =
+                "The goal already has check-ins, so its measure cannot become yes/no, or the goal is closed (goal_closed)",
             body = ApiError
         )
     )
@@ -1074,6 +1166,7 @@ pub async fn clear_goal_owner(
 #[allow(clippy::too_many_arguments)]
 pub async fn set_goal_measure(
     measures: web::Data<GoalMeasureService>,
+    closures: web::Data<GoalClosureService>,
     checkins: web::Data<GoalCheckinService>,
     users: web::Data<dyn UserRepository>,
     links: web::Data<dyn GoalMilestoneRepository>,
@@ -1089,20 +1182,17 @@ pub async fn set_goal_measure(
         checkin_cadence: request.checkin_cadence,
     };
     match measures.set_measure_settings(GoalId(*path), settings).await {
-        Ok(goal) => {
-            let people = resolve_summaries(users.as_ref(), [goal.owner_id])
-                .await
-                .map_err(repo_error_response)?;
-            let latests =
-                goal_latest_checkins(checkins.as_ref(), std::slice::from_ref(&goal)).await?;
-            Ok(HttpResponse::Ok().json(goal_response(
+        Ok(goal) => Ok(HttpResponse::Ok().json(
+            full_goal_response(
                 &goal,
-                &people,
-                &goal_progress_for(links.as_ref(), tasks.as_ref(), std::slice::from_ref(&goal))
-                    .await?,
-                &latests,
-            )))
-        }
+                closures.as_ref(),
+                checkins.as_ref(),
+                users.as_ref(),
+                links.as_ref(),
+                tasks.as_ref(),
+            )
+            .await?,
+        )),
         Err(err) => Err(goal_measure_error_response(err)),
     }
 }

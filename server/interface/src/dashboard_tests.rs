@@ -16,6 +16,7 @@ use application::assignment::AssignmentService;
 use application::auth::SessionService;
 use application::dashboard::DashboardService;
 use application::goal_checkins::GoalCheckinService;
+use application::goal_closure::GoalClosureService;
 use application::goal_lock::GoalLock;
 use application::goal_milestone_links::GoalMilestoneLinkService;
 use application::ports::{
@@ -164,7 +165,7 @@ macro_rules! test_app {
                     Arc::new(PostgresGoalRepository::new(pool.clone())),
                     Arc::new(PostgresMilestoneRepository::new(pool.clone())),
                     Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
-                    computation,
+                    computation.clone(),
                     Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
                         pool.clone(),
                     )))),
@@ -189,6 +190,17 @@ macro_rules! test_app {
                     Arc::new(PostgresDashboardRepository::new(pool.clone())),
                     users.clone(),
                     Arc::new(PostgresTaskRepository::new(pool.clone())),
+                    Arc::new(SystemClock),
+                )))
+                // Goal close-out (roadmap 3.19, D24): every goal response
+                // reads the current closure through this service.
+                .app_data(web::Data::new(GoalClosureService::new(
+                    Arc::new(PostgresGoalRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalCheckinRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
+                    Arc::new(PostgresTaskRepository::new(pool.clone())),
+                    computation.clone(),
                     Arc::new(SystemClock),
                 )))
                 .app_data(web::Data::new(CookieSettings { secure: false }))

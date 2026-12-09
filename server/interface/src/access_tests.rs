@@ -21,6 +21,7 @@ use application::auth::password::PasswordAuthProvider;
 use application::auth::provider::AuthProviders;
 use application::dashboard::DashboardService;
 use application::goal_checkins::GoalCheckinService;
+use application::goal_closure::GoalClosureService;
 use application::goal_list::GoalListService;
 use application::goal_lock::GoalLock;
 use application::goal_measure::GoalMeasureService;
@@ -247,7 +248,7 @@ macro_rules! test_app {
                 )))
                 .app_data(web::Data::new(GoalService::new(
                     Arc::new(PostgresGoalRepository::new(pool.clone())),
-                    computation,
+                    computation.clone(),
                     Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
                         pool.clone(),
                     )))),
@@ -282,6 +283,17 @@ macro_rules! test_app {
                     Arc::new(SystemClock),
                 )))
                 .app_data(providers)
+                // Goal close-out (roadmap 3.19, D24): every goal response
+                // reads the current closure through this service.
+                .app_data(web::Data::new(GoalClosureService::new(
+                    Arc::new(PostgresGoalRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalCheckinRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
+                    Arc::new(PostgresTaskRepository::new(pool.clone())),
+                    computation.clone(),
+                    Arc::new(SystemClock),
+                )))
                 .app_data(web::Data::new(CookieSettings { secure: false }))
                 // Rate limiting is disabled in these tests (they assert the
                 // access matrix, not throttling — the rate-limit tests run it
@@ -516,6 +528,26 @@ fn protected_routes() -> Vec<(Method, String, Permission, Option<serde_json::Val
             Method::DELETE,
             format!("/api/goals/{goal}/checkins/{debug_id}"),
             Permission::EditContent,
+            None,
+        ),
+        // Goal close-out (roadmap 3.19, D24): Staff may close, only an Admin
+        // may reopen, any signed-in role may read the history.
+        (
+            Method::POST,
+            format!("/api/goals/{goal}/close"),
+            Permission::EditContent,
+            Some(serde_json::json!({ "outcome": "achieved" })),
+        ),
+        (
+            Method::POST,
+            format!("/api/goals/{goal}/reopen"),
+            Permission::ReopenGoal,
+            Some(serde_json::json!({ "reason": "access test" })),
+        ),
+        (
+            Method::GET,
+            format!("/api/goals/{goal}/closures"),
+            Permission::ViewContent,
             None,
         ),
         // The goal–milestone linkage routes (roadmap 3.4).

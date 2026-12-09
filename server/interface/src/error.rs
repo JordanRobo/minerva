@@ -10,6 +10,7 @@ use actix_web::{HttpResponse, ResponseError, http};
 use application::account_links::AccountLinkError;
 use application::assignment::AssignmentError;
 use application::goal_checkins::GoalCheckinError;
+use application::goal_closure::GoalClosureError;
 use application::goal_measure::GoalMeasureError;
 use application::goal_milestone_links::GoalMilestoneLinkError;
 use application::goal_service::GoalWriteError;
@@ -222,6 +223,25 @@ impl ApiError {
         }
     }
 
+    /// 409 — the goal already carries a current closure (roadmap 3.19, D24).
+    pub fn goal_already_closed(message: impl Into<String>) -> Self {
+        Self {
+            code: "goal_already_closed".to_owned(),
+            message: message.into(),
+            retry_after: None,
+        }
+    }
+
+    /// 409 — the goal was never closed, so there is nothing to reopen
+    /// (roadmap 3.19, D24).
+    pub fn goal_not_closed(message: impl Into<String>) -> Self {
+        Self {
+            code: "goal_not_closed".to_owned(),
+            message: message.into(),
+            retry_after: None,
+        }
+    }
+
     /// 409 — the operation conflicts with the current state (e.g. a duplicate).
     pub fn conflict(message: impl Into<String>) -> Self {
         Self {
@@ -353,7 +373,9 @@ impl ResponseError for ApiError {
             | "user_deactivated"
             | "measure_not_numeric"
             | "measure_has_checkins"
-            | "goal_closed" => http::StatusCode::CONFLICT,
+            | "goal_closed"
+            | "goal_already_closed"
+            | "goal_not_closed" => http::StatusCode::CONFLICT,
             "internal_error" => http::StatusCode::INTERNAL_SERVER_ERROR,
             // bad_request, invalid_query, invalid_reference, invalid_token, and any unknown code
             _ => http::StatusCode::BAD_REQUEST,
@@ -523,8 +545,23 @@ pub(crate) const FUTURE_MEASURED_ON_MESSAGE: &str = "The measured-on date can't 
 
 /// The plain-language 409 when any write touches a closed goal (D24): the
 /// close-out record is protected until an admin reopens it.
-pub(crate) const GOAL_CLOSED_MESSAGE: &str =
-    "This goal is closed and can't be changed. An admin can reopen it if it needs to.";
+pub(crate) const GOAL_CLOSED_MESSAGE: &str = "This goal is closed. An administrator can reopen it.";
+
+/// The plain-language 409 when closing a goal that already carries a current
+/// closure (D24): it must be reopened first.
+pub(crate) const GOAL_ALREADY_CLOSED_MESSAGE: &str = "This goal is already closed.";
+
+/// The plain-language 409 when reopening a goal that was never closed (D24).
+pub(crate) const GOAL_NOT_CLOSED_MESSAGE: &str = "This goal isn't closed.";
+
+/// The plain-language 400 when a closing note is longer than the record
+/// allows (D24).
+pub(crate) const CLOSURE_NOTE_MESSAGE: &str = "The closing note can be at most 2000 characters.";
+
+/// The plain-language 400 when a reopen reason is blank or too long (D24):
+/// reopening a protected record must say why.
+pub(crate) const REOPEN_REASON_MESSAGE: &str =
+    "A reason is required to reopen a goal, up to 1000 characters.";
 
 /// Translate a [`GoalMeasureError`] into the [`ApiError`] it renders as: a
 /// missing goal -> 404 `goal_not_found`, a start date after the target -> 400
@@ -559,6 +596,25 @@ pub fn goal_checkin_error_response(error: GoalCheckinError) -> ApiError {
         GoalCheckinError::FutureDate => ApiError::bad_request(FUTURE_MEASURED_ON_MESSAGE),
         GoalCheckinError::InvalidNote(_) => ApiError::bad_request(error.to_string()),
         GoalCheckinError::Repository(err) => repo_error_response(err),
+    }
+}
+
+/// Translate a [`GoalClosureError`] into the [`ApiError`] it renders as: a
+/// missing goal -> 404 `goal_not_found`, closing an already-closed goal ->
+/// 409 `goal_already_closed`, reopening a goal that was never closed -> 409
+/// `goal_not_closed`, an over-long closing note or a blank/over-long reopen
+/// reason -> 400 with a plain-language message. Repository failures map like
+/// any other (D24).
+pub fn goal_closure_error_response(error: GoalClosureError) -> ApiError {
+    match error {
+        GoalClosureError::GoalNotFound => ApiError::goal_not_found(error.to_string()),
+        GoalClosureError::AlreadyClosed => {
+            ApiError::goal_already_closed(GOAL_ALREADY_CLOSED_MESSAGE)
+        }
+        GoalClosureError::NotClosed => ApiError::goal_not_closed(GOAL_NOT_CLOSED_MESSAGE),
+        GoalClosureError::InvalidNote(_) => ApiError::bad_request(CLOSURE_NOTE_MESSAGE),
+        GoalClosureError::InvalidReason(_) => ApiError::bad_request(REOPEN_REASON_MESSAGE),
+        GoalClosureError::Repository(err) => repo_error_response(err),
     }
 }
 

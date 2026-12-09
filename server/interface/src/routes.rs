@@ -11,8 +11,8 @@ use utoipa_swagger_ui::SwaggerUi;
 use crate::error::ApiError;
 use crate::openapi::ApiDoc;
 use crate::{
-    account_links, auth, dashboard, debug, goal_checkins, goal_milestones, goals, invites,
-    milestones, people, redirect, sso_rules, task_comments, task_relations, tasks, users,
+    account_links, auth, dashboard, debug, goal_checkins, goal_closures, goal_milestones, goals,
+    invites, milestones, people, redirect, sso_rules, task_comments, task_relations, tasks, users,
 };
 
 async fn health() -> HttpResponse {
@@ -76,6 +76,20 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
                 .route(
                     "/goals/{id}/checkins/{checkin_id}",
                     web::delete().to(goal_checkins::delete_goal_checkin),
+                )
+                // Goal close-out (roadmap 3.19, D24): closing freezes the
+                // record and locks the goal; only an admin reopens it.
+                .route(
+                    "/goals/{id}/close",
+                    web::post().to(goal_closures::close_goal),
+                )
+                .route(
+                    "/goals/{id}/reopen",
+                    web::post().to(goal_closures::reopen_goal),
+                )
+                .route(
+                    "/goals/{id}/closures",
+                    web::get().to(goal_closures::list_goal_closures),
                 )
                 .route("/milestones", web::post().to(milestones::create_milestone))
                 .route("/milestones", web::get().to(milestones::list_milestones))

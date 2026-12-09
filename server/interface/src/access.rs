@@ -7,6 +7,7 @@
 //! - [`ViewAccess`] — view content (the GET goal/milestone/task routes).
 //! - [`EditAccess`] — create or modify content (POST/PUT/DELETE).
 //! - [`AdminAccess`] — manage users (the `/api/users` and `/debug/*` routes).
+//! - [`ReopenAccess`] — reopen a closed goal (`Permission::ReopenGoal`, Admin only).
 //!
 //! A missing or invalid session is a 401 (from `AuthenticatedUser`); a valid
 //! session whose role lacks the permission is a 403 with the standard error
@@ -42,6 +43,13 @@ pub struct AdminAccess {
     pub user: User,
 }
 
+/// A signed-in admin who may reopen a closed goal (roadmap 3.19, D24) — its
+/// own level because the permission is `ReopenGoal`, not `ManageUsers`: an
+/// admin holds it, staff does not.
+pub struct ReopenAccess {
+    pub user: User,
+}
+
 /// Resolve the session and check `permission` in one step: 401 when there is
 /// no valid session, 403 when the role lacks the permission.
 async fn resolve(req: &HttpRequest, permission: Permission) -> Result<User, ApiError> {
@@ -74,3 +82,4 @@ macro_rules! access_extractor {
 access_extractor!(ViewAccess, Permission::ViewContent);
 access_extractor!(EditAccess, Permission::EditContent);
 access_extractor!(AdminAccess, Permission::ManageUsers);
+access_extractor!(ReopenAccess, Permission::ReopenGoal);

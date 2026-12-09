@@ -31,6 +31,9 @@ Link a milestone to a goal. Safe to repeat: linking a pair that is already linke
 **404** — No goal or milestone with this id
   - standard error envelope: `{"error": {"code", "message"}}`
 
+**409** — The goal is closed (goal_closed)
+  - standard error envelope: `{"error": {"code", "message"}}`
+
 ## DELETE `/api/goals/{goal_id}/milestones/{milestone_id}`
 
 **Unlink Goal from Milestone.**
@@ -56,6 +59,9 @@ Remove the link between a goal and a milestone. Safe to repeat: unlinking a pair
   - standard error envelope: `{"error": {"code", "message"}}`
 
 **404** — No goal or milestone with this id
+  - standard error envelope: `{"error": {"code", "message"}}`
+
+**409** — The goal is closed (goal_closed)
   - standard error envelope: `{"error": {"code", "message"}}`
 
 ## PUT `/api/goals/{goal_id}/milestones/{milestone_id}/checkin-prompt`
@@ -91,6 +97,9 @@ Schema `CheckinPromptRequest` (required):
   - standard error envelope: `{"error": {"code", "message"}}`
 
 **404** — No goal or milestone with this id, or the pair is not linked (link_not_found)
+  - standard error envelope: `{"error": {"code", "message"}}`
+
+**409** — The goal is closed (goal_closed)
   - standard error envelope: `{"error": {"code", "message"}}`
 
 ## GET `/api/goals/{id}/milestones`

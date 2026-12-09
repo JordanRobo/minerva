@@ -16,6 +16,7 @@ use actix_web::test::{TestRequest, init_service, read_body};
 use actix_web::web;
 use application::auth::SessionService;
 use application::goal_checkins::GoalCheckinService;
+use application::goal_closure::GoalClosureService;
 use application::goal_list::GoalListService;
 use application::goal_lock::GoalLock;
 use application::pagination::PageRequest;
@@ -121,6 +122,24 @@ macro_rules! test_app {
                     Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
                         pool.clone(),
                     )))),
+                )))
+                // Goal close-out (roadmap 3.19, D24): every goal response
+                // reads the current closure through this service.
+                .app_data(web::Data::new(GoalClosureService::new(
+                    Arc::new(PostgresGoalRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalCheckinRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
+                    Arc::new(PostgresTaskRepository::new(pool.clone())),
+                    Arc::new(StatusComputationService::new(
+                        Arc::new(PostgresGoalRepository::new(pool.clone())),
+                        Arc::new(PostgresMilestoneRepository::new(pool.clone())),
+                        Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
+                        Arc::new(PostgresTaskRepository::new(pool.clone())),
+                        Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
+                        Arc::new(SystemClock),
+                    )),
+                    Arc::new(SystemClock),
                 )))
                 .app_data(web::Data::new(CookieSettings { secure: false }))
                 .configure(routes::configure),
@@ -326,11 +345,13 @@ async fn the_list_answers_with_the_page_envelope_and_standard_goal_items() {
     assert_eq!(item["status"], "on_track");
     assert_eq!(item["status_source"], "automatic");
     assert_eq!(item["automatic_status"], "on_track");
+    assert!(item["closure"].is_null(), "an open goal carries no closure");
     assert_eq!(
         keys(item),
         [
             "automatic_status",
             "checkin_cadence",
+            "closure",
             "created_at",
             "description",
             "id",

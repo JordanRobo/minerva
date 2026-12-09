@@ -141,10 +141,13 @@ API call — do not guess shapes from memory.
 | POST | `/api/goals/{id}/checkins` | Staff or Admin | Create Goal Check-in | [goal-checkins](references/goal-checkins.md#post-api-goals-id-checkins) |
 | PUT | `/api/goals/{id}/checkins/{checkin_id}` | Staff or Admin | Update Goal Check-in | [goal-checkins](references/goal-checkins.md#put-api-goals-id-checkins-checkin-id) |
 | DELETE | `/api/goals/{id}/checkins/{checkin_id}` | Staff or Admin | Delete Goal Check-in | [goal-checkins](references/goal-checkins.md#delete-api-goals-id-checkins-checkin-id) |
+| POST | `/api/goals/{id}/close` | Staff or Admin | Close Goal | [goals](references/goals.md#post-api-goals-id-close) |
+| GET | `/api/goals/{id}/closures` | any signed-in user | List Goal Closures | [goals](references/goals.md#get-api-goals-id-closures) |
 | PUT | `/api/goals/{id}/measure` | Staff or Admin | Set Goal Measure | [goals](references/goals.md#put-api-goals-id-measure) |
 | GET | `/api/goals/{id}/milestones` | any signed-in user | List Goal's Milestones | [goal-milestone-links](references/goal-milestone-links.md#get-api-goals-id-milestones) |
 | PUT | `/api/goals/{id}/owner` | Staff or Admin | Set Goal Owner | [goals](references/goals.md#put-api-goals-id-owner) |
 | DELETE | `/api/goals/{id}/owner` | Staff or Admin | Clear Goal Owner | [goals](references/goals.md#delete-api-goals-id-owner) |
+| POST | `/api/goals/{id}/reopen` | Admin | Reopen Goal | [goals](references/goals.md#post-api-goals-id-reopen) |
 | PUT | `/api/goals/{id}/status-override` | Staff or Admin | Set Goal Status Override | [goals](references/goals.md#put-api-goals-id-status-override) |
 | DELETE | `/api/goals/{id}/status-override` | Staff or Admin | Clear Goal Status Override | [goals](references/goals.md#delete-api-goals-id-status-override) |
 | GET | `/api/invites` | Admin | List Invites | [invites](references/invites.md#get-api-invites) |

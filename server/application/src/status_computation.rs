@@ -445,7 +445,9 @@ mod tests {
     use crate::ports::goal_repository::fakes::InMemoryGoalRepository;
     use crate::ports::milestone_repository::fakes::InMemoryMilestoneRepository;
     use crate::ports::task_repository::fakes::InMemoryTaskRepository;
-    use crate::ports::{TaskCounts, TaskListFilter};
+    use crate::ports::{
+        GoalListFilter, MeasureSettings, MilestoneListFilter, TaskCounts, TaskListFilter,
+    };
 
     use super::*;
 
@@ -1046,6 +1048,277 @@ mod tests {
                 .await
                 .unwrap(),
             0
+        );
+    }
+
+    /// Delegates to the milestone fake but answers `NotFound` from
+    /// `set_automatic_status` for one doomed id — the row a concurrent
+    /// delete takes away between the sweep's fetch and its write.
+    struct VanishingMilestoneRepository {
+        inner: Arc<InMemoryMilestoneRepository>,
+        doomed: MilestoneId,
+    }
+
+    #[async_trait::async_trait]
+    impl MilestoneRepository for VanishingMilestoneRepository {
+        async fn create(&self, milestone: Milestone) -> Result<Milestone, RepositoryError> {
+            self.inner.create(milestone).await
+        }
+
+        async fn find_by_id(&self, id: MilestoneId) -> Result<Option<Milestone>, RepositoryError> {
+            self.inner.find_by_id(id).await
+        }
+
+        async fn find_by_ids(
+            &self,
+            ids: &[MilestoneId],
+        ) -> Result<Vec<Milestone>, RepositoryError> {
+            self.inner.find_by_ids(ids).await
+        }
+
+        async fn list(&self) -> Result<Vec<Milestone>, RepositoryError> {
+            self.inner.list().await
+        }
+
+        async fn list_all_ids(&self) -> Result<Vec<MilestoneId>, RepositoryError> {
+            self.inner.list_all_ids().await
+        }
+
+        async fn update(&self, milestone: Milestone) -> Result<Milestone, RepositoryError> {
+            self.inner.update(milestone).await
+        }
+
+        async fn set_status_override(
+            &self,
+            id: MilestoneId,
+            status_override: Option<Status>,
+        ) -> Result<(), RepositoryError> {
+            self.inner.set_status_override(id, status_override).await
+        }
+
+        async fn set_automatic_status(
+            &self,
+            id: MilestoneId,
+            status: Status,
+            completes_at: DateTime<Utc>,
+        ) -> Result<bool, RepositoryError> {
+            if id == self.doomed {
+                return Err(RepositoryError::NotFound);
+            }
+            self.inner
+                .set_automatic_status(id, status, completes_at)
+                .await
+        }
+
+        async fn set_owner(
+            &self,
+            id: MilestoneId,
+            owner_id: Option<UserId>,
+        ) -> Result<Milestone, RepositoryError> {
+            self.inner.set_owner(id, owner_id).await
+        }
+
+        async fn delete(&self, id: MilestoneId) -> Result<(), RepositoryError> {
+            self.inner.delete(id).await
+        }
+
+        async fn list_page(
+            &self,
+            filter: &MilestoneListFilter,
+            page: &PageRequest,
+        ) -> Result<Page<Milestone>, RepositoryError> {
+            self.inner.list_page(filter, page).await
+        }
+    }
+
+    /// The goal-side twin: `NotFound` from `set_automatic_status` for one
+    /// doomed id, everything else delegated.
+    struct VanishingGoalRepository {
+        inner: Arc<InMemoryGoalRepository>,
+        doomed: GoalId,
+    }
+
+    #[async_trait::async_trait]
+    impl GoalRepository for VanishingGoalRepository {
+        async fn create(&self, goal: Goal) -> Result<Goal, RepositoryError> {
+            self.inner.create(goal).await
+        }
+
+        async fn find_by_id(&self, id: GoalId) -> Result<Option<Goal>, RepositoryError> {
+            self.inner.find_by_id(id).await
+        }
+
+        async fn find_by_ids(&self, ids: &[GoalId]) -> Result<Vec<Goal>, RepositoryError> {
+            self.inner.find_by_ids(ids).await
+        }
+
+        async fn list(&self) -> Result<Vec<Goal>, RepositoryError> {
+            self.inner.list().await
+        }
+
+        async fn list_all_ids(&self) -> Result<Vec<GoalId>, RepositoryError> {
+            self.inner.list_all_ids().await
+        }
+
+        async fn update(&self, goal: Goal) -> Result<Goal, RepositoryError> {
+            self.inner.update(goal).await
+        }
+
+        async fn set_status_override(
+            &self,
+            id: GoalId,
+            status_override: Option<Status>,
+        ) -> Result<(), RepositoryError> {
+            self.inner.set_status_override(id, status_override).await
+        }
+
+        async fn set_automatic_status(
+            &self,
+            id: GoalId,
+            status: Status,
+        ) -> Result<bool, RepositoryError> {
+            if id == self.doomed {
+                return Err(RepositoryError::NotFound);
+            }
+            self.inner.set_automatic_status(id, status).await
+        }
+
+        async fn set_owner(
+            &self,
+            id: GoalId,
+            owner_id: Option<UserId>,
+        ) -> Result<Goal, RepositoryError> {
+            self.inner.set_owner(id, owner_id).await
+        }
+
+        async fn set_measure_settings(
+            &self,
+            id: GoalId,
+            settings: MeasureSettings,
+        ) -> Result<Goal, RepositoryError> {
+            self.inner.set_measure_settings(id, settings).await
+        }
+
+        async fn delete(&self, id: GoalId) -> Result<(), RepositoryError> {
+            self.inner.delete(id).await
+        }
+
+        async fn list_page(
+            &self,
+            filter: &GoalListFilter,
+            page: &PageRequest,
+        ) -> Result<Page<Goal>, RepositoryError> {
+            self.inner.list_page(filter, page).await
+        }
+    }
+
+    #[tokio::test]
+    async fn a_row_losing_its_write_mid_sweep_is_skipped_not_fatal() {
+        // The error contract's "an entity may be deleted mid-flight": one
+        // row whose write loses to a concurrent delete is skipped per row,
+        // it must never abort the sweep (the old sweep-aborting flake).
+        let milestones = Arc::new(InMemoryMilestoneRepository::new());
+        let tasks = Arc::new(InMemoryTaskRepository::new());
+        // Both compute to OffTrack (halfway, no work done); the doomed one
+        // still exists at fetch time and loses only its write.
+        let doomed = milestone(day(1, 1), Some(day(1, 31)), Status::OnTrack, None);
+        let healthy = milestone(day(1, 1), Some(day(1, 31)), Status::OnTrack, None);
+        for m in [&doomed, &healthy] {
+            milestones.create(m.clone()).await.unwrap();
+            for _ in 0..4 {
+                tasks.create(task(m.id, TaskStatus::Backlog)).await.unwrap();
+            }
+        }
+        let service = StatusComputationService::new(
+            Arc::new(InMemoryGoalRepository::new()),
+            Arc::new(VanishingMilestoneRepository {
+                inner: milestones.clone(),
+                doomed: doomed.id,
+            }),
+            Arc::new(InMemoryGoalMilestoneRepository::new(
+                Arc::new(InMemoryGoalRepository::new()),
+                milestones.clone(),
+            )),
+            tasks,
+            Arc::new(CountingClosures::default()),
+            Arc::new(FixedClock(day(1, 16))),
+        );
+
+        let changed = service
+            .recompute_milestones(&[doomed.id, healthy.id])
+            .await
+            .unwrap();
+
+        assert_eq!(changed, 1, "the doomed row is skipped, not fatal");
+        assert_eq!(
+            milestones
+                .find_by_id(doomed.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
+            Status::OnTrack,
+            "the vanishing row keeps its stored status"
+        );
+        assert_eq!(
+            milestones
+                .find_by_id(healthy.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
+            Status::OffTrack,
+            "the sweep continued to the next row"
+        );
+
+        // The goal side: both rollups would move OnTrack → OffTrack through
+        // an overridden linked milestone; the doomed goal loses its write.
+        let goals = Arc::new(InMemoryGoalRepository::new());
+        let linked = milestone(day(1, 1), None, Status::OnTrack, Some(Status::OffTrack));
+        milestones.create(linked.clone()).await.unwrap();
+        let doomed_goal = goal(Status::OnTrack, None);
+        let healthy_goal = goal(Status::OnTrack, None);
+        goals.create(doomed_goal.clone()).await.unwrap();
+        goals.create(healthy_goal.clone()).await.unwrap();
+        let goal_milestones =
+            InMemoryGoalMilestoneRepository::new(goals.clone(), milestones.clone());
+        goal_milestones.link_pair(doomed_goal.id, linked.id);
+        goal_milestones.link_pair(healthy_goal.id, linked.id);
+        let service = StatusComputationService::new(
+            Arc::new(VanishingGoalRepository {
+                inner: goals.clone(),
+                doomed: doomed_goal.id,
+            }),
+            milestones.clone(),
+            Arc::new(goal_milestones),
+            Arc::new(InMemoryTaskRepository::new()),
+            Arc::new(CountingClosures::default()),
+            Arc::new(FixedClock(day(1, 16))),
+        );
+
+        let changed = service
+            .recompute_goals(&[doomed_goal.id, healthy_goal.id])
+            .await
+            .unwrap();
+
+        assert_eq!(changed, 1);
+        assert_eq!(
+            goals
+                .find_by_id(doomed_goal.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
+            Status::OnTrack
+        );
+        assert_eq!(
+            goals
+                .find_by_id(healthy_goal.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
+            Status::OffTrack
         );
     }
 

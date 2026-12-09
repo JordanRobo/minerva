@@ -176,7 +176,11 @@ pub async fn list_goal_checkins(
         (status = 401, description = "Missing or invalid session", body = ApiError),
         (status = 403, description = "Requires the Staff or Admin role", body = ApiError),
         (status = 404, description = "No goal with this id", body = ApiError),
-        (status = 409, description = "The goal is a yes/no goal", body = ApiError)
+        (
+            status = 409,
+            description = "The goal is a yes/no goal, or the goal is closed (goal_closed)",
+            body = ApiError
+        )
     )
 )]
 pub async fn create_goal_checkin(
@@ -236,7 +240,8 @@ pub async fn create_goal_checkin(
             status = 404,
             description = "No goal, or no check-in on that goal, with this id",
             body = ApiError
-        )
+        ),
+        (status = 409, description = "The goal is closed (goal_closed)", body = ApiError)
     )
 )]
 pub async fn update_goal_checkin(
@@ -290,7 +295,8 @@ pub async fn update_goal_checkin(
             status = 404,
             description = "No goal, or no check-in on that goal, with this id",
             body = ApiError
-        )
+        ),
+        (status = 409, description = "The goal is closed (goal_closed)", body = ApiError)
     )
 )]
 pub async fn delete_goal_checkin(

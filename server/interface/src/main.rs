@@ -7,6 +7,7 @@ mod dashboard;
 mod debug;
 mod error;
 mod goal_checkins;
+mod goal_closures;
 mod goal_milestones;
 mod goal_progress;
 mod goals;
@@ -31,6 +32,9 @@ mod dashboard_tests;
 
 #[cfg(test)]
 mod goal_checkin_tests;
+
+#[cfg(test)]
+mod goal_closure_tests;
 
 #[cfg(test)]
 mod goal_list_tests;
@@ -334,11 +338,11 @@ async fn main() -> std::io::Result<()> {
         recomputation.clone(),
         goal_lock.clone(),
     ));
-    // Goal close-out (roadmap 3.19 step 2, D24): closing, reopening and
-    // reading the frozen close-out record go through the service; it reads
-    // the goal's delivery live at close time through the link and task
-    // ports, over its own repository instances on the shared pool. No
-    // endpoints yet — they land with step 3.
+    // Goal close-out (roadmap 3.19, D24): closing, reopening and reading the
+    // frozen close-out record go through the service; it reads the goal's
+    // delivery live at close time through the link and task ports, over its
+    // own repository instances on the shared pool. The endpoints are the
+    // close/reopen/closures routes (step 3).
     let goal_closure_service = web::Data::new(GoalClosureService::new(
         Arc::new(PostgresGoalRepository::new(pool.clone())),
         Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
