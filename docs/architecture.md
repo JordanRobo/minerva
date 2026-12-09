@@ -39,6 +39,38 @@ Rules:
   defaults provided in `deploy/docker-compose.yml` — never hardcoded in Rust
   source. The future `S3_*` settings will arrive through the same layering.
 
+## Backend feature index
+
+What exists and where each behaviour is specified. Roadmap items are the
+scope source; "Detail" points at the section of this document that carries
+the rules.
+
+| Feature | Roadmap | Decision | Code | Detail |
+|---|---|---|---|---|
+| Auth providers (Argon2id password, OIDC) and cookie sessions | 2.1–2.3 | D1 | `application::auth`, `interface::redirect` | Sessions and authentication |
+| First-admin bootstrap, invite-only signup | 2.5 | D1 | `application::bootstrap` | User administration |
+| Invite & password-reset token links | 2.6 | D2, D3 | `application::account_links` | Invites and password reset |
+| Roles, permissions and route protection (`ViewAccess`/`EditAccess`/`AdminAccess`/`ReopenAccess`) | 2.4 | — | `application::authz`, `interface/src/access.rs` | Authorization |
+| SSO group-to-role mapping | 2.7 | D8, D15 | `application::sso_roles` | SSO group mapping |
+| Rate limiting (fixed windows, fail-open, hashed subjects) | 2.8 | — | `application::rate_limit` | Sessions and authentication |
+| Goals / milestones / tasks CRUD | 3.1, 3.3, 3.5 | — | `application::{goal,milestone,task}_service` | sections below per feature |
+| Manual status overrides (sticky) | 3.2 | D12 | `application::status_override` | Status overrides |
+| Automatic status computation (persisted, healed by sweeps) | 3.13 | D19 | `application::status_computation` | Status computation |
+| Goal progress read aggregates (delivery rollups) | 3.17 | D23 | read-time rollups over the ports | Status computation ("Wire format") |
+| Measured goals: measure, dated check-ins, cadence, milestone reminder | 3.18 | D24 | `application::{goal_measure,goal_checkins}` | Measured goals |
+| Goal close-out: closure record, closed-goal write lock, close/reopen API | 3.19 | D24 | `application::{goal_closure,goal_lock}` | Measured goals |
+| Progress snapshots (daily sweep + manual-change rows) | 3.14 | D5, D21 | `application::progress_snapshots` | Progress snapshots |
+| Dashboard read API (summary, trends, timeline) | 3.15 | D22 | `application::dashboard`, `DashboardRepository` port | Dashboard API |
+| Goal↔milestone linkage | 3.4 | — | `application::goal_milestone_links` | Goal↔milestone links |
+| Task relations (one canonical row, derived `is_blocked`) | 3.6 | D4 | `application::task_relations` | Task relations |
+| Board-state transitions (single-column `PATCH`) | 3.7 | D6 | `application::task_status` | Task board transitions |
+| API error envelope and conventions | 3.8 | — | `interface/src/error.rs` | Authorization / API documentation |
+| Pagination, filtering and shared default ordering (D16 envelope) | 3.10, 3.16 | D16 | `application::{pagination,task_list,goal_list,milestone_list}` | List pagination, filtering and ordering |
+| Assignees, owners and person summaries | 3.11 | D17 | `application::assignment` | Assignees and owners |
+| Task comments (flat plain-text notes, author authz) | 3.12 | D20 | `application::task_comments`, `application::authz` | Task comments |
+| OpenAPI 3 + Swagger UI from code annotations | 3.9 | — | `interface/src/openapi.rs` | API documentation |
+| Maintenance runner (recompute, snapshot, purge jobs under advisory locks) | 3.13, 3.14, 2.8 | — | `interface/src/maintenance.rs` | Sessions and authentication |
+
 ## Same-origin deployment
 
 The browser sees exactly one public origin (roadmap 6.1, D7). A reverse
@@ -70,7 +102,9 @@ The web app (roadmap 6.3a/6.3b/6.4) is a SvelteKit 3 / Svelte 5 (runes)
 application built with adapter-bun, served by `bun ./build`. Signed-in routes live in the `(app)`
 route group; signed-out screens live in the `(auth)` route group
 (invisible in URLs): `/login`, `/accept-invite` and `/reset-password`
-(6.4, "Auth screens" below).
+(6.4, "Auth screens" below). The screen-by-screen detail lives in the
+bullets below; [docs/web-app.md](web-app.md) is the map of it — every
+route, the shared components and the recurring interaction patterns.
 
 - **Auth guard** — `(app)/+layout.server.ts` reads `url` (so the load
   re-runs on every client navigation), resolves `locals.currentUser()`
@@ -1330,15 +1364,14 @@ link lists; it never blocks or requires anything. `milestones.completed_at`
 records the last instant the *computed* status moved into Complete — stamped
 and cleared only by the automatic-status writer, untouched by a manual pin,
 an ordinary update or creation — and rides on every milestone response as the
-hook 4.8's "Record a check-in?" prompt will read. Still planned (3.19–3.20,
+hook 4.8's "Record a check-in?" prompt will read. Still planned (3.20,
 4.8): open goals will report a health status (On Track / At Risk / Off Track)
 from the latest value against the straight line from start to target, falling
 back to the milestone rollup until a measurement beyond the baseline exists;
 `status_basis` (`measured` or `delivery`) tells the two apart, and overrides
-(D12) still win. Closing a goal as Achieved or Not achieved freezes a delivery
-snapshot and locks every write to it (409) until an Admin reopens it with a
-reason. The task-summed aggregates on goal responses (3.17, D23) become
-delivery progress, shown beside — not instead of — measured progress.
+(D12) still win. The task-summed aggregates on goal responses (3.17, D23) are
+delivery progress, shown beside — not instead of — measured progress; the
+close-out below is where the two get frozen together.
 
 Close-out storage (3.19 step 1, D24) keeps a closing as its own row in
 `goal_closures` — never as fields on the goal — freezing the outcome
