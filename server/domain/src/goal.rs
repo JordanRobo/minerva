@@ -4,6 +4,8 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::goal_checkin::CheckinCadence;
+use crate::goal_measure::GoalMeasure;
 use crate::milestone::Milestone;
 use crate::status::{Status, StatusSource};
 use crate::user::UserId;
@@ -26,7 +28,9 @@ impl Default for GoalId {
 }
 
 /// An outcome the project is organized around, broken into milestones.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+///
+/// No `Eq`: a numeric measure carries f64 values (D24).
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Goal {
     pub id: GoalId,
     pub title: String,
@@ -43,6 +47,15 @@ pub struct Goal {
     /// goal may exist before anyone owns it; the domain does not check that
     /// the user exists — that is an application concern.
     pub owner_id: Option<UserId>,
+    /// What this goal measures (D24). Required from creation: numeric with
+    /// a unit, start value and absolute target, or a yes/no outcome.
+    pub measure: GoalMeasure,
+    /// When measuring starts (D24): explicit, defaulted to the creation date
+    /// at goal creation.
+    pub start_date: NaiveDate,
+    /// The expected check-in rhythm (D24); [`CheckinCadence::None`] means no
+    /// overdue flag.
+    pub checkin_cadence: CheckinCadence,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -138,6 +151,40 @@ impl Goal {
     }
 }
 
+/// An error from [`validate_goal_dates`] (D24).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GoalDatesError {
+    /// The start date is after the target date: measuring would begin only
+    /// after the goal is already due.
+    StartAfterTarget,
+}
+
+impl std::fmt::Display for GoalDatesError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            GoalDatesError::StartAfterTarget => {
+                write!(f, "the start date must not be after the target date")
+            }
+        }
+    }
+}
+
+impl std::error::Error for GoalDatesError {}
+
+/// A goal's measuring starts on or before the date it is due (D24):
+/// `start_date` after `target_date` is rejected, equal is fine (measuring and
+/// the deadline land on the same day), and a goal without a target date has
+/// nothing to be after.
+pub fn validate_goal_dates(
+    start_date: NaiveDate,
+    target_date: Option<NaiveDate>,
+) -> Result<(), GoalDatesError> {
+    match target_date {
+        Some(target) if start_date > target => Err(GoalDatesError::StartAfterTarget),
+        _ => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use chrono::NaiveDate;
@@ -163,6 +210,7 @@ mod tests {
             status_override: None,
             target_date: None,
             owner_id: None,
+            completed_at: None,
             created_at: now,
             updated_at: now,
         }
@@ -178,6 +226,9 @@ mod tests {
             status_override: None,
             target_date: None,
             owner_id: None,
+            measure: GoalMeasure::YesNo,
+            start_date: NaiveDate::from_ymd_opt(2026, 1, 15).expect("valid date"),
+            checkin_cadence: CheckinCadence::None,
             created_at: now,
             updated_at: now,
         }
@@ -333,5 +384,33 @@ mod tests {
         assert_eq!(goal.status_override, None);
         assert_eq!(goal.effective_status(), Status::AtRisk);
         assert_eq!(goal.status_source(), StatusSource::Computed);
+    }
+
+    #[test]
+    fn validate_goal_dates_accepts_start_on_before_or_without_a_target() {
+        let start = NaiveDate::from_ymd_opt(2026, 3, 1).expect("valid date");
+        let same = NaiveDate::from_ymd_opt(2026, 3, 1).expect("valid date");
+        let before = NaiveDate::from_ymd_opt(2026, 3, 15).expect("valid date");
+        for (name, target) in [
+            ("no target date", None),
+            ("start equals target", Some(same)),
+            ("start before target", Some(before)),
+        ] {
+            assert_eq!(
+                validate_goal_dates(start, target),
+                Ok(()),
+                "{name} must be accepted"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_goal_dates_rejects_start_after_target() {
+        let start = NaiveDate::from_ymd_opt(2026, 3, 1).expect("valid date");
+        let target = NaiveDate::from_ymd_opt(2026, 2, 28).expect("valid date");
+        assert_eq!(
+            validate_goal_dates(start, Some(target)),
+            Err(GoalDatesError::StartAfterTarget)
+        );
     }
 }

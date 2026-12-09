@@ -289,21 +289,27 @@ mod tests {
     use application::auth::SessionService;
     use application::auth::password::PasswordAuthProvider;
     use application::auth::provider::AuthProviders;
+    use application::goal_checkins::GoalCheckinService;
+    use application::goal_closure::GoalClosureService;
     use application::goal_list::GoalListService;
+    use application::goal_lock::GoalLock;
     use application::goal_service::GoalService;
     use application::milestone_list::MilestoneListService;
     use application::ports::{
-        GoalMilestoneRepository, GoalRepository, PasswordHasher, SessionRepository, SessionTokens,
-        SsoGroupRuleRepository, SystemClock, TaskRepository, UserRepository,
+        GoalMilestoneRepository, GoalRepository, NoopStatusSnapshotTrigger, PasswordHasher,
+        SessionRepository, SessionTokens, SsoGroupRuleRepository, SystemClock, TaskRepository,
+        UserRepository,
     };
     use application::status_computation::{StatusComputationService, StatusRecomputation};
     use chrono::Utc;
     use diesel::prelude::*;
     use domain::{GoalId, SsoGroupRule, SsoGroupRuleId};
     use infrastructure::db::PgPool;
+    use infrastructure::repositories::PostgresGoalClosureRepository;
     use infrastructure::repositories::{
-        PostgresAccountTokenRepository, PostgresGoalMilestoneRepository, PostgresGoalRepository,
-        PostgresMilestoneRepository, PostgresProgressSnapshotRepository, PostgresSessionRepository,
+        PostgresAccountTokenRepository, PostgresGoalCheckinRepository,
+        PostgresGoalMilestoneRepository, PostgresGoalRepository, PostgresMilestoneRepository,
+        PostgresProgressSnapshotRepository, PostgresSessionRepository,
         PostgresSsoGroupRuleRepository, PostgresTaskRelationRepository, PostgresTaskRepository,
         PostgresUserRepository,
     };
@@ -392,6 +398,7 @@ mod tests {
                     Arc::new(PostgresMilestoneRepository::new(pool.clone())),
                     Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
                     Arc::new(PostgresTaskRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
                     Arc::new(SystemClock),
                 ));
             // Goal responses carry read-time progress aggregates (roadmap 3.17).
@@ -423,9 +430,37 @@ mod tests {
                     .app_data(web::Data::new(GoalListService::new(Arc::new(
                         PostgresGoalRepository::new(pool.clone()),
                     ))))
+                    // Measured goals (roadmap 3.18, D24): goal responses
+                    // carry the latest check-in; the service's trigger and
+                    // recompute are never called by these handlers.
+                    .app_data(web::Data::new(GoalCheckinService::new(
+                        Arc::new(PostgresGoalRepository::new(pool.clone())),
+                        Arc::new(PostgresGoalCheckinRepository::new(pool.clone())),
+                        Arc::new(SystemClock),
+                        Arc::new(NoopStatusSnapshotTrigger),
+                        computation.clone(),
+                        Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                            pool.clone(),
+                        )))),
+                    )))
+                    // Goal close-out (roadmap 3.19, D24): every goal
+                    // response reads the current closure through this.
+                    .app_data(web::Data::new(GoalClosureService::new(
+                        Arc::new(PostgresGoalRepository::new(pool.clone())),
+                        Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
+                        Arc::new(PostgresGoalCheckinRepository::new(pool.clone())),
+                        Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
+                        Arc::new(PostgresTaskRepository::new(pool.clone())),
+                        computation.clone(),
+                        Arc::new(SystemClock),
+                    )))
                     .app_data(web::Data::new(GoalService::new(
                         Arc::new(PostgresGoalRepository::new(pool.clone())),
                         computation,
+                        Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                            pool.clone(),
+                        )))),
+                        Arc::new(SystemClock),
                     )))
                     .app_data(web::Data::new(MilestoneListService::new(Arc::new(
                         PostgresMilestoneRepository::new(pool.clone()),
@@ -438,6 +473,9 @@ mod tests {
                         Arc::new(PostgresGoalRepository::new(pool.clone())),
                         Arc::new(PostgresMilestoneRepository::new(pool.clone())),
                         users.clone(),
+                        Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                            pool.clone(),
+                        )))),
                     )))
                     .app_data(web::Data::new(UserAdminService::new(
                         users,
@@ -690,7 +728,10 @@ mod tests {
         let staff_token = issue_token(&pool, staff.id).await;
 
         // Staff can edit...
-        let goal_body = Some(serde_json::json!({ "title": "Users API test" }));
+        let goal_body = Some(serde_json::json!({
+            "title": "Users API test",
+            "measure": { "kind": "yes_no" }
+        }));
         let created = request!(
             &app,
             Method::POST,

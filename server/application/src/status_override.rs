@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use domain::{Goal, GoalId, Milestone, MilestoneId, Status};
 
+use crate::goal_lock::{GoalLock, GoalLockError};
 use crate::ports::{
     GoalRepository, MilestoneRepository, RepositoryError, StatusChangeTarget, StatusSnapshotTrigger,
 };
@@ -25,6 +26,10 @@ use crate::status_computation::StatusRecomputation;
 pub enum StatusOverrideError {
     /// No goal or milestone with the given id exists.
     NotFound,
+    /// The goal is closed (D24, roadmap 3.19 step 2): its override stays as
+    /// it was until an Admin reopens it. Milestone overrides are never
+    /// locked.
+    GoalClosed,
     /// The repository failed.
     Repository(RepositoryError),
 }
@@ -33,6 +38,7 @@ impl std::fmt::Display for StatusOverrideError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             StatusOverrideError::NotFound => write!(f, "requested resource was not found"),
+            StatusOverrideError::GoalClosed => write!(f, "the goal is closed"),
             StatusOverrideError::Repository(err) => write!(f, "{err}"),
         }
     }
@@ -48,6 +54,8 @@ pub struct StatusOverrideService {
     milestones: Arc<dyn MilestoneRepository>,
     snapshots: Arc<dyn StatusSnapshotTrigger>,
     computation: Arc<dyn StatusRecomputation>,
+    /// Refuses goal-override writes to a closed goal (D24, 3.19 step 2).
+    lock: Arc<GoalLock>,
 }
 
 impl StatusOverrideService {
@@ -56,12 +64,14 @@ impl StatusOverrideService {
         milestones: Arc<dyn MilestoneRepository>,
         snapshots: Arc<dyn StatusSnapshotTrigger>,
         computation: Arc<dyn StatusRecomputation>,
+        lock: Arc<GoalLock>,
     ) -> Self {
         Self {
             goals,
             milestones,
             snapshots,
             computation,
+            lock,
         }
     }
 
@@ -108,6 +118,12 @@ impl StatusOverrideService {
         status: Option<Status>,
     ) -> Result<Goal, StatusOverrideError> {
         let mut goal = self.find_goal(id).await?;
+        // The closed-goal lock (3.19 step 2): before the no-op check, so
+        // even a repeat override on a closed goal is refused.
+        self.lock.ensure_open(id).await.map_err(|err| match err {
+            GoalLockError::Closed => StatusOverrideError::GoalClosed,
+            GoalLockError::Repository(err) => StatusOverrideError::Repository(err),
+        })?;
         if goal.status_override == status {
             // Idempotent no-op: nothing is written, so no snapshot is taken.
             return Ok(goal);
@@ -191,15 +207,22 @@ mod tests {
     use std::sync::{Arc, Mutex, MutexGuard};
 
     use chrono::Utc;
-    use domain::{StatusSource, UserId};
+    use domain::{CheckinCadence, GoalMeasure, StatusSource, UserId};
 
     use crate::pagination::{Page, PageRequest};
     use crate::ports::goal_repository::fakes::{apply_goal_list_filter, page_goals};
     use crate::ports::milestone_repository::fakes::{apply_milestone_list_filter, page_milestones};
-    use crate::ports::{GoalListFilter, MilestoneListFilter, StatusSnapshotError};
+    use crate::ports::{GoalListFilter, MeasureSettings, MilestoneListFilter, StatusSnapshotError};
     use crate::status_computation::fakes::{RecomputeCall, RecordingRecomputation};
 
     use super::*;
+
+    /// A lock over an empty closure store: nothing is closed here.
+    fn open_goal_lock() -> Arc<GoalLock> {
+        Arc::new(GoalLock::new(Arc::new(
+            crate::ports::goal_closure_repository::fakes::InMemoryGoalClosureRepository::new(),
+        )))
+    }
 
     fn test_goal(status: Status) -> Goal {
         let now = Utc::now();
@@ -211,6 +234,9 @@ mod tests {
             status_override: None,
             target_date: None,
             owner_id: None,
+            measure: GoalMeasure::YesNo,
+            start_date: now.date_naive(),
+            checkin_cadence: CheckinCadence::None,
             created_at: now,
             updated_at: now,
         }
@@ -226,6 +252,7 @@ mod tests {
             status_override: None,
             target_date: None,
             owner_id: None,
+            completed_at: None,
             created_at: now,
             updated_at: now,
         }
@@ -291,10 +318,14 @@ mod tests {
                 return Err(RepositoryError::NotFound);
             };
             // Mirror Postgres: an ordinary update never writes
-            // status_override (roadmap 3.2) or owner_id (D17).
+            // status_override (roadmap 3.2), owner_id (D17) or the measure
+            // columns (D24).
             let updated = Goal {
                 status_override: existing.status_override,
                 owner_id: existing.owner_id,
+                measure: existing.measure.clone(),
+                start_date: existing.start_date,
+                checkin_cadence: existing.checkin_cadence,
                 ..goal
             };
             goals.insert(updated.id, updated.clone());
@@ -336,6 +367,22 @@ mod tests {
             }
             goal.status = status;
             Ok(true)
+        }
+
+        async fn set_measure_settings(
+            &self,
+            id: GoalId,
+            settings: MeasureSettings,
+        ) -> Result<Goal, RepositoryError> {
+            let mut goals = self.locked();
+            let Some(goal) = goals.get_mut(&id) else {
+                return Err(RepositoryError::NotFound);
+            };
+            goal.measure = settings.measure;
+            goal.start_date = settings.start_date;
+            goal.checkin_cadence = settings.checkin_cadence;
+            goal.updated_at = Utc::now();
+            Ok(goal.clone())
         }
 
         async fn set_owner(
@@ -437,6 +484,7 @@ mod tests {
             let updated = Milestone {
                 status_override: existing.status_override,
                 owner_id: existing.owner_id,
+                completed_at: existing.completed_at,
                 ..milestone
             };
             milestones.insert(updated.id, updated.clone());
@@ -465,6 +513,7 @@ mod tests {
             &self,
             id: MilestoneId,
             status: Status,
+            _: chrono::DateTime<chrono::Utc>,
         ) -> Result<bool, RepositoryError> {
             let mut milestones = self.locked();
             let Some(milestone) = milestones.get_mut(&id) else {
@@ -561,6 +610,7 @@ mod tests {
             milestones,
             snapshots.clone(),
             computation.clone(),
+            open_goal_lock(),
         );
         (goals, snapshots, computation, service)
     }
@@ -580,6 +630,7 @@ mod tests {
             milestones.clone(),
             snapshots.clone(),
             computation.clone(),
+            open_goal_lock(),
         );
         (milestones, snapshots, computation, service)
     }
@@ -873,6 +924,7 @@ mod tests {
             milestones.clone(),
             snapshots.clone(),
             computation,
+            open_goal_lock(),
         );
         let goal = test_goal(Status::OnTrack);
         goals.create(goal.clone()).await.unwrap();

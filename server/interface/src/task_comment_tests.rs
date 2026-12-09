@@ -22,6 +22,7 @@ use diesel::prelude::*;
 use domain::{Role, Task, TaskComment, TaskCommentId, TaskId, TaskStatus, User, UserId};
 use infrastructure::Sha256SessionTokens;
 use infrastructure::db::PgPool;
+use infrastructure::repositories::PostgresGoalClosureRepository;
 use infrastructure::repositories::{
     PostgresGoalMilestoneRepository, PostgresGoalRepository, PostgresMilestoneRepository,
     PostgresSessionRepository, PostgresTaskCommentRepository, PostgresTaskRepository,
@@ -93,6 +94,7 @@ macro_rules! test_app {
             Arc::new(PostgresMilestoneRepository::new(pool.clone())),
             Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
             Arc::new(PostgresTaskRepository::new(pool.clone())),
+            Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
             Arc::new(SystemClock),
         ));
         init_service(

@@ -15,13 +15,16 @@ use actix_web::test::{TestRequest, init_service, read_body};
 use actix_web::web;
 use application::assignment::AssignmentService;
 use application::auth::SessionService;
+use application::goal_checkins::GoalCheckinService;
+use application::goal_closure::GoalClosureService;
+use application::goal_lock::GoalLock;
 use application::goal_milestone_links::GoalMilestoneLinkService;
 use application::goal_service::GoalService;
 use application::milestone_service::MilestoneService;
 use application::ports::{
-    GoalMilestoneRepository, GoalRepository, MilestoneRepository, ProgressSnapshotRepository,
-    RepositoryError, SessionRepository, StatusSnapshotTrigger, SystemClock, TaskRepository,
-    UserRepository,
+    GoalMilestoneRepository, GoalRepository, MilestoneRepository, NoopStatusSnapshotTrigger,
+    ProgressSnapshotRepository, RepositoryError, SessionRepository, StatusSnapshotTrigger,
+    SystemClock, TaskRepository, UserRepository,
 };
 use application::progress_snapshots::{ProgressSnapshotService, RecordingStatusSnapshotTrigger};
 use application::status_computation::{StatusComputationService, StatusRecomputation};
@@ -32,15 +35,17 @@ use application::task_status::TaskStatusService;
 use chrono::{NaiveDate, Utc};
 use diesel::prelude::*;
 use domain::{
-    Goal, GoalId, Milestone, MilestoneId, NewSnapshot, ProgressSnapshot, Role, SnapshotReason,
-    Status, StatusSource, Task, TaskId, TaskStatus, User, UserId,
+    CheckinCadence, Goal, GoalId, GoalMeasure, Milestone, MilestoneId, NewSnapshot,
+    ProgressSnapshot, Role, SnapshotReason, Status, StatusSource, Task, TaskId, TaskStatus, User,
+    UserId,
 };
 use infrastructure::Sha256SessionTokens;
 use infrastructure::db::PgPool;
+use infrastructure::repositories::PostgresGoalClosureRepository;
 use infrastructure::repositories::{
-    PostgresGoalMilestoneRepository, PostgresGoalRepository, PostgresMilestoneRepository,
-    PostgresProgressSnapshotRepository, PostgresSessionRepository, PostgresTaskCommentRepository,
-    PostgresTaskRepository, PostgresUserRepository,
+    PostgresGoalCheckinRepository, PostgresGoalMilestoneRepository, PostgresGoalRepository,
+    PostgresMilestoneRepository, PostgresProgressSnapshotRepository, PostgresSessionRepository,
+    PostgresTaskCommentRepository, PostgresTaskRepository, PostgresUserRepository,
 };
 use std::sync::Arc;
 use uuid::Uuid;
@@ -97,6 +102,7 @@ macro_rules! test_app {
             Arc::new(PostgresMilestoneRepository::new(pool.clone())),
             Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
             Arc::new(PostgresTaskRepository::new(pool.clone())),
+            Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
             Arc::new(SystemClock),
         ));
         // The real snapshot service and trigger (roadmap 3.14, step 2), over
@@ -107,6 +113,7 @@ macro_rules! test_app {
             Arc::new(PostgresTaskRepository::new(pool.clone())),
             $snapshot_repo,
             computation.clone(),
+            Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
             Arc::new(SystemClock),
         ));
         let snapshots: Arc<dyn StatusSnapshotTrigger> =
@@ -129,12 +136,26 @@ macro_rules! test_app {
                 .app_data(web::Data::new(PostgresGoalRepository::new(pool.clone())))
                 .app_data(users_data)
                 .app_data(web::Data::new(session_service))
+                // Goal close-out (roadmap 3.19, D24): every goal response
+                // reads the current closure through this service.
+                .app_data(web::Data::new(GoalClosureService::new(
+                    Arc::new(PostgresGoalRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalCheckinRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
+                    Arc::new(PostgresTaskRepository::new(pool.clone())),
+                    computation.clone(),
+                    Arc::new(SystemClock),
+                )))
                 .app_data(web::Data::new(CookieSettings { secure: false }))
                 .app_data(web::Data::new(AssignmentService::new(
                     Arc::new(PostgresTaskRepository::new(pool.clone())),
                     Arc::new(PostgresGoalRepository::new(pool.clone())),
                     Arc::new(PostgresMilestoneRepository::new(pool.clone())),
                     users.clone(),
+                    Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                        pool.clone(),
+                    )))),
                 )))
                 .app_data(web::Data::new(TaskService::new(
                     Arc::new(PostgresTaskRepository::new(pool.clone())),
@@ -148,6 +169,10 @@ macro_rules! test_app {
                 .app_data(web::Data::new(GoalService::new(
                     Arc::new(PostgresGoalRepository::new(pool.clone())),
                     computation.clone(),
+                    Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                        pool.clone(),
+                    )))),
+                    Arc::new(SystemClock),
                 )))
                 .app_data(web::Data::new(TaskStatusService::new(
                     Arc::new(PostgresTaskRepository::new(pool.clone())),
@@ -158,6 +183,9 @@ macro_rules! test_app {
                     Arc::new(PostgresMilestoneRepository::new(pool.clone())),
                     Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
                     computation.clone(),
+                    Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                        pool.clone(),
+                    )))),
                 )))
                 .app_data(web::Data::new(TaskCommentService::new(
                     Arc::new(PostgresTaskRepository::new(pool.clone())),
@@ -165,11 +193,27 @@ macro_rules! test_app {
                     snapshots.clone(),
                     computation.clone(),
                 )))
+                // Measured goals (roadmap 3.18, D24): goal responses carry
+                // the latest check-in; the check-in service never writes a
+                // snapshot (D24), so it takes the noop trigger.
+                .app_data(web::Data::new(GoalCheckinService::new(
+                    Arc::new(PostgresGoalRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalCheckinRepository::new(pool.clone())),
+                    Arc::new(SystemClock),
+                    Arc::new(NoopStatusSnapshotTrigger),
+                    computation.clone(),
+                    Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                        pool.clone(),
+                    )))),
+                )))
                 .app_data(web::Data::new(StatusOverrideService::new(
                     Arc::new(PostgresGoalRepository::new(pool.clone())),
                     Arc::new(PostgresMilestoneRepository::new(pool.clone())),
                     snapshots,
-                    computation,
+                    computation.clone(),
+                    Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                        pool.clone(),
+                    )))),
                 )))
                 .configure(routes::configure),
         )
@@ -312,6 +356,9 @@ fn test_goal(status: Status) -> Goal {
         status_override: None,
         target_date: None,
         owner_id: None,
+        measure: GoalMeasure::YesNo,
+        start_date: now.date_naive(),
+        checkin_cadence: CheckinCadence::None,
         created_at: now,
         updated_at: now,
     }
@@ -328,6 +375,7 @@ fn test_milestone(status: Status) -> Milestone {
         status_override: None,
         target_date: None,
         owner_id: None,
+        completed_at: None,
         created_at: now,
         updated_at: now,
     }

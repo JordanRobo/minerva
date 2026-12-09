@@ -16,6 +16,9 @@ use actix_web::test::{TestRequest, init_service, read_body};
 use actix_web::web;
 use application::assignment::AssignmentService;
 use application::auth::SessionService;
+use application::goal_checkins::GoalCheckinService;
+use application::goal_closure::GoalClosureService;
+use application::goal_lock::GoalLock;
 use application::goal_milestone_links::GoalMilestoneLinkService;
 use application::goal_service::GoalService;
 use application::milestone_service::MilestoneService;
@@ -30,13 +33,16 @@ use application::task_status::TaskStatusService;
 use chrono::{DateTime, NaiveDate, Utc};
 use diesel::prelude::*;
 use domain::{
-    Goal, GoalId, Milestone, MilestoneId, Role, Status, Task, TaskId, TaskStatus, User, UserId,
+    CheckinCadence, Goal, GoalId, GoalMeasure, Milestone, MilestoneId, Role, Status, Task, TaskId,
+    TaskStatus, User, UserId,
 };
 use infrastructure::Sha256SessionTokens;
 use infrastructure::db::PgPool;
+use infrastructure::repositories::PostgresGoalClosureRepository;
 use infrastructure::repositories::{
-    PostgresGoalMilestoneRepository, PostgresGoalRepository, PostgresMilestoneRepository,
-    PostgresSessionRepository, PostgresTaskRepository, PostgresUserRepository,
+    PostgresGoalCheckinRepository, PostgresGoalMilestoneRepository, PostgresGoalRepository,
+    PostgresMilestoneRepository, PostgresSessionRepository, PostgresTaskRepository,
+    PostgresUserRepository,
 };
 use std::sync::Arc;
 use uuid::Uuid;
@@ -95,6 +101,7 @@ macro_rules! test_app {
             Arc::new(PostgresMilestoneRepository::new(pool.clone())),
             Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
             Arc::new(PostgresTaskRepository::new(pool.clone())),
+            Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
             Arc::new(SystemClock),
         ));
         // Snapshots are not built yet (roadmap 3.14), so the trigger is the
@@ -118,12 +125,26 @@ macro_rules! test_app {
                 .app_data(web::Data::new(PostgresGoalRepository::new(pool.clone())))
                 .app_data(users_data)
                 .app_data(web::Data::new(session_service))
+                // Goal close-out (roadmap 3.19, D24): every goal response
+                // reads the current closure through this service.
+                .app_data(web::Data::new(GoalClosureService::new(
+                    Arc::new(PostgresGoalRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalCheckinRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
+                    Arc::new(PostgresTaskRepository::new(pool.clone())),
+                    computation.clone(),
+                    Arc::new(SystemClock),
+                )))
                 .app_data(web::Data::new(CookieSettings { secure: false }))
                 .app_data(web::Data::new(AssignmentService::new(
                     Arc::new(PostgresTaskRepository::new(pool.clone())),
                     Arc::new(PostgresGoalRepository::new(pool.clone())),
                     Arc::new(PostgresMilestoneRepository::new(pool.clone())),
                     users.clone(),
+                    Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                        pool.clone(),
+                    )))),
                 )))
                 .app_data(web::Data::new(TaskService::new(
                     Arc::new(PostgresTaskRepository::new(pool.clone())),
@@ -137,6 +158,10 @@ macro_rules! test_app {
                 .app_data(web::Data::new(GoalService::new(
                     Arc::new(PostgresGoalRepository::new(pool.clone())),
                     computation.clone(),
+                    Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                        pool.clone(),
+                    )))),
+                    Arc::new(SystemClock),
                 )))
                 .app_data(web::Data::new(TaskStatusService::new(
                     Arc::new(PostgresTaskRepository::new(pool.clone())),
@@ -147,12 +172,31 @@ macro_rules! test_app {
                     Arc::new(PostgresMilestoneRepository::new(pool.clone())),
                     Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
                     computation.clone(),
+                    Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                        pool.clone(),
+                    )))),
+                )))
+                // Measured goals (roadmap 3.18, D24): goal responses carry
+                // the latest check-in; the service's trigger and recompute
+                // are never called by these handlers.
+                .app_data(web::Data::new(GoalCheckinService::new(
+                    Arc::new(PostgresGoalRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalCheckinRepository::new(pool.clone())),
+                    Arc::new(SystemClock),
+                    Arc::new(NoopStatusSnapshotTrigger),
+                    computation.clone(),
+                    Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                        pool.clone(),
+                    )))),
                 )))
                 .app_data(web::Data::new(StatusOverrideService::new(
                     Arc::new(PostgresGoalRepository::new(pool.clone())),
                     Arc::new(PostgresMilestoneRepository::new(pool.clone())),
                     snapshots,
-                    computation,
+                    computation.clone(),
+                    Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                        pool.clone(),
+                    )))),
                 )))
                 .configure(routes::configure),
         )
@@ -274,6 +318,7 @@ fn test_milestone() -> Milestone {
         status_override: None,
         target_date: None,
         owner_id: None,
+        completed_at: None,
         created_at: now,
         updated_at: now,
     }
@@ -289,6 +334,9 @@ fn test_goal() -> Goal {
         status_override: None,
         target_date: None,
         owner_id: None,
+        measure: GoalMeasure::YesNo,
+        start_date: now.date_naive(),
+        checkin_cadence: CheckinCadence::None,
         created_at: now,
         updated_at: now,
     }
@@ -796,7 +844,10 @@ async fn linking_and_unlinking_a_milestone_changes_the_goal() {
         Method::POST,
         "/api/goals",
         Some(&token),
-        Some(&serde_json::json!({ "title": "Fresh goal" }))
+        Some(&serde_json::json!({
+            "title": "Fresh goal",
+            "measure": { "kind": "yes_no" }
+        }))
     );
     assert_eq!(res.status(), StatusCode::CREATED);
     let goal_id = GoalId(Uuid::parse_str(json_of(res).await["id"].as_str().unwrap()).unwrap());
@@ -1114,7 +1165,10 @@ async fn a_goal_reports_the_rollup_as_its_computed_status_under_an_override() {
         Method::POST,
         "/api/goals",
         Some(&token),
-        Some(&serde_json::json!({ "title": "Rollup override goal" }))
+        Some(&serde_json::json!({
+            "title": "Rollup override goal",
+            "measure": { "kind": "yes_no" }
+        }))
     );
     assert_eq!(created.status(), StatusCode::CREATED);
     let json = json_of(created).await;
@@ -1220,6 +1274,116 @@ async fn create_and_update_bodies_carry_no_status_and_an_update_ignores_one() {
 
     milestones
         .delete(milestone_id)
+        .await
+        .expect("cleanup milestone");
+    delete_user(&pool, user.id);
+}
+
+#[actix_web::test]
+async fn completed_at_follows_the_automatic_completion_not_the_manual_pin() {
+    let Some(url) = database_url() else {
+        eprintln!("skipping: DATABASE_URL not set");
+        return;
+    };
+    let pool = test_pool(&url);
+    let app = test_app!(&url);
+
+    let (user, token) = staff(&pool).await;
+    let milestones = PostgresMilestoneRepository::new(pool.clone());
+    let tasks = PostgresTaskRepository::new(pool.clone());
+    let milestone = test_milestone();
+    milestones
+        .create(milestone.clone())
+        .await
+        .expect("create milestone");
+    let task = tasks
+        .create(test_task(Some(milestone.id), TaskStatus::Backlog))
+        .await
+        .expect("create task");
+    let milestone_uri = format!("/api/milestones/{}", milestone.id.0);
+
+    // Never completed: no stamp.
+    let res = request!(
+        &app,
+        Method::GET,
+        milestone_uri.clone(),
+        Some(&token),
+        None::<&serde_json::Value>
+    );
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(json_of(res).await["completed_at"], serde_json::Value::Null);
+
+    // Completing the last task stamps the milestone response.
+    move_task!(&app, &token, task.id, "done");
+    let res = request!(
+        &app,
+        Method::GET,
+        milestone_uri.clone(),
+        Some(&token),
+        None::<&serde_json::Value>
+    );
+    let json = json_of(res).await;
+    assert_eq!(json["status"], "complete");
+    assert!(
+        json["completed_at"].as_str().is_some(),
+        "completion stamps completed_at: {json}"
+    );
+
+    // Reopening the task clears the stamp with the status.
+    move_task!(&app, &token, task.id, "backlog");
+    let res = request!(
+        &app,
+        Method::GET,
+        milestone_uri.clone(),
+        Some(&token),
+        None::<&serde_json::Value>
+    );
+    assert_eq!(json_of(res).await["completed_at"], serde_json::Value::Null);
+
+    // Pinning the status to Complete by hand does not stamp the completion
+    // time (D24): the stamp follows the computed status, never the override.
+    let res = request!(
+        &app,
+        Method::PUT,
+        format!("{milestone_uri}/status-override"),
+        Some(&token),
+        Some(&serde_json::json!({ "status": "complete" }))
+    );
+    assert_eq!(res.status(), StatusCode::OK);
+    let res = request!(
+        &app,
+        Method::GET,
+        milestone_uri.clone(),
+        Some(&token),
+        None::<&serde_json::Value>
+    );
+    let json = json_of(res).await;
+    assert_eq!(json["status"], "complete");
+    assert_eq!(json["status_source"], "manual");
+    assert_eq!(json["completed_at"], serde_json::Value::Null);
+
+    // Handing the status back to the computer writes no stamp either: the
+    // task is reopened, so the computed status is not Complete.
+    let res = request!(
+        &app,
+        Method::DELETE,
+        format!("{milestone_uri}/status-override"),
+        Some(&token),
+        None::<&serde_json::Value>
+    );
+    assert_eq!(res.status(), StatusCode::OK);
+    let res = request!(
+        &app,
+        Method::GET,
+        milestone_uri,
+        Some(&token),
+        None::<&serde_json::Value>
+    );
+    assert_eq!(json_of(res).await["completed_at"], serde_json::Value::Null);
+
+    tasks.delete(task.id).await.expect("cleanup task");
+    milestones
+        .delete(milestone.id)
         .await
         .expect("cleanup milestone");
     delete_user(&pool, user.id);

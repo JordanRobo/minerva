@@ -1,17 +1,23 @@
 //! Postgres implementation of [`GoalRepository`].
 
 use application::pagination::{Page, PageRequest};
-use application::ports::{GoalListFilter, GoalRepository, RepositoryError};
+use application::ports::{
+    GoalListFilter, GoalListOutcome, GoalRepository, MeasureSettings, RepositoryError,
+};
 use chrono::Utc;
+use diesel::dsl::exists;
 use diesel::prelude::*;
 use diesel::sql_types::{Nullable, Text};
-use domain::{Goal, GoalId, Status, StatusSource, UserId};
+use domain::{Goal, GoalId, GoalOutcome, Status, StatusSource, UserId};
 use uuid::Uuid;
 
 use crate::db::{PgPool, run_on_postgres};
 use crate::error::map_diesel_error;
-use crate::repositories::mapping::{GoalRow, goal_from_row, status_source_to_db, status_to_db};
-use crate::schema::goals;
+use crate::repositories::mapping::{
+    GoalRow, checkin_cadence_to_db, goal_from_row, measure_to_db, outcome_to_db,
+    status_source_to_db, status_to_db,
+};
+use crate::schema::{goal_closures, goals};
 
 // Diesel has no built-in `COALESCE`, so declare it: the effective-status
 // filter compares `COALESCE(status_override, status)` against the requested
@@ -37,6 +43,8 @@ impl GoalRepository for PostgresGoalRepository {
     async fn create(&self, goal: Goal) -> Result<Goal, RepositoryError> {
         let pool = self.pool.clone();
         run_on_postgres(pool, move |conn| {
+            let (measure_kind, measure_unit, measure_start, measure_target) =
+                measure_to_db(&goal.measure);
             diesel::insert_into(goals::table)
                 .values((
                     goals::id.eq(goal.id.0),
@@ -49,6 +57,13 @@ impl GoalRepository for PostgresGoalRepository {
                     goals::created_at.eq(&goal.created_at),
                     goals::updated_at.eq(&goal.updated_at),
                     goals::status_override.eq(goal.status_override.map(status_to_db)),
+                    // The measure columns (D24) travel with the goal itself.
+                    goals::measure_kind.eq(measure_kind),
+                    goals::measure_unit.eq(measure_unit),
+                    goals::measure_start_value.eq(measure_start),
+                    goals::measure_target_value.eq(measure_target),
+                    goals::start_date.eq(goal.start_date),
+                    goals::checkin_cadence.eq(checkin_cadence_to_db(goal.checkin_cadence)),
                 ))
                 .execute(conn)
                 .map_err(map_diesel_error)?;
@@ -121,9 +136,9 @@ impl GoalRepository for PostgresGoalRepository {
                 .execute(conn)
                 .map_err(map_diesel_error)?;
             // A goal that vanished between read and write is a conflict the
-            // caller needs to see, not a silent no-op. The override and owner
-            // columns are deliberately absent: an ordinary update must never
-            // clear or change them (roadmap 3.2, D17).
+            // caller needs to see, not a silent no-op. The override, owner and
+            // measure columns are deliberately absent: an ordinary update must
+            // never clear or change them (roadmap 3.2, D17, D24).
             if updated == 0 {
                 return Err(RepositoryError::NotFound);
             }
@@ -221,6 +236,35 @@ impl GoalRepository for PostgresGoalRepository {
         .await
     }
 
+    async fn set_measure_settings(
+        &self,
+        id: GoalId,
+        settings: MeasureSettings,
+    ) -> Result<Goal, RepositoryError> {
+        let pool = self.pool.clone();
+        run_on_postgres(pool, move |conn| {
+            // One UPDATE ... RETURNING writing only the measure columns and
+            // updated_at, mirroring set_owner (D17): nothing else can be
+            // clobbered (D24).
+            let (kind, unit, start, target) = measure_to_db(&settings.measure);
+            let row: GoalRow = diesel::update(goals::table.find(id.0))
+                .set((
+                    goals::measure_kind.eq(kind),
+                    goals::measure_unit.eq(unit),
+                    goals::measure_start_value.eq(start),
+                    goals::measure_target_value.eq(target),
+                    goals::start_date.eq(settings.start_date),
+                    goals::checkin_cadence.eq(checkin_cadence_to_db(settings.checkin_cadence)),
+                    goals::updated_at.eq(Utc::now()),
+                ))
+                .returning(goals::all_columns)
+                .get_result(conn)
+                .map_err(map_diesel_error)?;
+            goal_from_row(row)
+        })
+        .await
+    }
+
     async fn delete(&self, id: GoalId) -> Result<(), RepositoryError> {
         let pool = self.pool.clone();
         run_on_postgres(pool, move |conn| {
@@ -261,6 +305,44 @@ impl GoalRepository for PostgresGoalRepository {
                     query = query.filter(
                         coalesce(goals::status_override, goals::status.nullable()).eq_any(statuses),
                     );
+                }
+                if !filter.outcomes.is_empty() {
+                    // The outcome filter (roadmap 3.19, D24): `open` matches
+                    // goals with no current closure, a closed outcome matches
+                    // goals whose current closure carries it — the partial
+                    // unique index `(goal_id) WHERE reopened_at IS NULL` is
+                    // what makes "current" unique. Selections OR together.
+                    let current_closure = || {
+                        goal_closures::table
+                            .filter(goal_closures::goal_id.eq(goals::id))
+                            .filter(goal_closures::reopened_at.is_null())
+                    };
+                    let closed: Vec<&'static str> = filter
+                        .outcomes
+                        .iter()
+                        .filter_map(|outcome| match outcome {
+                            GoalListOutcome::Open => None,
+                            GoalListOutcome::Achieved => Some(outcome_to_db(GoalOutcome::Achieved)),
+                            GoalListOutcome::NotAchieved => {
+                                Some(outcome_to_db(GoalOutcome::NotAchieved))
+                            }
+                        })
+                        .collect();
+                    if filter.outcomes.contains(&GoalListOutcome::Open) {
+                        // `.eq(false)`: Diesel's `Exists` implements no `Not`.
+                        let open = exists(current_closure()).eq(false);
+                        query = if closed.is_empty() {
+                            query.filter(open)
+                        } else {
+                            query.filter(open.or(exists(
+                                current_closure().filter(goal_closures::outcome.eq_any(closed)),
+                            )))
+                        };
+                    } else {
+                        query = query.filter(exists(
+                            current_closure().filter(goal_closures::outcome.eq_any(closed)),
+                        ));
+                    }
                 }
                 if let Some(needle) = &filter.q {
                     query = query.filter(goals::title.ilike(escape_like_pattern(needle)));

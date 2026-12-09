@@ -1,7 +1,7 @@
 //! Postgres implementation of [`GoalMilestoneRepository`].
 
 use application::pagination::{Page, PageRequest};
-use application::ports::{GoalMilestoneRepository, RepositoryError};
+use application::ports::{GoalMilestoneRepository, LinkedGoal, LinkedMilestone, RepositoryError};
 use diesel::prelude::*;
 use domain::{Goal, GoalId, GoalMilestone, Milestone, MilestoneId};
 
@@ -89,6 +89,7 @@ impl GoalMilestoneRepository for PostgresGoalMilestoneRepository {
                     milestones::updated_at,
                     milestones::status_override,
                     milestones::owner_id,
+                    milestones::completed_at,
                 ))
                 .load(conn)
                 .map_err(map_diesel_error)?;
@@ -111,18 +112,7 @@ impl GoalMilestoneRepository for PostgresGoalMilestoneRepository {
                     goals::created_at.asc(),
                     goals::id.asc(),
                 ))
-                .select((
-                    goals::id,
-                    goals::title,
-                    goals::description,
-                    goals::status,
-                    goals::status_source,
-                    goals::target_date,
-                    goals::created_at,
-                    goals::updated_at,
-                    goals::status_override,
-                    goals::owner_id,
-                ))
+                .select(goals::all_columns)
                 .load(conn)
                 .map_err(map_diesel_error)?;
             rows.into_iter().map(goal_from_row).collect()
@@ -134,7 +124,7 @@ impl GoalMilestoneRepository for PostgresGoalMilestoneRepository {
         &self,
         goal_id: GoalId,
         page: &PageRequest,
-    ) -> Result<Page<Milestone>, RepositoryError> {
+    ) -> Result<Page<LinkedMilestone>, RepositoryError> {
         let pool = self.pool.clone();
         let page = *page;
         let limit = page.limit as i64;
@@ -158,23 +148,29 @@ impl GoalMilestoneRepository for PostgresGoalMilestoneRepository {
                 .map_err(map_diesel_error)?;
             // The default order (roadmap 3.16): target date ascending with
             // nulls last, then created_at, then id.
-            let rows: Vec<MilestoneRow> = build_query()
+            // Each row carries the reminder flag of its link beside the
+            // milestone (roadmap 3.18, D24).
+            let rows: Vec<(MilestoneRow, bool)> = build_query()
                 .order((
                     milestones::target_date.asc().nulls_last(),
                     milestones::created_at.asc(),
                     milestones::id.asc(),
                 ))
                 .select((
-                    milestones::id,
-                    milestones::title,
-                    milestones::description,
-                    milestones::status,
-                    milestones::status_source,
-                    milestones::target_date,
-                    milestones::created_at,
-                    milestones::updated_at,
-                    milestones::status_override,
-                    milestones::owner_id,
+                    (
+                        milestones::id,
+                        milestones::title,
+                        milestones::description,
+                        milestones::status,
+                        milestones::status_source,
+                        milestones::target_date,
+                        milestones::created_at,
+                        milestones::updated_at,
+                        milestones::status_override,
+                        milestones::owner_id,
+                        milestones::completed_at,
+                    ),
+                    goal_milestones::prompts_checkin,
                 ))
                 .limit(limit)
                 .offset(offset)
@@ -183,7 +179,12 @@ impl GoalMilestoneRepository for PostgresGoalMilestoneRepository {
             Ok(Page {
                 items: rows
                     .into_iter()
-                    .map(milestone_from_row)
+                    .map(|(row, prompts_checkin)| {
+                        milestone_from_row(row).map(|milestone| LinkedMilestone {
+                            milestone,
+                            prompts_checkin,
+                        })
+                    })
                     .collect::<Result<Vec<_>, _>>()?,
                 total: total as u64,
                 limit: page.limit,
@@ -197,7 +198,7 @@ impl GoalMilestoneRepository for PostgresGoalMilestoneRepository {
         &self,
         milestone_id: MilestoneId,
         page: &PageRequest,
-    ) -> Result<Page<Goal>, RepositoryError> {
+    ) -> Result<Page<LinkedGoal>, RepositoryError> {
         let pool = self.pool.clone();
         let page = *page;
         let limit = page.limit as i64;
@@ -219,24 +220,15 @@ impl GoalMilestoneRepository for PostgresGoalMilestoneRepository {
                 .map_err(map_diesel_error)?;
             // The default order (roadmap 3.16): target date ascending with
             // nulls last, then created_at, then id.
-            let rows: Vec<GoalRow> = build_query()
+            // Each row carries the reminder flag of its link beside the goal
+            // (roadmap 3.18, D24).
+            let rows: Vec<(GoalRow, bool)> = build_query()
                 .order((
                     goals::target_date.asc().nulls_last(),
                     goals::created_at.asc(),
                     goals::id.asc(),
                 ))
-                .select((
-                    goals::id,
-                    goals::title,
-                    goals::description,
-                    goals::status,
-                    goals::status_source,
-                    goals::target_date,
-                    goals::created_at,
-                    goals::updated_at,
-                    goals::status_override,
-                    goals::owner_id,
-                ))
+                .select((goals::all_columns, goal_milestones::prompts_checkin))
                 .limit(limit)
                 .offset(offset)
                 .load(conn)
@@ -244,12 +236,62 @@ impl GoalMilestoneRepository for PostgresGoalMilestoneRepository {
             Ok(Page {
                 items: rows
                     .into_iter()
-                    .map(goal_from_row)
+                    .map(|(row, prompts_checkin)| {
+                        goal_from_row(row).map(|goal| LinkedGoal {
+                            goal,
+                            prompts_checkin,
+                        })
+                    })
                     .collect::<Result<Vec<_>, _>>()?,
                 total: total as u64,
                 limit: page.limit,
                 offset: page.offset,
             })
+        })
+        .await
+    }
+
+    async fn find_prompts_checkin(
+        &self,
+        goal_id: GoalId,
+        milestone_id: MilestoneId,
+    ) -> Result<Option<bool>, RepositoryError> {
+        let pool = self.pool.clone();
+        run_on_postgres(pool, move |conn| {
+            let flag: Option<bool> = goal_milestones::table
+                .filter(goal_milestones::goal_id.eq(goal_id.0))
+                .filter(goal_milestones::milestone_id.eq(milestone_id.0))
+                .select(goal_milestones::prompts_checkin)
+                .first(conn)
+                .optional()
+                .map_err(map_diesel_error)?;
+            Ok(flag)
+        })
+        .await
+    }
+
+    async fn set_prompts_checkin(
+        &self,
+        goal_id: GoalId,
+        milestone_id: MilestoneId,
+        enabled: bool,
+    ) -> Result<(), RepositoryError> {
+        let pool = self.pool.clone();
+        run_on_postgres(pool, move |conn| {
+            // One single-column write that cannot clobber anything else
+            // (roadmap 3.18, D24); an unlinked pair matches no row.
+            let updated = diesel::update(
+                goal_milestones::table
+                    .filter(goal_milestones::goal_id.eq(goal_id.0))
+                    .filter(goal_milestones::milestone_id.eq(milestone_id.0)),
+            )
+            .set(goal_milestones::prompts_checkin.eq(enabled))
+            .execute(conn)
+            .map_err(map_diesel_error)?;
+            if updated == 0 {
+                return Err(RepositoryError::NotFound);
+            }
+            Ok(())
         })
         .await
     }

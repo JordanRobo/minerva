@@ -10,8 +10,9 @@ use async_trait::async_trait;
 use domain::{GoalId, MilestoneId, NewSnapshot, SnapshotReason, percent_complete};
 
 use crate::ports::{
-    Clock, GoalRepository, MilestoneRepository, ProgressSnapshotRepository, RepositoryError,
-    StatusChangeTarget, StatusSnapshotError, StatusSnapshotTrigger, TaskCounts, TaskRepository,
+    Clock, GoalClosureRepository, GoalRepository, MilestoneRepository, ProgressSnapshotRepository,
+    RepositoryError, StatusChangeTarget, StatusSnapshotError, StatusSnapshotTrigger, TaskCounts,
+    TaskRepository,
 };
 use crate::status_computation::{BATCH_SIZE, StatusComputationError, StatusRecomputation};
 
@@ -43,6 +44,9 @@ pub struct ProgressSnapshotService {
     tasks: Arc<dyn TaskRepository>,
     snapshots: Arc<dyn ProgressSnapshotRepository>,
     computation: Arc<dyn StatusRecomputation>,
+    /// Tells which goals are closed (D24): the daily sweep gives them no
+    /// new row (roadmap 3.19 step 2).
+    closures: Arc<dyn GoalClosureRepository>,
     clock: Arc<dyn Clock>,
 }
 
@@ -53,6 +57,7 @@ impl ProgressSnapshotService {
         tasks: Arc<dyn TaskRepository>,
         snapshots: Arc<dyn ProgressSnapshotRepository>,
         computation: Arc<dyn StatusRecomputation>,
+        closures: Arc<dyn GoalClosureRepository>,
         clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
@@ -61,6 +66,7 @@ impl ProgressSnapshotService {
             tasks,
             snapshots,
             computation,
+            closures,
             clock,
         }
     }
@@ -161,6 +167,21 @@ impl ProgressSnapshotService {
                 StatusComputationError::Repository(err) => ProgressSnapshotError::Repository(err),
             })?;
         let taken_at = self.clock.now();
+        // Closed goals get no daily row (D24, roadmap 3.19 step 2): the
+        // goal history is frozen at closing. ONE batch call, skipped when
+        // no goal is missing; milestones are unaffected.
+        let closed: std::collections::HashSet<GoalId> = if missing_goals.is_empty() {
+            Default::default()
+        } else {
+            self.closures
+                .closed_goal_ids(&missing_goals)
+                .await
+                .map_err(ProgressSnapshotError::Repository)?
+        };
+        let missing_goals: Vec<GoalId> = missing_goals
+            .into_iter()
+            .filter(|goal_id| !closed.contains(goal_id))
+            .collect();
         let mut inserted = 0usize;
         for chunk in missing_goals.chunks(BATCH_SIZE) {
             let goals = self
@@ -245,11 +266,13 @@ mod tests {
 
     use chrono::{DateTime, NaiveDate, Utc};
     use domain::{
-        Goal, GoalId, GoalMilestone, Milestone, MilestoneId, ProgressSnapshot, Status,
-        StatusSource, Task, TaskId, TaskStatus, UserId,
+        CheckinCadence, DeliverySnapshot, Goal, GoalClosure, GoalClosureId, GoalId, GoalMeasure,
+        GoalMilestone, GoalOutcome, Milestone, MilestoneId, ProgressSnapshot, Status, StatusSource,
+        Task, TaskId, TaskStatus, UserId,
     };
 
     use crate::pagination::{Page, PageRequest};
+    use crate::ports::goal_closure_repository::fakes::InMemoryGoalClosureRepository;
     use crate::ports::goal_milestone_repository::GoalMilestoneRepository;
     use crate::ports::goal_repository::fakes::InMemoryGoalRepository;
     use crate::ports::milestone_repository::fakes::InMemoryMilestoneRepository;
@@ -481,7 +504,7 @@ mod tests {
             &self,
             _goal_id: GoalId,
             page: &PageRequest,
-        ) -> Result<Page<Milestone>, RepositoryError> {
+        ) -> Result<Page<crate::ports::LinkedMilestone>, RepositoryError> {
             Ok(Page {
                 items: vec![],
                 total: 0,
@@ -494,13 +517,30 @@ mod tests {
             &self,
             _milestone_id: MilestoneId,
             page: &PageRequest,
-        ) -> Result<Page<Goal>, RepositoryError> {
+        ) -> Result<Page<crate::ports::LinkedGoal>, RepositoryError> {
             Ok(Page {
                 items: vec![],
                 total: 0,
                 limit: page.limit,
                 offset: page.offset,
             })
+        }
+
+        async fn find_prompts_checkin(
+            &self,
+            _goal_id: GoalId,
+            _milestone_id: MilestoneId,
+        ) -> Result<Option<bool>, RepositoryError> {
+            Ok(None)
+        }
+
+        async fn set_prompts_checkin(
+            &self,
+            _goal_id: GoalId,
+            _milestone_id: MilestoneId,
+            _enabled: bool,
+        ) -> Result<(), RepositoryError> {
+            Err(RepositoryError::NotFound)
         }
 
         async fn milestone_ids_for_goals(
@@ -521,6 +561,9 @@ mod tests {
             status_override: None,
             target_date: None,
             owner_id: None,
+            measure: GoalMeasure::YesNo,
+            start_date: now.date_naive(),
+            checkin_cadence: CheckinCadence::None,
             created_at: now,
             updated_at: now,
         }
@@ -536,6 +579,7 @@ mod tests {
             status_override: None,
             target_date: None,
             owner_id: None,
+            completed_at: None,
             created_at: now,
             updated_at: now,
         }
@@ -553,6 +597,89 @@ mod tests {
             assignee_id: None,
             created_at: now,
             updated_at: now,
+        }
+    }
+
+    /// A closure store with nothing closed — the snapshot tests' default.
+    fn empty_closures() -> Arc<dyn crate::ports::GoalClosureRepository> {
+        Arc::new(InMemoryGoalClosureRepository::new())
+    }
+
+    /// Wraps the canonical closure fake, counting `closed_goal_ids` calls so
+    /// a test can pin one batch lookup per sweep — and none at all when no
+    /// goal is missing.
+    #[derive(Default)]
+    struct CountingClosures {
+        inner: InMemoryGoalClosureRepository,
+        closed_calls: AtomicUsize,
+    }
+
+    impl CountingClosures {
+        fn closed_calls(&self) -> usize {
+            self.closed_calls.load(Ordering::SeqCst)
+        }
+    }
+
+    #[async_trait]
+    impl GoalClosureRepository for CountingClosures {
+        async fn create(
+            &self,
+            closure: GoalClosure,
+        ) -> Result<GoalClosure, crate::ports::GoalClosureCreateError> {
+            self.inner.create(closure).await
+        }
+
+        async fn mark_reopened(
+            &self,
+            goal_id: GoalId,
+            reopened_at: DateTime<Utc>,
+            reopened_by: Option<UserId>,
+            reason: String,
+        ) -> Result<GoalClosure, crate::ports::GoalReopenError> {
+            self.inner
+                .mark_reopened(goal_id, reopened_at, reopened_by, reason)
+                .await
+        }
+
+        async fn current_for_goals(
+            &self,
+            goal_ids: &[GoalId],
+        ) -> Result<HashMap<GoalId, GoalClosure>, RepositoryError> {
+            self.inner.current_for_goals(goal_ids).await
+        }
+
+        async fn closed_goal_ids(
+            &self,
+            goal_ids: &[GoalId],
+        ) -> Result<HashSet<GoalId>, RepositoryError> {
+            self.closed_calls.fetch_add(1, Ordering::SeqCst);
+            self.inner.closed_goal_ids(goal_ids).await
+        }
+
+        async fn list_for_goal(
+            &self,
+            goal_id: GoalId,
+        ) -> Result<Vec<GoalClosure>, RepositoryError> {
+            self.inner.list_for_goal(goal_id).await
+        }
+    }
+
+    /// A current Achieved closure seeded straight into the store: here the
+    /// sweep only needs to see a closed goal, not how it got closed.
+    fn current_closure(goal_id: GoalId) -> GoalClosure {
+        GoalClosure {
+            id: GoalClosureId(uuid::Uuid::new_v4()),
+            goal_id,
+            outcome: GoalOutcome::Achieved,
+            note: None,
+            closed_by: None,
+            closed_at: Utc::now(),
+            final_value: None,
+            measure: GoalMeasure::YesNo,
+            start_date: Utc::now().date_naive(),
+            target_date: None,
+            delivery: DeliverySnapshot::new(0, 0, 0, 0).unwrap(),
+            reopen: None,
         }
     }
 
@@ -579,6 +706,7 @@ mod tests {
             tasks.clone(),
             snapshots.clone(),
             computation,
+            empty_closures(),
             clock,
         );
         (goals, milestones, tasks, snapshots, service)
@@ -732,6 +860,7 @@ mod tests {
             Arc::new(InMemoryTaskRepository::new()),
             Arc::new(FailingSnapshotRepository),
             noop_recomputation(),
+            empty_closures(),
             Arc::new(FixedInstant(Utc::now())),
         );
 
@@ -902,6 +1031,7 @@ mod tests {
             status_override: None,
             target_date: Some(NaiveDate::from_ymd_opt(2026, 1, 31).unwrap()),
             owner_id: None,
+            completed_at: None,
             created_at: created,
             updated_at: created,
         };
@@ -914,6 +1044,7 @@ mod tests {
             milestones.clone(),
             Arc::new(EmptyGoalMilestones),
             tasks.clone(),
+            empty_closures(),
             clock.clone(),
         ));
         let service = ProgressSnapshotService::new(
@@ -922,6 +1053,7 @@ mod tests {
             tasks,
             snapshots.clone(),
             computation,
+            empty_closures(),
             clock,
         );
 
@@ -1047,6 +1179,7 @@ mod tests {
             counting_tasks.clone(),
             snapshots.clone(),
             noop_recomputation(),
+            empty_closures(),
             clock,
         );
 
@@ -1059,5 +1192,77 @@ mod tests {
         assert_eq!(service.ensure_daily_snapshots().await.unwrap(), 250);
         // 250 milestones chunk into 200 + 50: one grouped counts call each.
         assert_eq!(counting_tasks.lookups(), 2);
+    }
+
+    #[tokio::test]
+    async fn the_daily_sweep_never_records_a_closed_goal() {
+        // D24 (roadmap 3.19 step 2): closed goals stay out of the daily
+        // history — the protected record keeps the rows it had at closing.
+        let clock = Arc::new(FixedInstant(Utc::now()));
+        let (goals, _milestones, tasks, snapshots, _service) =
+            setup(clock.clone(), noop_recomputation());
+        let closures = Arc::new(CountingClosures::default());
+        let service = ProgressSnapshotService::new(
+            goals.clone(),
+            Arc::new(InMemoryMilestoneRepository::new()),
+            tasks,
+            snapshots.clone(),
+            noop_recomputation(),
+            closures.clone(),
+            clock,
+        );
+        let open = test_goal(Status::OnTrack);
+        goals.create(open.clone()).await.unwrap();
+        snapshots.register_goal(open.id);
+        let closed = test_goal(Status::OnTrack);
+        goals.create(closed.clone()).await.unwrap();
+        snapshots.register_goal(closed.id);
+        closures.create(current_closure(closed.id)).await.unwrap();
+
+        // One batch ask for the sweep; only the open goal gets a row.
+        assert_eq!(service.ensure_daily_snapshots().await.unwrap(), 1);
+        assert_eq!(closures.closed_calls(), 1);
+        assert_eq!(snapshots.list_for_goal(open.id).await.unwrap().len(), 1);
+        assert!(snapshots.list_for_goal(closed.id).await.unwrap().is_empty());
+
+        // The closed goal's daily row never appears, yet the next sweep still
+        // asks the closure store once — once per sweep, never per goal.
+        assert_eq!(service.ensure_daily_snapshots().await.unwrap(), 0);
+        assert_eq!(closures.closed_calls(), 2);
+        assert!(snapshots.list_for_goal(closed.id).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_daily_sweep_asks_the_closure_store_only_when_a_goal_is_missing() {
+        let clock = Arc::new(FixedInstant(Utc::now()));
+        let (goals, milestones, tasks, snapshots, _service) =
+            setup(clock.clone(), noop_recomputation());
+        let closures = Arc::new(CountingClosures::default());
+        let service = ProgressSnapshotService::new(
+            goals.clone(),
+            milestones.clone(),
+            tasks,
+            snapshots.clone(),
+            noop_recomputation(),
+            closures.clone(),
+            clock,
+        );
+        let goal = test_goal(Status::OnTrack);
+        goals.create(goal.clone()).await.unwrap();
+        snapshots.register_goal(goal.id);
+        assert_eq!(service.ensure_daily_snapshots().await.unwrap(), 1);
+        assert_eq!(closures.closed_calls(), 1);
+
+        // A milestone created mid-day: no goal is missing, so the closure
+        // store is not asked at all.
+        let late = test_milestone(Status::OnTrack);
+        milestones.create(late.clone()).await.unwrap();
+        snapshots.register_milestone(late.id);
+        assert_eq!(service.ensure_daily_snapshots().await.unwrap(), 1);
+        assert_eq!(closures.closed_calls(), 1);
+        assert_eq!(
+            snapshots.list_for_milestone(late.id).await.unwrap().len(),
+            1
+        );
     }
 }

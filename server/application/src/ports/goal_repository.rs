@@ -1,10 +1,31 @@
 //! Persistence port for [`Goal`]s.
 
 use chrono::NaiveDate;
-use domain::{Goal, GoalId, Status, UserId};
+use domain::{CheckinCadence, Goal, GoalId, GoalMeasure, Status, UserId};
 
 use crate::pagination::{Page, PageRequest};
 use crate::ports::RepositoryError;
+
+/// The measured-goals settings of a goal (D24): its measure, when measuring
+/// starts, and the expected check-in rhythm. Written only through
+/// [`GoalRepository::set_measure_settings`] — an ordinary `update` never
+/// touches them (the protected-column rule, as with owners and overrides).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MeasureSettings {
+    pub measure: GoalMeasure,
+    pub start_date: NaiveDate,
+    pub checkin_cadence: CheckinCadence,
+}
+
+/// The closure state a goal list filters on (roadmap 3.19, D24): open (no
+/// current closure) or closed with one of the two outcomes. Several are
+/// ORed together; combined with the other filters, ANDed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GoalListOutcome {
+    Open,
+    Achieved,
+    NotAchieved,
+}
 
 /// The filters the goal list accepts (roadmap 3.10). Every field is optional;
 /// an all-`None` filter matches every goal, and the set fields combine with
@@ -15,6 +36,9 @@ pub struct GoalListFilter {
     /// Restrict to goals whose effective status is one of these (the manual
     /// override when set, otherwise the automatic value); empty means any.
     pub statuses: Vec<Status>,
+    /// Restrict to goals in these closure states (D24), read from the goal's
+    /// current closure; empty means any.
+    pub outcomes: Vec<GoalListOutcome>,
     /// Case-insensitive substring match on the title, in which `%`, `_` and
     /// `\` are matched literally rather than as wildcards.
     pub q: Option<String>,
@@ -73,6 +97,16 @@ pub trait GoalRepository: Send + Sync {
         owner_id: Option<UserId>,
     ) -> Result<Goal, RepositoryError>;
 
+    /// Set the goal's measure, start date and check-in cadence (D24): one
+    /// UPDATE ... RETURNING of just those columns plus `updated_at`, so it
+    /// cannot clobber a concurrent edit of any other field. An unknown id is
+    /// a `NotFound`.
+    async fn set_measure_settings(
+        &self,
+        id: GoalId,
+        settings: MeasureSettings,
+    ) -> Result<Goal, RepositoryError>;
+
     async fn delete(&self, id: GoalId) -> Result<(), RepositoryError>;
 
     /// One page of the goals matching `filter` (roadmap 3.10), in the default
@@ -94,9 +128,9 @@ pub mod fakes {
     use std::sync::Mutex;
 
     use chrono::{DateTime, NaiveDate, Utc};
-    use domain::{Goal, GoalId, Status, UserId};
+    use domain::{CheckinCadence, Goal, GoalId, GoalMeasure, Status, UserId};
 
-    use super::{GoalListFilter, GoalRepository};
+    use super::{GoalListFilter, GoalListOutcome, GoalRepository, MeasureSettings};
     use crate::pagination::{Page, PageRequest};
     use crate::ports::RepositoryError;
 
@@ -114,6 +148,11 @@ pub mod fakes {
             .into_iter()
             .filter(|goal| {
                 (filter.statuses.is_empty() || filter.statuses.contains(&goal.effective_status()))
+                    // This store holds no closures, so every goal in it is
+                    // open (D24): only a filter that includes `Open` can
+                    // match, and it matches everything.
+                    && (filter.outcomes.is_empty()
+                        || filter.outcomes.contains(&GoalListOutcome::Open))
                     && match &filter.q {
                         Some(needle) => goal.title.to_lowercase().contains(&needle.to_lowercase()),
                         None => true,
@@ -219,7 +258,14 @@ pub mod fakes {
             let mut goals = self.goals.lock().unwrap();
             match goals.iter_mut().find(|existing| existing.id == goal.id) {
                 Some(existing) => {
-                    *existing = goal.clone();
+                    // Mirror Postgres: the measure, start date and cadence
+                    // are protected columns an ordinary update never writes
+                    // (D24), so the stored values survive it.
+                    existing.title = goal.title.clone();
+                    existing.description = goal.description.clone();
+                    existing.status = goal.status;
+                    existing.target_date = goal.target_date;
+                    existing.updated_at = goal.updated_at;
                     Ok(goal)
                 }
                 None => Err(RepositoryError::NotFound),
@@ -270,6 +316,24 @@ pub mod fakes {
             // Mirror Postgres: the write touches only the column and the
             // updated_at timestamp.
             goal.owner_id = owner_id;
+            goal.updated_at = Utc::now();
+            Ok(goal.clone())
+        }
+
+        async fn set_measure_settings(
+            &self,
+            id: GoalId,
+            settings: MeasureSettings,
+        ) -> Result<Goal, RepositoryError> {
+            let mut goals = self.goals.lock().unwrap();
+            let Some(goal) = goals.iter_mut().find(|existing| existing.id == id) else {
+                return Err(RepositoryError::NotFound);
+            };
+            // Mirror Postgres: the write touches only the three settings
+            // columns and the updated_at timestamp.
+            goal.measure = settings.measure;
+            goal.start_date = settings.start_date;
+            goal.checkin_cadence = settings.checkin_cadence;
             goal.updated_at = Utc::now();
             Ok(goal.clone())
         }
@@ -328,6 +392,9 @@ pub mod fakes {
                 status_override,
                 target_date,
                 owner_id: None,
+                measure: GoalMeasure::YesNo,
+                start_date: date(1, 1),
+                checkin_cadence: CheckinCadence::None,
                 created_at,
                 updated_at: created_at,
             }
@@ -414,6 +481,44 @@ pub mod fakes {
             )
             .await;
             assert_eq!(ids(&page), vec![3, 4]);
+        }
+
+        #[tokio::test]
+        async fn the_outcome_filter_follows_the_closure_less_store() {
+            let goals = fixtures();
+            // This store holds no closures, so every goal is open: `open`
+            // matches everything (D24)...
+            let page = list(
+                &goals,
+                &GoalListFilter {
+                    outcomes: vec![GoalListOutcome::Open],
+                    ..Default::default()
+                },
+            )
+            .await;
+            assert_eq!(ids(&page), vec![3, 1, 2, 5, 4]);
+
+            // ...a closed outcome matches nothing...
+            let page = list(
+                &goals,
+                &GoalListFilter {
+                    outcomes: vec![GoalListOutcome::Achieved],
+                    ..Default::default()
+                },
+            )
+            .await;
+            assert!(page.items.is_empty());
+
+            // ...and an OR of open with a closed outcome keeps the open ones.
+            let page = list(
+                &goals,
+                &GoalListFilter {
+                    outcomes: vec![GoalListOutcome::Open, GoalListOutcome::NotAchieved],
+                    ..Default::default()
+                },
+            )
+            .await;
+            assert_eq!(ids(&page), vec![3, 1, 2, 5, 4]);
         }
 
         #[tokio::test]
@@ -669,6 +774,85 @@ pub mod fakes {
             let stored = repo.find_by_id(goal.id).await.unwrap().unwrap();
             assert_eq!(stored.status, Status::OffTrack);
             assert_eq!(stored.status_override, Some(Status::Complete));
+        }
+
+        #[tokio::test]
+        async fn an_ordinary_update_never_touches_the_measure_settings() {
+            let repo = InMemoryGoalRepository::new();
+            let goal = goal(1, "Alpha", Status::OnTrack, None, None, at(1));
+            repo.create(goal.clone()).await.unwrap();
+            repo.set_measure_settings(
+                goal.id,
+                MeasureSettings {
+                    measure: GoalMeasure::numeric("books", 0.0, 1000.0).unwrap(),
+                    start_date: date(2, 1),
+                    checkin_cadence: CheckinCadence::Weekly,
+                },
+            )
+            .await
+            .unwrap();
+
+            // An update carrying stale settings must not change them (D24);
+            // the editable fields still move.
+            let stale = Goal {
+                title: "Alpha renamed".to_owned(),
+                measure: GoalMeasure::YesNo,
+                start_date: date(1, 1),
+                checkin_cadence: CheckinCadence::None,
+                updated_at: at(9),
+                ..goal.clone()
+            };
+            repo.update(stale).await.unwrap();
+            let stored = repo.find_by_id(goal.id).await.unwrap().unwrap();
+            assert_eq!(stored.title, "Alpha renamed");
+            assert_eq!(
+                stored.measure,
+                GoalMeasure::numeric("books", 0.0, 1000.0).unwrap()
+            );
+            assert_eq!(stored.start_date, date(2, 1));
+            assert_eq!(stored.checkin_cadence, CheckinCadence::Weekly);
+            assert_eq!(stored.updated_at, at(9));
+        }
+
+        #[tokio::test]
+        async fn set_measure_settings_writes_only_its_columns_and_not_founds_unknown_ids() {
+            let repo = InMemoryGoalRepository::new();
+            let goal = goal(1, "Alpha", Status::OnTrack, None, Some(date(1, 5)), at(1));
+            repo.create(goal.clone()).await.unwrap();
+
+            let updated = repo
+                .set_measure_settings(
+                    goal.id,
+                    MeasureSettings {
+                        measure: GoalMeasure::YesNo,
+                        start_date: date(3, 1),
+                        checkin_cadence: CheckinCadence::Termly,
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(updated.measure, GoalMeasure::YesNo);
+            assert_eq!(updated.start_date, date(3, 1));
+            assert_eq!(updated.checkin_cadence, CheckinCadence::Termly);
+            // Everything else is untouched; only updated_at moved.
+            let stored = repo.find_by_id(goal.id).await.unwrap().unwrap();
+            assert_eq!(stored.title, goal.title);
+            assert_eq!(stored.target_date, goal.target_date);
+            assert!(stored.updated_at > goal.updated_at);
+
+            // An unknown id is a typed NotFound.
+            assert!(matches!(
+                repo.set_measure_settings(
+                    GoalId::new(),
+                    MeasureSettings {
+                        measure: GoalMeasure::YesNo,
+                        start_date: date(3, 1),
+                        checkin_cadence: CheckinCadence::None,
+                    },
+                )
+                .await,
+                Err(RepositoryError::NotFound)
+            ));
         }
 
         #[tokio::test]

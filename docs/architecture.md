@@ -1301,13 +1301,122 @@ task-count reads.
 All three are read-only: they write nothing, fire no snapshot trigger (D5) and
 run no status recomputation (3.13).
 
+### Measured goals
+
+A goal's progress is a value staff measure outside the app and enter as dated
+check-ins (roadmap 3.18, decision D24) — a measure on the goal (numeric — unit
+label, start value, absolute target value, direction derived, never stored — or
+yes/no) plus an explicit start date (default: the creation date) and an
+optional cadence, rather than a rollup of milestone completion. Built and
+served: `POST /api/goals` requires the `measure` and takes the optional
+`start_date` (today UTC) and `checkin_cadence` (`none`);
+`PUT /api/goals/{id}/measure` (Staff/Admin) rewrites the three settings — a
+numeric measure with check-ins can never be switched to yes/no (409) — while
+the ordinary update never touches them; a target before the start is refused
+with one plain-language message on every write path. Dated check-ins live in
+`goal_checkins` and read and write through `/api/goals/{id}/checkins` — the
+list for any signed-in role (D16 envelope, newest first), create/edit/delete
+for Staff or Admin with the acting user recorded as `entered_by` (a person
+summary, SET NULL on deletion like D17); a future measured-on date, a note
+over 1000 characters and any value on a yes/no goal are refused, and a
+check-in reached through the wrong goal is indistinguishable from a missing
+one. Every goal response carries `measure`, `start_date`, `checkin_cadence`,
+`latest_checkin` and the clamped `measured_percent`, resolved with exactly one
+`latest_for_goals` lookup per response or page. The optional milestone
+check-in reminder (3.18 step 4) lives on the goal↔milestone link row as
+`prompts_checkin` — set through `PUT /api/goals/{goal_id}/milestones/{milestone_id}/checkin-prompt`
+(Staff/Admin, idempotent, writes nothing on a repeat) and reported on both
+link lists; it never blocks or requires anything. `milestones.completed_at`
+records the last instant the *computed* status moved into Complete — stamped
+and cleared only by the automatic-status writer, untouched by a manual pin,
+an ordinary update or creation — and rides on every milestone response as the
+hook 4.8's "Record a check-in?" prompt will read. Still planned (3.19–3.20,
+4.8): open goals will report a health status (On Track / At Risk / Off Track)
+from the latest value against the straight line from start to target, falling
+back to the milestone rollup until a measurement beyond the baseline exists;
+`status_basis` (`measured` or `delivery`) tells the two apart, and overrides
+(D12) still win. Closing a goal as Achieved or Not achieved freezes a delivery
+snapshot and locks every write to it (409) until an Admin reopens it with a
+reason. The task-summed aggregates on goal responses (3.17, D23) become
+delivery progress, shown beside — not instead of — measured progress.
+
+Close-out storage (3.19 step 1, D24) keeps a closing as its own row in
+`goal_closures` — never as fields on the goal — freezing the outcome
+(achieved / not_achieved), the optional note, the closer and closing instant,
+the final measured value, the measure and dates as they stood at closing, and
+a delivery snapshot (the milestone and task counts of that moment), so later
+reporting can compare delivery with outcome. At most one closure per goal is
+*current* (never reopened); the partial unique index
+`(goal_id) WHERE reopened_at IS NULL` is the single arbiter, and a second
+current closure is the repository's typed `AlreadyClosed`. Reopening stamps
+who, when and why onto the current closure with one conditional
+`UPDATE ... WHERE reopened_at IS NULL RETURNING` and frees the slot; a goal
+without a current closure is the typed `NotClosed`. Accepted race window: a
+close is a check ("is the goal open?") followed by an insert, and two
+concurrent closes can pass the check together — the unique index turns the
+loser into `AlreadyClosed`, so the one-current-closure rule never depends on
+the check. Reopening has no such window: the conditional write is the whole
+reopen, so the racing second reopen loses the `WHERE` and is refused rather
+than re-stamping the record.
+
+The close/reopen service and the write lock (3.19 step 2) keep the rules
+outside the handlers. `GoalClosureService::close` reads live data at the
+moment of closing: the frozen final value is the latest check-in's and only
+for a numeric measure (a yes/no or unmeasured goal issues no check-in query
+at all), and the delivery snapshot costs exactly two lookups — the goal's
+linked milestone ids, then one task-count query over them. The service
+deliberately holds no milestone repository: `milestones_total` is the
+*linked* count, the same number the 3.17 rollups read, and the one deviation
+from a literal "count of milestones" reading. `reopen` stamps through the
+conditional writer and then recomputes the goal best-effort — a failed
+recompute only warns, the reopen stands and the sweeps heal. `GoalLock` sits
+in front of every goal write surface — goal update and delete, owner
+set/clear, goal status override, measure settings, check-in create/update/
+delete, milestone link/unlink and the check-in prompt — answering its typed
+`GoalClosed` (409 `goal_closed` over HTTP) before any store call, validation
+or idempotent path. Reads are never locked, goal create is never locked, and
+milestones are never locked: closing a goal freezes the goal row, its
+check-ins and its links, not the milestones' own lives. Closed goals also
+drop out of the automatic refresh — `recompute_goals` (the single funnel for
+every post-write recompute, the goal rollup for milestones and the hourly
+sweep alike) and the daily snapshot sweep each ask `closed_goal_ids` once per
+batch and skip the closed ones, so a closed goal's stored status and snapshot
+history stay frozen while its linked milestones keep computing. Related
+root-cause fix: a recompute write that loses its row to a concurrent delete
+mid-sweep is now a per-row skip, not a sweep-aborting error — the recompute
+error contract always promised unknown ids are skipped, and the write path
+now holds that line too.
+
+The close-out HTTP surface (3.19 step 3) is three endpoints over those
+services. `POST /api/goals/{id}/close` (Staff/Admin) answers 200 with the
+goal response carrying the new `closure` object; a note over 2000 characters
+is a plain 400 and a second close the 409 `goal_already_closed`.
+`POST /api/goals/{id}/reopen` guards with its own `ReopenAccess` extractor
+over the Admin-only `Permission::ReopenGoal`, validates the required reason
+before the closed check (so an open goal answers 409 `goal_not_closed`, and a
+blank or over-long reason 400), and the locked goal becomes writable again
+behind it. `GET /api/goals/{id}/closures` is the plain newest-first history
+for any signed-in role. Every goal response surface carries `closure` —
+including `closed_by`/`reopened_by` as person summaries — resolved with
+exactly ONE `current_for_goals` call per response or page and none for an
+empty page, the closers folded into the shared `summaries_by_ids` batch.
+`GET /api/goals?outcome=` filters on the current closure — `open` /
+`achieved` / `not_achieved`, comma-separated or repeated, selections OR
+together — as one EXISTS (or NOT EXISTS for `open`) over the partial-unique
+current-closure index. The step-2 write lock reads over HTTP as 409
+`goal_closed` with the message "This goal is closed. An administrator can
+reopen it." on every locked route.
+
 ### Goal↔milestone links
 
 Goals and milestones are related through the `goal_milestones` table (roadmap
 3.4) — a plain many-to-many: a goal may link to many milestones and a
 milestone to many goals, and deleting either end removes its links (the
 foreign keys cascade). The endpoints needed no new migration; the table has
-existed since M1 with its pair primary key.
+existed since M1 with its pair primary key. The check-in reminder flag
+(roadmap 3.18, D24) lives here too — `prompts_checkin` on the link row, never
+on the milestone itself: a fresh link starts false, relinking keeps the
+stored value and unlinking drops it with the row.
 
 The rules live in `application::goal_milestone_links::GoalMilestoneLinkService`,
 not in the handlers:

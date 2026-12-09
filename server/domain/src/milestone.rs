@@ -43,6 +43,12 @@ pub struct Milestone {
     /// A milestone may exist before anyone owns it; the domain does not check
     /// that the user exists — that is an application concern.
     pub owner_id: Option<UserId>,
+    /// The instant the milestone's stored automatic status last moved into
+    /// Complete, or `None` while it has never completed or has since moved
+    /// out of Complete. It follows the automatic status only: a manual
+    /// override to Complete never stamps it and clearing an override never
+    /// clears it (roadmap 3.18, D24).
+    pub completed_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -105,6 +111,7 @@ mod tests {
             status_override: None,
             target_date: None,
             owner_id: None,
+            completed_at: None,
             created_at: now,
             updated_at: now,
         }

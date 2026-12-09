@@ -95,7 +95,7 @@ pub(crate) async fn load_goal_progress(
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use domain::{MilestoneId, Task, TaskId, TaskStatus, UserId};
+    use domain::{CheckinCadence, GoalMeasure, MilestoneId, Task, TaskId, TaskStatus, UserId};
 
     use super::*;
 
@@ -109,6 +109,9 @@ mod tests {
             status_override: None,
             target_date: None,
             owner_id: None,
+            measure: GoalMeasure::YesNo,
+            start_date: now.date_naive(),
+            checkin_cadence: CheckinCadence::None,
             created_at: now,
             updated_at: now,
         }
@@ -158,7 +161,10 @@ mod tests {
             &self,
             _: GoalId,
             _: &application::pagination::PageRequest,
-        ) -> Result<application::pagination::Page<domain::Milestone>, RepositoryError> {
+        ) -> Result<
+            application::pagination::Page<application::ports::LinkedMilestone>,
+            RepositoryError,
+        > {
             unimplemented!("the progress loader does not page milestones")
         }
 
@@ -166,8 +172,26 @@ mod tests {
             &self,
             _: MilestoneId,
             _: &application::pagination::PageRequest,
-        ) -> Result<application::pagination::Page<Goal>, RepositoryError> {
+        ) -> Result<application::pagination::Page<application::ports::LinkedGoal>, RepositoryError>
+        {
             unimplemented!("the progress loader does not page goals")
+        }
+
+        async fn find_prompts_checkin(
+            &self,
+            _: GoalId,
+            _: MilestoneId,
+        ) -> Result<Option<bool>, RepositoryError> {
+            unimplemented!("the progress loader never reads the reminder flag")
+        }
+
+        async fn set_prompts_checkin(
+            &self,
+            _: GoalId,
+            _: MilestoneId,
+            _: bool,
+        ) -> Result<(), RepositoryError> {
+            unimplemented!("the progress loader never writes the reminder flag")
         }
     }
 

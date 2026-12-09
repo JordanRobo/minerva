@@ -17,6 +17,7 @@ use actix_web::test::{TestRequest, init_service, read_body};
 use actix_web::web;
 use application::assignment::AssignmentService;
 use application::auth::SessionService;
+use application::goal_lock::GoalLock;
 use application::ports::{
     AccessChange, AccessChangeError, RepositoryError, SessionRepository, SystemClock,
     TaskRepository, UserRepository,
@@ -31,6 +32,7 @@ use diesel::prelude::*;
 use domain::{Role, Task, TaskId, TaskStatus, User, UserId, UserSummary};
 use infrastructure::Sha256SessionTokens;
 use infrastructure::db::PgPool;
+use infrastructure::repositories::PostgresGoalClosureRepository;
 use infrastructure::repositories::{
     PostgresGoalMilestoneRepository, PostgresGoalRepository, PostgresMilestoneRepository,
     PostgresSessionRepository, PostgresTaskRepository, PostgresUserRepository,
@@ -101,6 +103,7 @@ macro_rules! test_app {
             Arc::new(PostgresMilestoneRepository::new(pool.clone())),
             Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
             Arc::new(PostgresTaskRepository::new(pool.clone())),
+            Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
             Arc::new(SystemClock),
         ));
         let status = TaskStatusService::new(
@@ -132,6 +135,9 @@ macro_rules! test_app {
                     Arc::new(PostgresGoalRepository::new(pool.clone())),
                     Arc::new(PostgresMilestoneRepository::new(pool.clone())),
                     users,
+                    Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                        pool.clone(),
+                    )))),
                 )))
                 .app_data(web::Data::new(CookieSettings { secure: false }))
                 .configure(routes::configure),

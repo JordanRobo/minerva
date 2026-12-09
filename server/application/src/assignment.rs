@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 use domain::{Goal, GoalId, Milestone, MilestoneId, Task, TaskId, UserId};
 
+use crate::goal_lock::{GoalLock, GoalLockError};
 use crate::ports::{
     GoalRepository, MilestoneRepository, RepositoryError, TaskRepository, UserRepository,
 };
@@ -26,6 +27,9 @@ use crate::ports::{
 pub enum AssignmentError {
     /// No task, goal, or milestone with the given id exists.
     NotFound,
+    /// The goal is closed (D24, roadmap 3.19 step 2): no owner change until
+    /// an Admin reopens it.
+    GoalClosed,
     /// No user with the given id exists.
     UserNotFound,
     /// The user exists but is deactivated.
@@ -38,6 +42,7 @@ impl std::fmt::Display for AssignmentError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             AssignmentError::NotFound => write!(f, "requested resource was not found"),
+            AssignmentError::GoalClosed => write!(f, "the goal is closed"),
             AssignmentError::UserNotFound => write!(f, "no user with the given id exists"),
             AssignmentError::UserDeactivated => write!(f, "the user is deactivated"),
             AssignmentError::Repository(err) => write!(f, "{err}"),
@@ -54,6 +59,8 @@ pub struct AssignmentService {
     goals: Arc<dyn GoalRepository>,
     milestones: Arc<dyn MilestoneRepository>,
     users: Arc<dyn UserRepository>,
+    /// Refuses goal-owner writes to a closed goal (D24, roadmap 3.19 step 2).
+    lock: Arc<GoalLock>,
 }
 
 impl AssignmentService {
@@ -62,12 +69,14 @@ impl AssignmentService {
         goals: Arc<dyn GoalRepository>,
         milestones: Arc<dyn MilestoneRepository>,
         users: Arc<dyn UserRepository>,
+        lock: Arc<GoalLock>,
     ) -> Self {
         Self {
             tasks,
             goals,
             milestones,
             users,
+            lock,
         }
     }
 
@@ -113,6 +122,10 @@ impl AssignmentService {
         owner_id: UserId,
     ) -> Result<Goal, AssignmentError> {
         let existing = self.find_goal(id).await?;
+        // The closed-goal lock (3.19 step 2): before the user lookup and
+        // before the no-op check, so even a repeat set on a closed goal is
+        // refused.
+        self.lock_or_closed(id).await?;
         if existing.owner_id == Some(owner_id) {
             // Idempotent no-op: nothing is written, so updated_at is untouched.
             return Ok(existing);
@@ -129,6 +142,7 @@ impl AssignmentService {
     /// no-op that returns the goal without writing.
     pub async fn clear_goal_owner(&self, id: GoalId) -> Result<Goal, AssignmentError> {
         let existing = self.find_goal(id).await?;
+        self.lock_or_closed(id).await?;
         if existing.owner_id.is_none() {
             // Idempotent no-op: nothing is written, so updated_at is untouched.
             return Ok(existing);
@@ -192,6 +206,17 @@ impl AssignmentService {
             .ok_or(AssignmentError::NotFound)
     }
 
+    /// [`GoalLock::ensure_open`] mapped into this service's error.
+    async fn lock_or_closed(&self, goal_id: GoalId) -> Result<(), AssignmentError> {
+        self.lock
+            .ensure_open(goal_id)
+            .await
+            .map_err(|err| match err {
+                GoalLockError::Closed => AssignmentError::GoalClosed,
+                GoalLockError::Repository(err) => AssignmentError::Repository(err),
+            })
+    }
+
     async fn find_milestone(&self, id: MilestoneId) -> Result<Milestone, AssignmentError> {
         self.milestones
             .find_by_id(id)
@@ -224,7 +249,7 @@ mod tests {
     use std::sync::{Arc, Mutex, MutexGuard};
 
     use chrono::Utc;
-    use domain::{Role, Status, TaskStatus, User};
+    use domain::{CheckinCadence, GoalMeasure, Role, Status, TaskStatus, User};
 
     use crate::auth::fakes::{FailingUserRepository, InMemoryUserRepository};
     use crate::pagination::{Page, PageRequest};
@@ -232,8 +257,8 @@ mod tests {
     use crate::ports::milestone_repository::fakes::{apply_milestone_list_filter, page_milestones};
     use crate::ports::task_repository::fakes::{apply_task_list_filter, page_tasks};
     use crate::ports::{
-        AccessChange, GoalListFilter, MilestoneListFilter, TaskCounts, TaskListFilter,
-        UserRepository,
+        AccessChange, GoalListFilter, MeasureSettings, MilestoneListFilter, TaskCounts,
+        TaskListFilter, UserRepository,
     };
 
     use super::*;
@@ -263,6 +288,9 @@ mod tests {
             status_override: None,
             target_date: None,
             owner_id: None,
+            measure: GoalMeasure::YesNo,
+            start_date: now.date_naive(),
+            checkin_cadence: CheckinCadence::None,
             created_at: now,
             updated_at: now,
         }
@@ -278,6 +306,7 @@ mod tests {
             status_override: None,
             target_date: None,
             owner_id: None,
+            completed_at: None,
             created_at: now,
             updated_at: now,
         }
@@ -510,14 +539,33 @@ mod tests {
                 return Err(RepositoryError::NotFound);
             };
             // Mirror Postgres: an ordinary update never writes status_override
-            // (roadmap 3.2) or owner_id (D17).
+            // (roadmap 3.2), owner_id (D17) or the measure columns (D24).
             let updated = Goal {
                 status_override: existing.status_override,
                 owner_id: existing.owner_id,
+                measure: existing.measure.clone(),
+                start_date: existing.start_date,
+                checkin_cadence: existing.checkin_cadence,
                 ..goal
             };
             goals.insert(updated.id, updated.clone());
             Ok(updated)
+        }
+
+        async fn set_measure_settings(
+            &self,
+            id: GoalId,
+            settings: MeasureSettings,
+        ) -> Result<Goal, RepositoryError> {
+            let mut goals = self.locked();
+            let Some(goal) = goals.get_mut(&id) else {
+                return Err(RepositoryError::NotFound);
+            };
+            goal.measure = settings.measure;
+            goal.start_date = settings.start_date;
+            goal.checkin_cadence = settings.checkin_cadence;
+            goal.updated_at = Utc::now();
+            Ok(goal.clone())
         }
 
         async fn set_status_override(
@@ -666,6 +714,7 @@ mod tests {
             let updated = Milestone {
                 status_override: existing.status_override,
                 owner_id: existing.owner_id,
+                completed_at: existing.completed_at,
                 ..milestone
             };
             milestones.insert(updated.id, updated.clone());
@@ -689,6 +738,7 @@ mod tests {
             &self,
             id: MilestoneId,
             status: Status,
+            _: chrono::DateTime<chrono::Utc>,
         ) -> Result<bool, RepositoryError> {
             let mut milestones = self.locked();
             let Some(milestone) = milestones.get_mut(&id) else {
@@ -754,11 +804,15 @@ mod tests {
         let goals = Arc::new(InMemoryGoalRepository::new());
         let milestones = Arc::new(InMemoryMilestoneRepository::new());
         let users = Arc::new(InMemoryUserRepository::new());
+        let lock = Arc::new(GoalLock::new(Arc::new(
+            crate::ports::goal_closure_repository::fakes::InMemoryGoalClosureRepository::new(),
+        )));
         let service = AssignmentService::new(
             tasks.clone(),
             goals.clone(),
             milestones.clone(),
             users.clone(),
+            lock,
         );
         (tasks, goals, milestones, users, service)
     }
@@ -909,7 +963,10 @@ mod tests {
         let goals = Arc::new(InMemoryGoalRepository::new());
         let milestones = Arc::new(InMemoryMilestoneRepository::new());
         let users: Arc<dyn UserRepository> = Arc::new(FailingUserRepository);
-        let service = AssignmentService::new(tasks.clone(), goals, milestones, users);
+        let lock = Arc::new(GoalLock::new(Arc::new(
+            crate::ports::goal_closure_repository::fakes::InMemoryGoalClosureRepository::new(),
+        )));
+        let service = AssignmentService::new(tasks.clone(), goals, milestones, users, lock);
         let task = test_task();
         tasks.create(task.clone()).await.unwrap();
 

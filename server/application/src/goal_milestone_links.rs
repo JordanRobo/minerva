@@ -15,8 +15,12 @@ use std::sync::Arc;
 
 use domain::{Goal, GoalId, GoalMilestone, Milestone, MilestoneId};
 
+use crate::goal_lock::{GoalLock, GoalLockError};
 use crate::pagination::{Page, PageRequest};
-use crate::ports::{GoalMilestoneRepository, GoalRepository, MilestoneRepository, RepositoryError};
+use crate::ports::{
+    GoalMilestoneRepository, GoalRepository, LinkedGoal, LinkedMilestone, MilestoneRepository,
+    RepositoryError,
+};
 use crate::status_computation::StatusRecomputation;
 
 /// An error from linking or unlinking a goal and milestone.
@@ -24,8 +28,13 @@ use crate::status_computation::StatusRecomputation;
 pub enum GoalMilestoneLinkError {
     /// No goal with the given id exists.
     GoalNotFound,
+    /// The goal is closed (D24, roadmap 3.19 step 2): its milestone links
+    /// and check-in prompts are frozen until an Admin reopens it.
+    GoalClosed,
     /// No milestone with the given id exists.
     MilestoneNotFound,
+    /// Both entities exist but the pair is not linked (roadmap 3.18, D24).
+    LinkNotFound,
     /// The repository failed.
     Repository(RepositoryError),
 }
@@ -34,7 +43,11 @@ impl std::fmt::Display for GoalMilestoneLinkError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             GoalMilestoneLinkError::GoalNotFound => write!(f, "goal was not found"),
+            GoalMilestoneLinkError::GoalClosed => write!(f, "the goal is closed"),
             GoalMilestoneLinkError::MilestoneNotFound => write!(f, "milestone was not found"),
+            GoalMilestoneLinkError::LinkNotFound => {
+                write!(f, "milestone is not linked to this goal")
+            }
             GoalMilestoneLinkError::Repository(err) => write!(f, "{err}"),
         }
     }
@@ -50,6 +63,8 @@ pub struct GoalMilestoneLinkService {
     milestones: Arc<dyn MilestoneRepository>,
     links: Arc<dyn GoalMilestoneRepository>,
     computation: Arc<dyn StatusRecomputation>,
+    /// Refuses goal-side link writes to a closed goal (D24, 3.19 step 2).
+    lock: Arc<GoalLock>,
 }
 
 impl GoalMilestoneLinkService {
@@ -58,12 +73,14 @@ impl GoalMilestoneLinkService {
         milestones: Arc<dyn MilestoneRepository>,
         links: Arc<dyn GoalMilestoneRepository>,
         computation: Arc<dyn StatusRecomputation>,
+        lock: Arc<GoalLock>,
     ) -> Self {
         Self {
             goals,
             milestones,
             links,
             computation,
+            lock,
         }
     }
 
@@ -132,13 +149,42 @@ impl GoalMilestoneLinkService {
             .map_err(GoalMilestoneLinkError::Repository)
     }
 
+    /// Turn the "Record a check-in?" reminder on this link on or off
+    /// (roadmap 3.18, D24). The order is pinned: the goal exists and is not
+    /// closed (D24, 3.19 step 2), then the milestone, then the link — both
+    /// entities existing without a link is
+    /// `LinkNotFound`. Repeating the stored value writes nothing. The flag
+    /// only prompts in the UI, so nothing recomputes and no snapshot fires.
+    pub async fn set_checkin_prompt(
+        &self,
+        goal_id: GoalId,
+        milestone_id: MilestoneId,
+        enabled: bool,
+    ) -> Result<(), GoalMilestoneLinkError> {
+        self.require_pair(goal_id, milestone_id).await?;
+        let current = self
+            .links
+            .find_prompts_checkin(goal_id, milestone_id)
+            .await
+            .map_err(GoalMilestoneLinkError::Repository)?
+            .ok_or(GoalMilestoneLinkError::LinkNotFound)?;
+        if current == enabled {
+            return Ok(());
+        }
+        self.links
+            .set_prompts_checkin(goal_id, milestone_id, enabled)
+            .await
+            .map_err(GoalMilestoneLinkError::Repository)
+    }
+
     /// One page of [`Self::milestones_for_goal`]: `total` counts only the
-    /// linked rows and ignores paging (roadmap 3.10).
+    /// linked rows and ignores paging (roadmap 3.10). Each row carries the
+    /// reminder flag of its link (roadmap 3.18, D24).
     pub async fn milestones_for_goal_page(
         &self,
         goal_id: GoalId,
         page: &PageRequest,
-    ) -> Result<Page<Milestone>, GoalMilestoneLinkError> {
+    ) -> Result<Page<LinkedMilestone>, GoalMilestoneLinkError> {
         self.require_goal(goal_id).await?;
         self.links
             .milestones_for_goal_page(goal_id, page)
@@ -151,7 +197,7 @@ impl GoalMilestoneLinkService {
         &self,
         milestone_id: MilestoneId,
         page: &PageRequest,
-    ) -> Result<Page<Goal>, GoalMilestoneLinkError> {
+    ) -> Result<Page<LinkedGoal>, GoalMilestoneLinkError> {
         self.require_milestone(milestone_id).await?;
         self.links
             .goals_for_milestone_page(milestone_id, page)
@@ -159,15 +205,28 @@ impl GoalMilestoneLinkService {
             .map_err(GoalMilestoneLinkError::Repository)
     }
 
-    /// Both ids must exist before a link or unlink; the goal is checked
-    /// first, so a pair missing both reports the goal's absence.
+    /// Both ids must exist before a link write, and the goal must be open;
+    /// the goal is checked first (then its lock), so a closed goal answers
+    /// `GoalClosed` even when the milestone is unknown too.
     async fn require_pair(
         &self,
         goal_id: GoalId,
         milestone_id: MilestoneId,
     ) -> Result<(), GoalMilestoneLinkError> {
         self.require_goal(goal_id).await?;
+        self.lock_or_closed(goal_id).await?;
         self.require_milestone(milestone_id).await
+    }
+
+    /// [`GoalLock::ensure_open`] mapped into this service's error.
+    async fn lock_or_closed(&self, goal_id: GoalId) -> Result<(), GoalMilestoneLinkError> {
+        self.lock
+            .ensure_open(goal_id)
+            .await
+            .map_err(|err| match err {
+                GoalLockError::Closed => GoalMilestoneLinkError::GoalClosed,
+                GoalLockError::Repository(err) => GoalMilestoneLinkError::Repository(err),
+            })
     }
 
     async fn require_goal(&self, id: GoalId) -> Result<(), GoalMilestoneLinkError> {
@@ -210,16 +269,16 @@ impl GoalMilestoneLinkService {
 #[cfg(test)]
 mod tests {
     use std::cmp::Ordering;
-    use std::collections::{HashMap, HashSet};
+    use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
 
     use chrono::{DateTime, NaiveDate, TimeZone, Utc};
-    use domain::{Status, UserId};
+    use domain::{CheckinCadence, GoalMeasure, Status, UserId};
 
     use crate::pagination::{Page, PageRequest};
     use crate::ports::goal_repository::fakes::{apply_goal_list_filter, page_goals};
     use crate::ports::milestone_repository::fakes::{apply_milestone_list_filter, page_milestones};
-    use crate::ports::{GoalListFilter, MilestoneListFilter};
+    use crate::ports::{GoalListFilter, MeasureSettings, MilestoneListFilter};
     use crate::status_computation::fakes::{RecomputeCall, RecordingRecomputation};
 
     use super::*;
@@ -243,6 +302,9 @@ mod tests {
             status_override: None,
             target_date: None,
             owner_id: None,
+            measure: GoalMeasure::YesNo,
+            start_date: now.date_naive(),
+            checkin_cadence: CheckinCadence::None,
             created_at: now,
             updated_at: now,
         }
@@ -266,6 +328,7 @@ mod tests {
             status_override: None,
             target_date: None,
             owner_id: None,
+            completed_at: None,
             created_at: now,
             updated_at: now,
         }
@@ -351,6 +414,22 @@ mod tests {
             }
             goal.status = status;
             Ok(true)
+        }
+
+        async fn set_measure_settings(
+            &self,
+            id: GoalId,
+            settings: MeasureSettings,
+        ) -> Result<Goal, RepositoryError> {
+            let mut goals = self.goals.lock().unwrap();
+            let Some(goal) = goals.get_mut(&id) else {
+                return Err(RepositoryError::NotFound);
+            };
+            goal.measure = settings.measure;
+            goal.start_date = settings.start_date;
+            goal.checkin_cadence = settings.checkin_cadence;
+            goal.updated_at = Utc::now();
+            Ok(goal.clone())
         }
 
         async fn set_owner(
@@ -454,6 +533,7 @@ mod tests {
             &self,
             id: MilestoneId,
             status: Status,
+            _: DateTime<Utc>,
         ) -> Result<bool, RepositoryError> {
             let mut milestones = self.milestones.lock().unwrap();
             let Some(milestone) = milestones.get_mut(&id) else {
@@ -461,7 +541,8 @@ mod tests {
             };
             // Mirror Postgres: the write touches only the automatic status;
             // updated_at and the override are untouched, and an unchanged
-            // value writes nothing.
+            // value writes nothing. completed_at stays put — the link tests
+            // never read it.
             if milestone.status == status {
                 return Ok(false);
             }
@@ -502,11 +583,13 @@ mod tests {
     }
 
     /// An in-memory [`GoalMilestoneRepository`] mirroring Postgres: the pair
-    /// set makes link/unlink idempotent, and listings join through the
-    /// entity stores with the same ordering rule.
+    /// map (each link with its reminder flag) makes link/unlink idempotent,
+    /// and listings join through the entity stores with the same ordering
+    /// rule.
     #[derive(Default)]
     struct InMemoryGoalMilestoneRepository {
-        pairs: Mutex<HashSet<(GoalId, MilestoneId)>>,
+        pairs: Mutex<HashMap<(GoalId, MilestoneId), bool>>,
+        prompt_writes: std::sync::atomic::AtomicUsize,
         goals: Arc<InMemoryGoalRepository>,
         milestones: Arc<InMemoryMilestoneRepository>,
     }
@@ -517,21 +600,32 @@ mod tests {
             milestones: Arc<InMemoryMilestoneRepository>,
         ) -> Self {
             Self {
-                pairs: Mutex::new(HashSet::new()),
+                pairs: Mutex::new(HashMap::new()),
+                prompt_writes: std::sync::atomic::AtomicUsize::new(0),
                 goals,
                 milestones,
             }
+        }
+
+        /// How many real `set_prompts_checkin` writes happened.
+        fn prompt_writes(&self) -> usize {
+            self.prompt_writes
+                .load(std::sync::atomic::Ordering::Relaxed)
         }
     }
 
     #[async_trait::async_trait]
     impl GoalMilestoneRepository for InMemoryGoalMilestoneRepository {
         async fn link(&self, link: GoalMilestone) -> Result<bool, RepositoryError> {
-            Ok(self
-                .pairs
-                .lock()
-                .unwrap()
-                .insert((link.goal_id, link.milestone_id)))
+            // A fresh link carries the flag off; re-linking an existing pair
+            // must not overwrite its flag (the Postgres insert does nothing
+            // on conflict).
+            let mut pairs = self.pairs.lock().unwrap();
+            if pairs.contains_key(&(link.goal_id, link.milestone_id)) {
+                return Ok(false);
+            }
+            pairs.insert((link.goal_id, link.milestone_id), false);
+            Ok(true)
         }
 
         async fn unlink(
@@ -539,7 +633,12 @@ mod tests {
             goal_id: GoalId,
             milestone_id: MilestoneId,
         ) -> Result<bool, RepositoryError> {
-            Ok(self.pairs.lock().unwrap().remove(&(goal_id, milestone_id)))
+            Ok(self
+                .pairs
+                .lock()
+                .unwrap()
+                .remove(&(goal_id, milestone_id))
+                .is_some())
         }
 
         async fn milestones_for_goal(
@@ -551,7 +650,7 @@ mod tests {
             let pairs = self.pairs.lock().unwrap();
             let mut found: Vec<Milestone> = all
                 .into_iter()
-                .filter(|m| pairs.contains(&(goal_id, m.id)))
+                .filter(|m| pairs.contains_key(&(goal_id, m.id)))
                 .collect();
             drop(pairs);
             order_by_target_then_created_then_id(&mut found, |m| {
@@ -569,7 +668,7 @@ mod tests {
             let pairs = self.pairs.lock().unwrap();
             let mut found: Vec<Goal> = all
                 .into_iter()
-                .filter(|g| pairs.contains(&(g.id, milestone_id)))
+                .filter(|g| pairs.contains_key(&(g.id, milestone_id)))
                 .collect();
             drop(pairs);
             order_by_target_then_created_then_id(&mut found, |g| {
@@ -582,38 +681,83 @@ mod tests {
             &self,
             goal_id: GoalId,
             page: &PageRequest,
-        ) -> Result<Page<Milestone>, RepositoryError> {
+        ) -> Result<Page<LinkedMilestone>, RepositoryError> {
             let all = self.milestones.list().await.unwrap();
             // The guard must not be held across the await above.
             let pairs = self.pairs.lock().unwrap();
-            let mut found: Vec<Milestone> = all
+            let mut found: Vec<LinkedMilestone> = all
                 .into_iter()
-                .filter(|m| pairs.contains(&(goal_id, m.id)))
+                .filter_map(|m| {
+                    pairs.get(&(goal_id, m.id)).map(|flag| LinkedMilestone {
+                        milestone: m,
+                        prompts_checkin: *flag,
+                    })
+                })
                 .collect();
             drop(pairs);
-            order_by_target_then_created_then_id(&mut found, |m| {
-                (m.target_date, m.created_at, m.id.0)
+            order_by_target_then_created_then_id(&mut found, |row| {
+                (
+                    row.milestone.target_date,
+                    row.milestone.created_at,
+                    row.milestone.id.0,
+                )
             });
-            Ok(page_milestones(found, page))
+            Ok(page_rows(found, page))
         }
 
         async fn goals_for_milestone_page(
             &self,
             milestone_id: MilestoneId,
             page: &PageRequest,
-        ) -> Result<Page<Goal>, RepositoryError> {
+        ) -> Result<Page<LinkedGoal>, RepositoryError> {
             let all = self.goals.list().await.unwrap();
             // The guard must not be held across the await above.
             let pairs = self.pairs.lock().unwrap();
-            let mut found: Vec<Goal> = all
+            let mut found: Vec<LinkedGoal> = all
                 .into_iter()
-                .filter(|g| pairs.contains(&(g.id, milestone_id)))
+                .filter_map(|g| {
+                    pairs.get(&(g.id, milestone_id)).map(|flag| LinkedGoal {
+                        goal: g,
+                        prompts_checkin: *flag,
+                    })
+                })
                 .collect();
             drop(pairs);
-            order_by_target_then_created_then_id(&mut found, |g| {
-                (g.target_date, g.created_at, g.id.0)
+            order_by_target_then_created_then_id(&mut found, |row| {
+                (row.goal.target_date, row.goal.created_at, row.goal.id.0)
             });
-            Ok(page_goals(found, page))
+            Ok(page_rows(found, page))
+        }
+
+        async fn find_prompts_checkin(
+            &self,
+            goal_id: GoalId,
+            milestone_id: MilestoneId,
+        ) -> Result<Option<bool>, RepositoryError> {
+            Ok(self
+                .pairs
+                .lock()
+                .unwrap()
+                .get(&(goal_id, milestone_id))
+                .copied())
+        }
+
+        async fn set_prompts_checkin(
+            &self,
+            goal_id: GoalId,
+            milestone_id: MilestoneId,
+            enabled: bool,
+        ) -> Result<(), RepositoryError> {
+            let mut pairs = self.pairs.lock().unwrap();
+            match pairs.get_mut(&(goal_id, milestone_id)) {
+                Some(flag) => {
+                    *flag = enabled;
+                    self.prompt_writes
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    Ok(())
+                }
+                None => Err(RepositoryError::NotFound),
+            }
         }
 
         async fn milestone_ids_for_goals(
@@ -623,7 +767,7 @@ mod tests {
             let pairs = self.pairs.lock().unwrap();
             let mut grouped: HashMap<GoalId, Vec<MilestoneId>> =
                 goal_ids.iter().map(|goal| (*goal, Vec::new())).collect();
-            for (goal, milestone) in pairs.iter() {
+            for ((goal, milestone), _) in pairs.iter() {
                 if let Some(bucket) = grouped.get_mut(goal) {
                     bucket.push(*milestone);
                 }
@@ -649,6 +793,23 @@ mod tests {
         });
     }
 
+    /// Slice an already-ordered match list into one page: the same rule as
+    /// the shared `page_goals`/`page_milestones` helpers, for rows that are
+    /// entity-plus-flag rather than plain entities.
+    fn page_rows<T>(matched: Vec<T>, page: &PageRequest) -> Page<T> {
+        let total = matched.len() as u64;
+        Page {
+            items: matched
+                .into_iter()
+                .skip(page.offset as usize)
+                .take(page.limit as usize)
+                .collect(),
+            total,
+            limit: page.limit,
+            offset: page.offset,
+        }
+    }
+
     /// `Option<NaiveDate>` ascending with `None` last.
     fn target_date_cmp(a: &Option<NaiveDate>, b: &Option<NaiveDate>) -> Ordering {
         match (a, b) {
@@ -664,6 +825,7 @@ mod tests {
         Arc<InMemoryMilestoneRepository>,
         Arc<RecordingRecomputation>,
         GoalMilestoneLinkService,
+        Arc<InMemoryGoalMilestoneRepository>,
     ) {
         let goals = Arc::new(InMemoryGoalRepository::default());
         let milestones = Arc::new(InMemoryMilestoneRepository::default());
@@ -675,15 +837,19 @@ mod tests {
         let service = GoalMilestoneLinkService::new(
             goals.clone(),
             milestones.clone(),
-            links,
+            links.clone(),
             computation.clone(),
+            // Nothing is closed in these tests.
+            Arc::new(GoalLock::new(Arc::new(
+                crate::ports::goal_closure_repository::fakes::InMemoryGoalClosureRepository::new(),
+            ))),
         );
-        (goals, milestones, computation, service)
+        (goals, milestones, computation, service, links)
     }
 
     #[tokio::test]
     async fn link_creates_the_link_on_both_sides() {
-        let (goals, milestones, _computation, service) = setup();
+        let (goals, milestones, _computation, service, _links) = setup();
         let goal = test_goal();
         goals.create(goal.clone()).await.unwrap();
         let mut milestone = test_milestone();
@@ -706,7 +872,7 @@ mod tests {
 
     #[tokio::test]
     async fn linking_twice_is_idempotent() {
-        let (goals, milestones, _computation, service) = setup();
+        let (goals, milestones, _computation, service, _links) = setup();
         let goal = test_goal();
         goals.create(goal.clone()).await.unwrap();
         let milestone = test_milestone();
@@ -720,7 +886,7 @@ mod tests {
 
     #[tokio::test]
     async fn unlink_removes_the_link_and_is_idempotent() {
-        let (goals, milestones, _computation, service) = setup();
+        let (goals, milestones, _computation, service, _links) = setup();
         let goal = test_goal();
         goals.create(goal.clone()).await.unwrap();
         let milestone = test_milestone();
@@ -748,7 +914,7 @@ mod tests {
 
     #[tokio::test]
     async fn unknown_ids_give_the_right_typed_errors() {
-        let (goals, milestones, _computation, service) = setup();
+        let (goals, milestones, _computation, service, _links) = setup();
         let goal = test_goal();
         goals.create(goal.clone()).await.unwrap();
         let milestone = test_milestone();
@@ -797,7 +963,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_goal_can_link_to_several_milestones_and_a_milestone_to_several_goals() {
-        let (goals, milestones, _computation, service) = setup();
+        let (goals, milestones, _computation, service, _links) = setup();
         let goal_one = goal_with(None, at(1, 1));
         goals.create(goal_one.clone()).await.unwrap();
         let goal_two = goal_with(None, at(1, 2));
@@ -825,7 +991,7 @@ mod tests {
 
     #[tokio::test]
     async fn milestones_for_goal_is_ordered_by_target_date_nulls_last_then_created_at() {
-        let (goals, milestones, _computation, service) = setup();
+        let (goals, milestones, _computation, service, _links) = setup();
         let goal = test_goal();
         goals.create(goal.clone()).await.unwrap();
         // Dated first in date order, undated last in created_at order.
@@ -848,7 +1014,7 @@ mod tests {
 
     #[tokio::test]
     async fn goals_for_milestone_is_ordered_the_same_way() {
-        let (goals, milestones, _computation, service) = setup();
+        let (goals, milestones, _computation, service, _links) = setup();
         let milestone = test_milestone();
         milestones.create(milestone.clone()).await.unwrap();
         let g_undated = goal_with(None, at(1, 2));
@@ -869,7 +1035,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_paged_listings_count_only_linked_rows_and_page_in_order() {
-        let (goals, milestones, _computation, service) = setup();
+        let (goals, milestones, _computation, service, _links) = setup();
         let goal = test_goal();
         goals.create(goal.clone()).await.unwrap();
         // Two of three milestones are linked; the third must not appear in
@@ -890,7 +1056,11 @@ mod tests {
             .unwrap();
         assert_eq!(listed.total, 2);
         assert_eq!(
-            listed.items.iter().map(|m| m.id).collect::<Vec<_>>(),
+            listed
+                .items
+                .iter()
+                .map(|m| m.milestone.id)
+                .collect::<Vec<_>>(),
             vec![m_first.id]
         );
 
@@ -901,7 +1071,11 @@ mod tests {
             .unwrap();
         assert_eq!(listed.total, 2);
         assert_eq!(
-            listed.items.iter().map(|m| m.id).collect::<Vec<_>>(),
+            listed
+                .items
+                .iter()
+                .map(|m| m.milestone.id)
+                .collect::<Vec<_>>(),
             vec![m_second.id]
         );
 
@@ -920,14 +1094,14 @@ mod tests {
         assert_eq!(listed.total, 2);
         // Both undated: created_at order puts January before the goal's now.
         assert_eq!(
-            listed.items.iter().map(|g| g.id).collect::<Vec<_>>(),
+            listed.items.iter().map(|g| g.goal.id).collect::<Vec<_>>(),
             vec![other_goal.id, goal.id]
         );
     }
 
     #[tokio::test]
     async fn linking_recomputes_the_goal() {
-        let (goals, milestones, computation, service) = setup();
+        let (goals, milestones, computation, service, _links) = setup();
         let goal = test_goal();
         goals.create(goal.clone()).await.unwrap();
         let milestone = test_milestone();
@@ -943,7 +1117,7 @@ mod tests {
 
     #[tokio::test]
     async fn linking_an_already_linked_pair_recomputes_nothing() {
-        let (goals, milestones, computation, service) = setup();
+        let (goals, milestones, computation, service, _links) = setup();
         let goal = test_goal();
         goals.create(goal.clone()).await.unwrap();
         let milestone = test_milestone();
@@ -961,7 +1135,7 @@ mod tests {
 
     #[tokio::test]
     async fn unlinking_recomputes_the_goal() {
-        let (goals, milestones, computation, service) = setup();
+        let (goals, milestones, computation, service, _links) = setup();
         let goal = test_goal();
         goals.create(goal.clone()).await.unwrap();
         let milestone = test_milestone();
@@ -982,7 +1156,7 @@ mod tests {
 
     #[tokio::test]
     async fn unlinking_a_pair_that_is_not_linked_recomputes_nothing() {
-        let (goals, milestones, computation, service) = setup();
+        let (goals, milestones, computation, service, _links) = setup();
         let goal = test_goal();
         goals.create(goal.clone()).await.unwrap();
         let milestone = test_milestone();
@@ -995,7 +1169,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_failing_recompute_does_not_fail_the_link_or_unlink() {
-        let (goals, milestones, computation, service) = setup();
+        let (goals, milestones, computation, service, _links) = setup();
         computation.set_fail(true);
         let goal = test_goal();
         goals.create(goal.clone()).await.unwrap();
@@ -1005,5 +1179,135 @@ mod tests {
         // The link changes committed; the recompute failures only warn.
         assert!(service.link(goal.id, milestone.id).await.unwrap());
         assert!(service.unlink(goal.id, milestone.id).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn the_checkin_prompt_checks_goal_then_milestone_then_link() {
+        let (goals, milestones, _computation, service, _links) = setup();
+        let goal = test_goal();
+        goals.create(goal.clone()).await.unwrap();
+        let milestone = test_milestone();
+        milestones.create(milestone.clone()).await.unwrap();
+        let unknown_goal = GoalId::new();
+        let unknown_milestone = MilestoneId::new();
+
+        // The goal is checked first, even when both ids are unknown.
+        let err = service
+            .set_checkin_prompt(unknown_goal, unknown_milestone, true)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, GoalMilestoneLinkError::GoalNotFound));
+
+        let err = service
+            .set_checkin_prompt(goal.id, unknown_milestone, true)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, GoalMilestoneLinkError::MilestoneNotFound));
+
+        // Both exist but the pair was never linked.
+        let err = service
+            .set_checkin_prompt(goal.id, milestone.id, true)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, GoalMilestoneLinkError::LinkNotFound));
+    }
+
+    #[tokio::test]
+    async fn the_checkin_prompt_round_trips_on_both_sides_and_recomputes_nothing() {
+        let (goals, milestones, computation, service, _links) = setup();
+        let goal = test_goal();
+        goals.create(goal.clone()).await.unwrap();
+        let milestone = test_milestone();
+        milestones.create(milestone.clone()).await.unwrap();
+        service.link(goal.id, milestone.id).await.unwrap();
+        let page = PageRequest::new(Some(10), Some(0)).unwrap();
+
+        // A fresh link starts with the reminder off.
+        let listed = service
+            .milestones_for_goal_page(goal.id, &page)
+            .await
+            .unwrap();
+        assert!(!listed.items[0].prompts_checkin);
+
+        service
+            .set_checkin_prompt(goal.id, milestone.id, true)
+            .await
+            .unwrap();
+
+        let listed = service
+            .milestones_for_goal_page(goal.id, &page)
+            .await
+            .unwrap();
+        assert!(listed.items[0].prompts_checkin);
+        let listed = service
+            .goals_for_milestone_page(milestone.id, &page)
+            .await
+            .unwrap();
+        assert!(listed.items[0].prompts_checkin);
+
+        // The flag is a reminder setting, not a status input: the only
+        // recompute was the link itself.
+        assert_eq!(
+            computation.calls(),
+            vec![RecomputeCall::Goals(vec![goal.id])]
+        );
+    }
+
+    #[tokio::test]
+    async fn repeating_the_stored_prompt_writes_nothing() {
+        let (goals, milestones, _computation, service, links) = setup();
+        let goal = test_goal();
+        goals.create(goal.clone()).await.unwrap();
+        let milestone = test_milestone();
+        milestones.create(milestone.clone()).await.unwrap();
+        service.link(goal.id, milestone.id).await.unwrap();
+
+        service
+            .set_checkin_prompt(goal.id, milestone.id, true)
+            .await
+            .unwrap();
+        service
+            .set_checkin_prompt(goal.id, milestone.id, true)
+            .await
+            .unwrap();
+        assert_eq!(links.prompt_writes(), 1);
+
+        service
+            .set_checkin_prompt(goal.id, milestone.id, false)
+            .await
+            .unwrap();
+        assert_eq!(links.prompt_writes(), 2);
+    }
+
+    #[tokio::test]
+    async fn relinking_keeps_the_prompt_and_a_fresh_link_starts_false() {
+        let (goals, milestones, _computation, service, _links) = setup();
+        let goal = test_goal();
+        goals.create(goal.clone()).await.unwrap();
+        let milestone = test_milestone();
+        milestones.create(milestone.clone()).await.unwrap();
+        service.link(goal.id, milestone.id).await.unwrap();
+        service
+            .set_checkin_prompt(goal.id, milestone.id, true)
+            .await
+            .unwrap();
+        let page = PageRequest::new(Some(10), Some(0)).unwrap();
+
+        // A redundant link leaves the stored flag alone.
+        assert!(!service.link(goal.id, milestone.id).await.unwrap());
+        let listed = service
+            .milestones_for_goal_page(goal.id, &page)
+            .await
+            .unwrap();
+        assert!(listed.items[0].prompts_checkin);
+
+        // Unlinking drops the flag with the row; a fresh link starts off.
+        service.unlink(goal.id, milestone.id).await.unwrap();
+        service.link(goal.id, milestone.id).await.unwrap();
+        let listed = service
+            .milestones_for_goal_page(goal.id, &page)
+            .await
+            .unwrap();
+        assert!(!listed.items[0].prompts_checkin);
     }
 }

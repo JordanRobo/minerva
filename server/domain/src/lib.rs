@@ -10,6 +10,9 @@
 
 pub mod account_token;
 pub mod goal;
+pub mod goal_checkin;
+pub mod goal_closure;
+pub mod goal_measure;
 pub mod goal_milestone;
 pub mod milestone;
 pub mod progress;
@@ -24,7 +27,17 @@ pub mod user;
 pub mod user_identity;
 
 pub use account_token::{AccountToken, AccountTokenId, AccountTokenKind, AccountTokenStatus};
-pub use goal::{Goal, GoalId};
+pub use goal::{Goal, GoalDatesError, GoalId, validate_goal_dates};
+pub use goal_checkin::{
+    CheckinCadence, CheckinNoteError, CheckinValueError, GoalCheckin, GoalCheckinId,
+    MAX_CHECKIN_NOTE_CHARS, normalize_checkin_note,
+};
+pub use goal_closure::{
+    ClosureNoteError, DeliverySnapshot, GoalClosure, GoalClosureError, GoalClosureId, GoalOutcome,
+    GoalReopen, MAX_CLOSURE_NOTE_CHARS, MAX_REOPEN_REASON_CHARS, ReopenReasonError,
+    normalize_closure_note, normalize_reopen_reason,
+};
+pub use goal_measure::{Direction, GoalMeasure, GoalMeasureError, MAX_MEASURE_UNIT_CHARS};
 pub use goal_milestone::GoalMilestone;
 pub use milestone::{Milestone, MilestoneId};
 pub use progress::{

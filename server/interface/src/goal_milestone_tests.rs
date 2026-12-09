@@ -14,22 +14,30 @@ use actix_web::http::{Method, StatusCode, header};
 use actix_web::test::{TestRequest, init_service, read_body};
 use actix_web::web;
 use application::auth::SessionService;
+use application::goal_checkins::GoalCheckinService;
+use application::goal_closure::GoalClosureService;
+use application::goal_lock::GoalLock;
 use application::goal_milestone_links::GoalMilestoneLinkService;
+use application::goal_service::GoalService;
 use application::milestone_service::MilestoneService;
 use application::pagination::PageRequest;
 use application::ports::{
-    GoalMilestoneRepository, GoalRepository, MilestoneRepository, SessionRepository, SystemClock,
-    TaskRepository, UserRepository,
+    GoalMilestoneRepository, GoalRepository, MilestoneRepository, NoopStatusSnapshotTrigger,
+    SessionRepository, SystemClock, TaskRepository, UserRepository,
 };
 use application::status_computation::{StatusComputationService, StatusRecomputation};
 use chrono::{NaiveDate, Utc};
 use diesel::prelude::*;
-use domain::{Goal, GoalId, Milestone, MilestoneId, Role, Status, User, UserId};
+use domain::{
+    CheckinCadence, Goal, GoalId, GoalMeasure, Milestone, MilestoneId, Role, Status, User, UserId,
+};
 use infrastructure::Sha256SessionTokens;
 use infrastructure::db::PgPool;
+use infrastructure::repositories::PostgresGoalClosureRepository;
 use infrastructure::repositories::{
-    PostgresGoalMilestoneRepository, PostgresGoalRepository, PostgresMilestoneRepository,
-    PostgresSessionRepository, PostgresTaskRepository, PostgresUserRepository,
+    PostgresGoalCheckinRepository, PostgresGoalMilestoneRepository, PostgresGoalRepository,
+    PostgresMilestoneRepository, PostgresSessionRepository, PostgresTaskRepository,
+    PostgresUserRepository,
 };
 use std::sync::Arc;
 use uuid::Uuid;
@@ -90,6 +98,7 @@ macro_rules! test_app {
             Arc::new(PostgresMilestoneRepository::new(pool.clone())),
             Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
             Arc::new(PostgresTaskRepository::new(pool.clone())),
+            Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
             Arc::new(SystemClock),
         ));
         let links = GoalMilestoneLinkService::new(
@@ -97,6 +106,9 @@ macro_rules! test_app {
             Arc::new(PostgresMilestoneRepository::new(pool.clone())),
             Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
             computation.clone(),
+            Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                pool.clone(),
+            )))),
         );
         // The milestone handlers read task counts through the port (roadmap
         // 3.13), so a trait-object registration sits beside the concrete one,
@@ -116,10 +128,44 @@ macro_rules! test_app {
                 .app_data(users_data)
                 .app_data(web::Data::new(session_service))
                 .app_data(web::Data::new(links))
+                // Goal update/delete run through the GoalService now
+                // (closed-goal lock, roadmap 3.19 step 2).
+                .app_data(web::Data::new(GoalService::new(
+                    Arc::new(PostgresGoalRepository::new(pool.clone())),
+                    computation.clone(),
+                    Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                        pool.clone(),
+                    )))),
+                    Arc::new(SystemClock),
+                )))
+                // Measured goals (roadmap 3.18, D24): goal responses carry
+                // the latest check-in; the service's trigger and recompute
+                // are never called by these handlers.
+                .app_data(web::Data::new(GoalCheckinService::new(
+                    Arc::new(PostgresGoalRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalCheckinRepository::new(pool.clone())),
+                    Arc::new(SystemClock),
+                    Arc::new(NoopStatusSnapshotTrigger),
+                    computation.clone(),
+                    Arc::new(GoalLock::new(Arc::new(PostgresGoalClosureRepository::new(
+                        pool.clone(),
+                    )))),
+                )))
                 .app_data(web::Data::new(MilestoneService::new(
                     Arc::new(PostgresMilestoneRepository::new(pool.clone())),
                     Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
-                    computation,
+                    computation.clone(),
+                )))
+                // Goal close-out (roadmap 3.19, D24): every goal response
+                // reads the current closure through this service.
+                .app_data(web::Data::new(GoalClosureService::new(
+                    Arc::new(PostgresGoalRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalClosureRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalCheckinRepository::new(pool.clone())),
+                    Arc::new(PostgresGoalMilestoneRepository::new(pool.clone())),
+                    Arc::new(PostgresTaskRepository::new(pool.clone())),
+                    computation.clone(),
+                    Arc::new(SystemClock),
                 )))
                 .app_data(web::Data::new(CookieSettings { secure: false }))
                 .configure(routes::configure),
@@ -223,6 +269,9 @@ fn test_goal(target_date: Option<NaiveDate>) -> Goal {
         status_override: None,
         target_date,
         owner_id: None,
+        measure: GoalMeasure::YesNo,
+        start_date: now.date_naive(),
+        checkin_cadence: CheckinCadence::None,
         created_at: now,
         updated_at: now,
     }
@@ -239,6 +288,7 @@ fn test_milestone(target_date: Option<NaiveDate>) -> Milestone {
         status_override: None,
         target_date,
         owner_id: None,
+        completed_at: None,
         created_at: now,
         updated_at: now,
     }
@@ -1138,6 +1188,311 @@ async fn invalid_query_values_are_400s_naming_the_parameter() {
             );
         }
     }
+
+    goals.delete(goal.id).await.expect("cleanup goal");
+    milestones
+        .delete(milestone.id)
+        .await
+        .expect("cleanup milestone");
+    delete_user(&pool, user.id);
+}
+
+#[actix_web::test]
+async fn the_checkin_prompt_defaults_to_off_and_round_trips_on_both_lists() {
+    let Some(url) = database_url() else {
+        eprintln!("skipping: DATABASE_URL not set");
+        return;
+    };
+    let pool = test_pool(&url);
+    let app = test_app!(&url);
+
+    let (user, token) = staff(&pool).await;
+    let goals = PostgresGoalRepository::new(pool.clone());
+    let milestones = PostgresMilestoneRepository::new(pool.clone());
+    let goal = goals.create(test_goal(None)).await.expect("create goal");
+    let milestone = milestones
+        .create(test_milestone(None))
+        .await
+        .expect("create milestone");
+    let link = request!(
+        &app,
+        Method::PUT,
+        format!("/api/goals/{}/milestones/{}", goal.id.0, milestone.id.0),
+        Some(&token),
+        None::<&serde_json::Value>
+    );
+    assert_eq!(link.status(), StatusCode::NO_CONTENT);
+
+    let prompt_uri = format!(
+        "/api/goals/{}/milestones/{}/checkin-prompt",
+        goal.id.0, milestone.id.0
+    );
+    let goal_list = format!("/api/goals/{}/milestones", goal.id.0);
+    let milestone_list = format!("/api/milestones/{}/goals", milestone.id.0);
+
+    // A fresh link carries the reminder off on both sides.
+    for uri in [&goal_list, &milestone_list] {
+        let list = request!(
+            &app,
+            Method::GET,
+            uri.clone(),
+            Some(&token),
+            None::<&serde_json::Value>
+        );
+        assert_eq!(list.status(), StatusCode::OK);
+        assert_eq!(json_of(list).await["items"][0]["prompts_checkin"], false);
+    }
+
+    let res = request!(
+        &app,
+        Method::PUT,
+        prompt_uri.clone(),
+        Some(&token),
+        Some(serde_json::json!({ "enabled": true }))
+    );
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+
+    // The flag is the same link's flag seen from either side.
+    for uri in [&goal_list, &milestone_list] {
+        let list = request!(
+            &app,
+            Method::GET,
+            uri.clone(),
+            Some(&token),
+            None::<&serde_json::Value>
+        );
+        assert_eq!(list.status(), StatusCode::OK);
+        assert_eq!(json_of(list).await["items"][0]["prompts_checkin"], true);
+    }
+
+    // And back off again.
+    let res = request!(
+        &app,
+        Method::PUT,
+        prompt_uri,
+        Some(&token),
+        Some(serde_json::json!({ "enabled": false }))
+    );
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    let list = request!(
+        &app,
+        Method::GET,
+        goal_list,
+        Some(&token),
+        None::<&serde_json::Value>
+    );
+    assert_eq!(json_of(list).await["items"][0]["prompts_checkin"], false);
+
+    goals.delete(goal.id).await.expect("cleanup goal");
+    milestones
+        .delete(milestone.id)
+        .await
+        .expect("cleanup milestone");
+    delete_user(&pool, user.id);
+}
+
+#[actix_web::test]
+async fn relinking_keeps_the_prompt_and_a_fresh_link_starts_off() {
+    let Some(url) = database_url() else {
+        eprintln!("skipping: DATABASE_URL not set");
+        return;
+    };
+    let pool = test_pool(&url);
+    let app = test_app!(&url);
+
+    let (user, token) = staff(&pool).await;
+    let goals = PostgresGoalRepository::new(pool.clone());
+    let milestones = PostgresMilestoneRepository::new(pool.clone());
+    let goal = goals.create(test_goal(None)).await.expect("create goal");
+    let milestone = milestones
+        .create(test_milestone(None))
+        .await
+        .expect("create milestone");
+    let link_uri = format!("/api/goals/{}/milestones/{}", goal.id.0, milestone.id.0);
+    let goal_list = format!("/api/goals/{}/milestones", goal.id.0);
+
+    let res = request!(
+        &app,
+        Method::PUT,
+        link_uri.clone(),
+        Some(&token),
+        None::<&serde_json::Value>
+    );
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    let res = request!(
+        &app,
+        Method::PUT,
+        format!("{link_uri}/checkin-prompt"),
+        Some(&token),
+        Some(serde_json::json!({ "enabled": true }))
+    );
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+
+    // Linking the pair again does not reset the stored reminder.
+    let res = request!(
+        &app,
+        Method::PUT,
+        link_uri.clone(),
+        Some(&token),
+        None::<&serde_json::Value>
+    );
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    let list = request!(
+        &app,
+        Method::GET,
+        goal_list.clone(),
+        Some(&token),
+        None::<&serde_json::Value>
+    );
+    assert_eq!(json_of(list).await["items"][0]["prompts_checkin"], true);
+
+    // Unlinking drops the flag with the row; a fresh link starts off.
+    let res = request!(
+        &app,
+        Method::DELETE,
+        link_uri.clone(),
+        Some(&token),
+        None::<&serde_json::Value>
+    );
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    let res = request!(
+        &app,
+        Method::PUT,
+        link_uri,
+        Some(&token),
+        None::<&serde_json::Value>
+    );
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    let list = request!(
+        &app,
+        Method::GET,
+        goal_list,
+        Some(&token),
+        None::<&serde_json::Value>
+    );
+    assert_eq!(json_of(list).await["items"][0]["prompts_checkin"], false);
+
+    goals.delete(goal.id).await.expect("cleanup goal");
+    milestones
+        .delete(milestone.id)
+        .await
+        .expect("cleanup milestone");
+    delete_user(&pool, user.id);
+}
+
+#[actix_web::test]
+async fn the_checkin_prompt_reports_the_missing_goal_milestone_or_link() {
+    let Some(url) = database_url() else {
+        eprintln!("skipping: DATABASE_URL not set");
+        return;
+    };
+    let pool = test_pool(&url);
+    let app = test_app!(&url);
+
+    let (user, token) = staff(&pool).await;
+    let goals = PostgresGoalRepository::new(pool.clone());
+    let milestones = PostgresMilestoneRepository::new(pool.clone());
+    let goal = goals.create(test_goal(None)).await.expect("create goal");
+    let milestone = milestones
+        .create(test_milestone(None))
+        .await
+        .expect("create milestone");
+    let body = Some(serde_json::json!({ "enabled": true }));
+
+    // The goal is checked first, then the milestone, then the link.
+    let res = request!(
+        &app,
+        Method::PUT,
+        format!(
+            "/api/goals/{}/milestones/{}/checkin-prompt",
+            Uuid::new_v4(),
+            milestone.id.0
+        ),
+        Some(&token),
+        body.as_ref()
+    );
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    assert_eq!(json_of(res).await["error"]["code"], "goal_not_found");
+
+    let res = request!(
+        &app,
+        Method::PUT,
+        format!(
+            "/api/goals/{}/milestones/{}/checkin-prompt",
+            goal.id.0,
+            Uuid::new_v4()
+        ),
+        Some(&token),
+        body.as_ref()
+    );
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    assert_eq!(json_of(res).await["error"]["code"], "milestone_not_found");
+
+    // Both exist, but they were never linked.
+    let res = request!(
+        &app,
+        Method::PUT,
+        format!(
+            "/api/goals/{}/milestones/{}/checkin-prompt",
+            goal.id.0, milestone.id.0
+        ),
+        Some(&token),
+        body.as_ref()
+    );
+    assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    let json = json_of(res).await;
+    assert_eq!(json["error"]["code"], "link_not_found");
+    assert_eq!(
+        json["error"]["message"],
+        "That milestone isn't linked to this goal."
+    );
+
+    goals.delete(goal.id).await.expect("cleanup goal");
+    milestones
+        .delete(milestone.id)
+        .await
+        .expect("cleanup milestone");
+    delete_user(&pool, user.id);
+}
+
+#[actix_web::test]
+async fn the_checkin_prompt_body_must_carry_enabled() {
+    let Some(url) = database_url() else {
+        eprintln!("skipping: DATABASE_URL not set");
+        return;
+    };
+    let pool = test_pool(&url);
+    let app = test_app!(&url);
+
+    let (user, token) = staff(&pool).await;
+    let goals = PostgresGoalRepository::new(pool.clone());
+    let milestones = PostgresMilestoneRepository::new(pool.clone());
+    let goal = goals.create(test_goal(None)).await.expect("create goal");
+    let milestone = milestones
+        .create(test_milestone(None))
+        .await
+        .expect("create milestone");
+    let res = request!(
+        &app,
+        Method::PUT,
+        format!("/api/goals/{}/milestones/{}", goal.id.0, milestone.id.0),
+        Some(&token),
+        None::<&serde_json::Value>
+    );
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+
+    let res = request!(
+        &app,
+        Method::PUT,
+        format!(
+            "/api/goals/{}/milestones/{}/checkin-prompt",
+            goal.id.0, milestone.id.0
+        ),
+        Some(&token),
+        Some(serde_json::json!({}))
+    );
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(json_of(res).await["error"]["code"], "bad_request");
 
     goals.delete(goal.id).await.expect("cleanup goal");
     milestones

@@ -1,7 +1,8 @@
 //! OpenAPI document for the Minerva API, assembled from the
 //! `#[utoipa::path]` annotations on the handlers in `auth`, `dashboard`,
-//! `goal_milestones`, `goals`, `milestones`, `people`, `redirect`,
-//! `sso_rules`, `task_comments`, `task_relations`, `tasks`, and `users`. Served as JSON at
+//! `goal_checkins`, `goal_milestones`, `goals`, `milestones`, `people`,
+//! `redirect`, `sso_rules`, `task_comments`, `task_relations`, `tasks`, and
+//! `users`. Served as JSON at
 //! `/api-docs/openapi.json` and
 //! rendered by Swagger UI at `/api-docs/swagger-ui/` (wired up in `main.rs`).
 //!
@@ -92,6 +93,36 @@ pub enum StatusSourceDoc {
     ManualOverride,
 }
 
+/// Wire shape of [`domain::Direction`]: a snake_case string, derived from the
+/// target vs the start value of a numeric measure (D24), never stored.
+#[derive(ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DirectionDoc {
+    Up,
+    Down,
+}
+
+/// Wire shape of [`domain::CheckinCadence`]: a snake_case string; `none`
+/// means the goal sets no rhythm, so nothing is ever overdue (D24).
+#[derive(ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckinCadenceDoc {
+    None,
+    Weekly,
+    Fortnightly,
+    Monthly,
+    Termly,
+}
+
+/// Wire shape of [`domain::GoalOutcome`]: a snake_case string naming how a
+/// goal ended (D24).
+#[derive(ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GoalOutcomeDoc {
+    Achieved,
+    NotAchieved,
+}
+
 /// The OpenAPI 3 document for the Minerva API.
 #[derive(OpenApi)]
 #[openapi(
@@ -104,6 +135,7 @@ pub enum StatusSourceDoc {
     tags(
         (name = "auth", description = "Authentication: login, logout, the current user, and account links (invites, password resets)."),
         (name = "dashboard", description = "Dashboard: read-only status summaries, trends, and the timeline of goals and milestones. Any signed-in role may read."),
+        (name = "goal-checkins", description = "Goal check-ins: the dated measurements of a goal's measure, entered from outside the app and listed newest first. Any signed-in role may read; Staff and Admin may record, edit and delete."),
         (name = "goal-milestone-links", description = "Goal–milestone links: relate a milestone to a goal and list each side of the relation. Linking and unlinking are safe to repeat."),
         (name = "goals", description = "Goals: the top-level outcomes a school works toward."),
         (name = "invites", description = "Invites: one-time links that create new accounts. Admin only."),
@@ -137,6 +169,14 @@ pub enum StatusSourceDoc {
         crate::goals::clear_goal_status_override,
         crate::goals::set_goal_owner,
         crate::goals::clear_goal_owner,
+        crate::goals::set_goal_measure,
+        crate::goal_checkins::list_goal_checkins,
+        crate::goal_checkins::create_goal_checkin,
+        crate::goal_checkins::update_goal_checkin,
+        crate::goal_checkins::delete_goal_checkin,
+        crate::goal_closures::close_goal,
+        crate::goal_closures::reopen_goal,
+        crate::goal_closures::list_goal_closures,
         crate::milestones::create_milestone,
         crate::milestones::list_milestones,
         crate::milestones::get_milestone,
@@ -148,6 +188,7 @@ pub enum StatusSourceDoc {
         crate::milestones::clear_milestone_owner,
         crate::goal_milestones::link_goal_milestone,
         crate::goal_milestones::unlink_goal_milestone,
+        crate::goal_milestones::set_checkin_prompt,
         crate::goal_milestones::list_goal_milestones,
         crate::goal_milestones::list_milestone_goals,
         crate::sso_rules::list_group_rules,
@@ -192,7 +233,24 @@ pub enum StatusSourceDoc {
         crate::goals::GoalPage,
         crate::goals::GoalRequest,
         crate::goals::GoalResponse,
+        crate::goals::LatestCheckinResponse,
+        crate::goals::MeasureRequest,
+        crate::goals::MeasureResponse,
+        crate::goals::MeasureSettingsRequest,
         crate::goals::StatusOverrideRequest,
+        crate::goal_checkins::CheckinPage,
+        crate::goal_checkins::CheckinRequest,
+        crate::goal_checkins::CheckinResponse,
+        crate::goal_closures::ClosureResponse,
+        crate::goal_closures::CloseGoalRequest,
+        crate::goal_closures::DeliveryResponse,
+        crate::goal_closures::ReopenGoalRequest,
+        crate::goal_closures::ReopenResponse,
+        crate::goal_milestones::CheckinPromptRequest,
+        crate::goal_milestones::LinkedGoalPage,
+        crate::goal_milestones::LinkedGoalResponse,
+        crate::goal_milestones::LinkedMilestonePage,
+        crate::goal_milestones::LinkedMilestoneResponse,
         crate::milestones::CreateMilestoneRequest,
         crate::milestones::MilestonePage,
         crate::milestones::MilestoneRequest,
@@ -237,6 +295,9 @@ pub enum StatusSourceDoc {
         crate::dashboard::TimelineResponse,
         crate::dashboard::TimelineGoalResponse,
         crate::dashboard::TimelineMilestoneResponse,
+        CheckinCadenceDoc,
+        DirectionDoc,
+        GoalOutcomeDoc,
         InviteStatusDoc,
         LinkPurposeDoc,
         RoleDoc,
@@ -251,11 +312,36 @@ pub struct ApiDoc;
 mod tests {
     use super::*;
     use actix_web::http::Method;
+    use utoipa::openapi::RefOr;
     use utoipa::openapi::path::{Operation, PathItem};
     use utoipa::openapi::security::SecurityRequirement;
 
     use crate::public_routes::PUBLIC_OPERATIONS;
     use crate::rate_limit_tests::RATE_LIMITED_OPERATIONS;
+
+    /// The goal write operations locked while a closure is current (roadmap
+    /// 3.19, D24): each answers 409 `goal_closed` for a closed goal. The
+    /// lock lives in the services; like the rate-limit lists, the list and
+    /// the document must agree. Goal create and every milestone write stay
+    /// unlocked, so they are absent.
+    const LOCKED_GOAL_OPERATIONS: [(&str, &str); 13] = [
+        ("PUT", "/api/goals/{id}"),
+        ("DELETE", "/api/goals/{id}"),
+        ("PUT", "/api/goals/{id}/owner"),
+        ("DELETE", "/api/goals/{id}/owner"),
+        ("PUT", "/api/goals/{id}/status-override"),
+        ("DELETE", "/api/goals/{id}/status-override"),
+        ("PUT", "/api/goals/{id}/measure"),
+        ("POST", "/api/goals/{id}/checkins"),
+        ("PUT", "/api/goals/{id}/checkins/{checkin_id}"),
+        ("DELETE", "/api/goals/{id}/checkins/{checkin_id}"),
+        ("PUT", "/api/goals/{goal_id}/milestones/{milestone_id}"),
+        ("DELETE", "/api/goals/{goal_id}/milestones/{milestone_id}"),
+        (
+            "PUT",
+            "/api/goals/{goal_id}/milestones/{milestone_id}/checkin-prompt",
+        ),
+    ];
 
     /// The (method, operation) pairs a path item declares.
     fn operations(item: &PathItem) -> impl Iterator<Item = (Method, &Operation)> {
@@ -338,6 +424,38 @@ mod tests {
                     "{method} {path}: a 429 is documented exactly for the rate-limited operations"
                 );
             }
+        }
+    }
+
+    /// Every locked goal write documents the close-out lock's 409, and
+    /// every list entry still exists in the document — dropping a closed-
+    /// goal 409, unlocking an operation or deleting one without updating
+    /// the list fails here (roadmap 3.19, D24).
+    #[test]
+    fn locked_goal_operations_document_the_closed_conflict() {
+        let doc = ApiDoc::openapi();
+        for (method, path) in LOCKED_GOAL_OPERATIONS {
+            let item = doc
+                .paths
+                .paths
+                .get(path)
+                .unwrap_or_else(|| panic!("{method} {path} missing from document"));
+            let operation = operations(item)
+                .find(|(m, _)| m.as_str() == method)
+                .unwrap_or_else(|| panic!("{method} {path} documented"))
+                .1;
+            let conflict =
+                operation.responses.responses.get("409").unwrap_or_else(|| {
+                    panic!("{method} {path} must document a 409 for a closed goal")
+                });
+            let description = match conflict {
+                RefOr::T(response) => response.description.clone(),
+                RefOr::Ref(_) => String::new(),
+            };
+            assert!(
+                description.contains("closed"),
+                "{method} {path}: the documented 409 must mention the closed-goal conflict"
+            );
         }
     }
 }

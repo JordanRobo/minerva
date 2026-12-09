@@ -303,6 +303,9 @@ mod tests {
             status_override: None,
             target_date: None,
             owner_id: None,
+            measure: crate::goal_measure::GoalMeasure::YesNo,
+            start_date: NaiveDate::from_ymd_opt(2026, 1, 15).expect("valid date"),
+            checkin_cadence: crate::goal_checkin::CheckinCadence::None,
             created_at: now,
             updated_at: now,
         }
@@ -318,6 +321,7 @@ mod tests {
             status_override: None,
             target_date: None,
             owner_id: None,
+            completed_at: None,
             created_at: now,
             updated_at: now,
         }

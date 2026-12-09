@@ -62,6 +62,11 @@ pub struct MilestoneResponse {
     /// The person the milestone is owned by, or null when unowned (D17). A
     /// deactivated owner still appears, with `active` false.
     pub owner: Option<PersonSummary>,
+    /// The instant the milestone's computed status last moved into Complete,
+    /// or null while it has never completed or has since moved out of
+    /// Complete (roadmap 3.18, D24). A manual pin to Complete does not stamp
+    /// it.
+    pub completed_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -106,6 +111,7 @@ pub(crate) fn milestone_response(
         },
         percent_complete: (percent_complete(count.total, count.done) * 100.0).round() as u8,
         owner: None,
+        completed_at: milestone.completed_at,
         created_at: milestone.created_at,
         updated_at: milestone.updated_at,
     };
@@ -292,6 +298,7 @@ pub async fn create_milestone(
         status_override: None,
         target_date: body.target_date,
         owner_id,
+        completed_at: None,
         created_at: now,
         updated_at: now,
     };

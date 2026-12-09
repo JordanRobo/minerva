@@ -27,6 +27,7 @@ List milestones, one page at a time. Every query parameter is optional and narro
 **200** — One page of the matching milestones plus the total count
   - `items` — MilestoneResponse[] *(required)*
     - `automatic_status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status the system works out from the milestone's tasks and target date, reported even while a manual setting is active — so a client can show "manually set to At Risk (automatic: On Track)" (roadmap 3.13).
+    - `completed_at` — string | null — The instant the milestone's computed status last moved into Complete, or null while it has never completed or has since moved out of Complete (roadmap 3.18, D24). A manual pin to Complete does not stamp it.
     - `created_at` — datetime *(required)*
     - `description` — string | null
     - `id` — uuid *(required)*
@@ -72,6 +73,7 @@ Schema `CreateMilestoneRequest` (required):
 
 **201** — Milestone created
   - `automatic_status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status the system works out from the milestone's tasks and target date, reported even while a manual setting is active — so a client can show "manually set to At Risk (automatic: On Track)" (roadmap 3.13).
+  - `completed_at` — string | null — The instant the milestone's computed status last moved into Complete, or null while it has never completed or has since moved out of Complete (roadmap 3.18, D24). A manual pin to Complete does not stamp it.
   - `created_at` — datetime *(required)*
   - `description` — string | null
   - `id` — uuid *(required)*
@@ -121,6 +123,7 @@ Fetch a single milestone by its ID. Any signed-in user may read.
 
 **200** — The milestone
   - `automatic_status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status the system works out from the milestone's tasks and target date, reported even while a manual setting is active — so a client can show "manually set to At Risk (automatic: On Track)" (roadmap 3.13).
+  - `completed_at` — string | null — The instant the milestone's computed status last moved into Complete, or null while it has never completed or has since moved out of Complete (roadmap 3.18, D24). A manual pin to Complete does not stamp it.
   - `created_at` — datetime *(required)*
   - `description` — string | null
   - `id` — uuid *(required)*
@@ -168,6 +171,7 @@ Schema `MilestoneRequest` (required):
 
 **200** — The updated milestone
   - `automatic_status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status the system works out from the milestone's tasks and target date, reported even while a manual setting is active — so a client can show "manually set to At Risk (automatic: On Track)" (roadmap 3.13).
+  - `completed_at` — string | null — The instant the milestone's computed status last moved into Complete, or null while it has never completed or has since moved out of Complete (roadmap 3.18, D24). A manual pin to Complete does not stamp it.
   - `created_at` — datetime *(required)*
   - `description` — string | null
   - `id` — uuid *(required)*
@@ -245,6 +249,7 @@ Schema `OwnerRequest` (required):
 
 **200** — The updated milestone
   - `automatic_status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status the system works out from the milestone's tasks and target date, reported even while a manual setting is active — so a client can show "manually set to At Risk (automatic: On Track)" (roadmap 3.13).
+  - `completed_at` — string | null — The instant the milestone's computed status last moved into Complete, or null while it has never completed or has since moved out of Complete (roadmap 3.18, D24). A manual pin to Complete does not stamp it.
   - `created_at` — datetime *(required)*
   - `description` — string | null
   - `id` — uuid *(required)*
@@ -294,6 +299,7 @@ Remove the milestone's owner. Works even when the current owner has since been d
 
 **200** — The updated milestone
   - `automatic_status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status the system works out from the milestone's tasks and target date, reported even while a manual setting is active — so a client can show "manually set to At Risk (automatic: On Track)" (roadmap 3.13).
+  - `completed_at` — string | null — The instant the milestone's computed status last moved into Complete, or null while it has never completed or has since moved out of Complete (roadmap 3.18, D24). A manual pin to Complete does not stamp it.
   - `created_at` — datetime *(required)*
   - `description` — string | null
   - `id` — uuid *(required)*
@@ -342,6 +348,7 @@ Schema `StatusOverrideRequest` (required):
 
 **200** — The milestone with its new status
   - `automatic_status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status the system works out from the milestone's tasks and target date, reported even while a manual setting is active — so a client can show "manually set to At Risk (automatic: On Track)" (roadmap 3.13).
+  - `completed_at` — string | null — The instant the milestone's computed status last moved into Complete, or null while it has never completed or has since moved out of Complete (roadmap 3.18, D24). A manual pin to Complete does not stamp it.
   - `created_at` — datetime *(required)*
   - `description` — string | null
   - `id` — uuid *(required)*
@@ -388,6 +395,7 @@ Remove a milestone's manual status setting so it returns to automatic — the st
 
 **200** — The milestone with its automatic status
   - `automatic_status` — one of `on_track`, `at_risk`, `off_track`, `complete` *(required)* — The status the system works out from the milestone's tasks and target date, reported even while a manual setting is active — so a client can show "manually set to At Risk (automatic: On Track)" (roadmap 3.13).
+  - `completed_at` — string | null — The instant the milestone's computed status last moved into Complete, or null while it has never completed or has since moved out of Complete (roadmap 3.18, D24). A manual pin to Complete does not stamp it.
   - `created_at` — datetime *(required)*
   - `description` — string | null
   - `id` — uuid *(required)*

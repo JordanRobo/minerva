@@ -43,6 +43,9 @@ pub enum Permission {
     EditContent,
     /// Create, modify or remove user accounts.
     ManageUsers,
+    /// Reopen a closed goal (Admin only, D24): Staff cannot lift the
+    /// protected record.
+    ReopenGoal,
 }
 
 impl Role {
@@ -62,6 +65,9 @@ impl Role {
             (Role::ReadOnly, Permission::ViewContent) => true,
             (Role::ReadOnly, Permission::EditContent) => false,
             (Role::ReadOnly, Permission::ManageUsers) => false,
+            (Role::Admin, Permission::ReopenGoal) => true,
+            (Role::Staff, Permission::ReopenGoal) => false,
+            (Role::ReadOnly, Permission::ReopenGoal) => false,
         }
     }
 
@@ -104,12 +110,14 @@ mod tests {
             Permission::ViewContent,
             Permission::EditContent,
             Permission::ManageUsers,
+            Permission::ReopenGoal,
         ];
-        // Rows: Admin, Staff, ReadOnly. Columns: View, Edit, ManageUsers.
+        // Rows: Admin, Staff, ReadOnly. Columns: View, Edit, ManageUsers,
+        // ReopenGoal — reopening a closed goal is Admin only (D24).
         let expected = [
-            [true, true, true],
-            [true, true, false],
-            [true, false, false],
+            [true, true, true, true],
+            [true, true, false, false],
+            [true, false, false, false],
         ];
         for (row, role) in roles.iter().enumerate() {
             for (column, permission) in permissions.iter().enumerate() {
