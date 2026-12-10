@@ -267,10 +267,7 @@ fn list_goal(
 fn set_goal_override(pool: &PgPool, id: GoalId, status: &str) {
     let mut conn = pool.get().expect("pool connection");
     diesel::update(infrastructure::schema::goals::table.find(id.0))
-        .set((
-            infrastructure::schema::goals::status_override.eq(status),
-            infrastructure::schema::goals::status_source.eq("manual_override"),
-        ))
+        .set(infrastructure::schema::goals::status_override.eq(status))
         .execute(&mut conn)
         .expect("set goal override");
 }

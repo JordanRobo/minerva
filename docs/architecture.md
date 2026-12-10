@@ -36,8 +36,9 @@ Rules:
   configuration is loaded by the `interface` crate's config module (defaults,
   then an optional `minerva.toml`, then the `DATABASE_URL`/`REDIS_URL`/`PORT`
   aliases, then `MINERVA_`-prefixed environment variables), with local-dev
-  defaults provided in `deploy/docker-compose.yml` — never hardcoded in Rust
-  source. The future `S3_*` settings will arrive through the same layering.
+  values in `deploy/docker-compose.yml` and the local `minerva.toml` — never
+  hardcoded in Rust source. The future object-storage settings (roadmap 7.1)
+  will arrive through the same layering.
 
 ## Backend feature index
 
@@ -1047,7 +1048,7 @@ extractor and asking `authz` for its permission:
 |---|---|---|
 | `ViewAccess` | `ViewContent` | the GET goal/milestone/task routes, plus `GET /api/goals/{id}/milestones`, `GET /api/milestones/{id}/goals`, `GET /api/tasks/{id}/relations`, `GET /api/tasks/{id}/comments`, the three dashboard reads (`GET /api/dashboard/summary`, `/trends` and `/timeline`) and `GET /api/people` |
 | `EditAccess` | `EditContent` | the POST/PUT/DELETE goal/milestone/task routes, plus `PUT`/`DELETE /api/goals/{id}/status-override` and the milestone equivalent, plus `PUT`/`DELETE /api/goals/{goal_id}/milestones/{milestone_id}`, plus `POST /api/tasks/{id}/relations` and `DELETE /api/tasks/{id}/relations/{relation_id}`, plus `PATCH /api/tasks/{id}/status`, plus `PUT`/`DELETE /api/tasks/{id}/assignee`, `PUT`/`DELETE /api/goals/{id}/owner` and `PUT`/`DELETE /api/milestones/{id}/owner`, plus the task-comment writes (`POST /api/tasks/{id}/comments`, `PUT`/`DELETE /api/tasks/{id}/comments/{comment_id}`) |
-| `AdminAccess` | `ManageUsers` | the `/api/users` routes, the invite and password-reset routes (`/api/invites`, `/api/users/{id}/password-reset`) and the temporary `/debug/*` routes (until their roadmap items replace them) |
+| `AdminAccess` | `ManageUsers` | the `/api/users` routes and the invite and password-reset routes (`/api/invites`, `/api/users/{id}/password-reset`) |
 
 A missing or invalid session is a 401; a valid session whose role lacks the
 permission is a 403 with the standard error envelope (`forbidden`). Handlers
@@ -1490,11 +1491,9 @@ target_task_id)` self-relation constraint and unique indexes on the unordered
 pair — `(LEAST(source, target), GREATEST(source, target))` — for `blocks` and
 for `relates_to`, so duplicate pairs and direct reverse loops (two tasks
 blocking each other) are impossible at the database level with no race
-window. The same migration first deletes offending rows on existing
-databases: self-relations are removed, and duplicate or reversed pairs keep
-only the oldest row (earliest `created_at`, then lowest id). Pre-existing
-`blocked_by` rows are left as-is — they violate none of the new constraints,
-and application writes no longer produce them.
+window. Reads assume the canonical form: a stored `blocked_by` row yields no
+view at all, and cannot appear, because every write normalises through
+`TaskRelation::canonical_form` (3.28 dropped the pre-v1 conversion step).
 
 The rules live in `application::task_relations::TaskRelationService`, not in
 the handlers:
@@ -1524,16 +1523,14 @@ missing; a missing or unrelated relation on delete is a 404
 blocks A) is deliberately out of v1.
 
 Every task response also reports whether the task is currently blocked
-(roadmap 4.1): `is_blocked` is true while at least one task that blocks it —
-through a canonical `blocks` row or a pre-existing legacy `blocked_by` row —
-is not in the Done column; `relates_to` never blocks (the same rule as
-`Task::is_blocked`). It is derived, not stored, and resolved in batch:
-`TaskRepository::blocked_task_ids(&[TaskId]) -> HashSet<TaskId>` answers one
-grouped read for a whole response or page — one query per stored form, each
-filtering on its indexed endpoint (`target_task_id` for canonical rows,
-`source_task_id` for legacy ones) and excluding Done blockers — so a page of
-fifty cards costs one lookup instead of one per card, and an empty page issues
-none. The handlers call it once through the shared `resolve_blocked_ids`
+(roadmap 4.1): `is_blocked` is true while at least one task that blocks it
+through a canonical `blocks` row is not in the Done column; `relates_to`
+never blocks (the same rule as `Task::is_blocked`). It is derived, not
+stored, and resolved in batch: `TaskRepository::blocked_task_ids(&[TaskId])
+-> HashSet<TaskId>` answers one grouped read for a whole response or page —
+one query filtering on the indexed endpoint (`target_task_id`) and excluding
+Done blockers — so a page of fifty cards costs one lookup instead of one per
+card, and an empty page issues none. The handlers call it once through the shared `resolve_blocked_ids`
 helper in `interface::tasks`, beside `resolve_summaries`.
 
 ### Task board transitions
@@ -1730,9 +1727,8 @@ The `interface` crate generates an OpenAPI 3 document from code annotations
 Under Docker compose the API is mapped to host port 3010, so use
 http://localhost:3010/api-docs/swagger-ui/ there. All `/api/*` endpoints
 (auth, goals, goal–milestone links, milestones, tasks, task relations, task
-comments, dashboard, people, users, invites and SSO group rules) are documented; the
-temporary
-`/debug/*` routes are not. Protected endpoints declare the `session_cookie` security
+comments, dashboard, people, users, invites and SSO group rules) are documented.
+Protected endpoints declare the `session_cookie` security
 scheme (the session cookie as an API key, registered by a `utoipa::Modify`
 addon in `interface/src/openapi.rs`) so Swagger UI's Authorize button can
 fill it in; a document test keeps every operation's security requirement and

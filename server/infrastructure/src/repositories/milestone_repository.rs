@@ -5,13 +5,13 @@ use application::ports::{MilestoneListFilter, MilestoneRepository, RepositoryErr
 use chrono::{DateTime, Utc};
 use diesel::prelude::*;
 use diesel::sql_types::{Nullable, Text};
-use domain::{Milestone, MilestoneId, Status, StatusSource, UserId};
+use domain::{Milestone, MilestoneId, Status, UserId};
 use uuid::Uuid;
 
 use crate::db::{PgPool, run_on_postgres};
 use crate::error::map_diesel_error;
 use crate::repositories::mapping::{
-    MilestoneRow, milestone_from_row, status_from_db, status_source_to_db, status_to_db,
+    MilestoneRow, milestone_from_row, status_from_db, status_to_db,
 };
 use crate::schema::milestones;
 
@@ -45,7 +45,6 @@ impl MilestoneRepository for PostgresMilestoneRepository {
                     milestones::title.eq(&milestone.title),
                     milestones::description.eq(milestone.description.as_deref()),
                     milestones::status.eq(status_to_db(milestone.status)),
-                    milestones::status_source.eq(status_source_to_db(milestone.status_source())),
                     milestones::target_date.eq(milestone.target_date),
                     milestones::owner_id.eq(milestone.owner_id.map(|u| u.0)),
                     milestones::created_at.eq(&milestone.created_at),
@@ -116,7 +115,6 @@ impl MilestoneRepository for PostgresMilestoneRepository {
                     milestones::title.eq(&milestone.title),
                     milestones::description.eq(milestone.description.as_deref()),
                     milestones::status.eq(status_to_db(milestone.status)),
-                    milestones::status_source.eq(status_source_to_db(milestone.status_source())),
                     milestones::target_date.eq(milestone.target_date),
                     milestones::updated_at.eq(&milestone.updated_at),
                 ))
@@ -141,17 +139,8 @@ impl MilestoneRepository for PostgresMilestoneRepository {
     ) -> Result<(), RepositoryError> {
         let pool = self.pool.clone();
         run_on_postgres(pool, move |conn| {
-            // The legacy `status_source` column mirrors the override so
-            // direct database readers see the same source the domain derives.
-            let source = match status_override {
-                Some(_) => StatusSource::ManualOverride,
-                None => StatusSource::Computed,
-            };
             let updated = diesel::update(milestones::table.find(id.0))
-                .set((
-                    milestones::status_override.eq(status_override.map(status_to_db)),
-                    milestones::status_source.eq(status_source_to_db(source)),
-                ))
+                .set(milestones::status_override.eq(status_override.map(status_to_db)))
                 .execute(conn)
                 .map_err(map_diesel_error)?;
             if updated == 0 {
@@ -172,29 +161,17 @@ impl MilestoneRepository for PostgresMilestoneRepository {
         run_on_postgres(pool, move |conn| {
             // One single-column write of the automatic status (roadmap 3.13):
             // it cannot clobber a concurrent edit of any other field, and it
-            // leaves updated_at and the manual override untouched. The legacy
-            // `status_source` column mirrors the override, as every other
-            // write does — so read the stored row first; that also resolves
-            // an unknown id to NotFound before the conditional write.
-            let (override_status, stored_status, stored_completed_at): (
-                Option<String>,
-                String,
-                Option<DateTime<Utc>>,
-            ) = milestones::table
-                .find(id.0)
-                .select((
-                    milestones::status_override,
-                    milestones::status,
-                    milestones::completed_at,
-                ))
-                .first(conn)
-                .optional()
-                .map_err(map_diesel_error)?
-                .ok_or(RepositoryError::NotFound)?;
-            let source = match override_status {
-                Some(_) => StatusSource::ManualOverride,
-                None => StatusSource::Computed,
-            };
+            // leaves updated_at and the manual override untouched. Reading the
+            // stored row first resolves an unknown id to NotFound before the
+            // conditional write (an unchanged value would also match no row).
+            let (stored_status, stored_completed_at): (String, Option<DateTime<Utc>>) =
+                milestones::table
+                    .find(id.0)
+                    .select((milestones::status, milestones::completed_at))
+                    .first(conn)
+                    .optional()
+                    .map_err(map_diesel_error)?
+                    .ok_or(RepositoryError::NotFound)?;
             // completed_at follows the stored automatic status into and out
             // of Complete (D24): stamped on entry, cleared on exit, kept
             // otherwise. A no-op — status unchanged — never reaches the write
@@ -209,7 +186,6 @@ impl MilestoneRepository for PostgresMilestoneRepository {
                 .filter(milestones::status.is_distinct_from(status_to_db(status)))
                 .set((
                     milestones::status.eq(status_to_db(status)),
-                    milestones::status_source.eq(status_source_to_db(source)),
                     milestones::completed_at.eq(completed_at),
                 ))
                 .execute(conn)

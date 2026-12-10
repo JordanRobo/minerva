@@ -4,7 +4,6 @@ mod auth;
 mod client_ip;
 mod config;
 mod dashboard;
-mod debug;
 mod error;
 mod goal_checkins;
 mod goal_closures;

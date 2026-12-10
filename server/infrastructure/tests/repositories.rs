@@ -491,9 +491,8 @@ async fn task_counts_for_milestones_groups_by_milestone_and_counts_only_done() {
 }
 
 /// Roadmap 3.13: set_automatic_status is a single-column write — it changes
-/// only the stored status (and the derived legacy source), leaves updated_at
-/// and the override untouched, reports unchanged on a repeat, and answers
-/// NotFound for an unknown id.
+/// only the stored status, leaves updated_at and the override untouched,
+/// reports unchanged on a repeat, and answers NotFound for an unknown id.
 #[tokio::test]
 async fn milestone_set_automatic_status_changes_only_the_status_column() {
     let Some(pool) = pool() else { return };
@@ -510,23 +509,17 @@ async fn milestone_set_automatic_status_changes_only_the_status_column() {
     );
     {
         let mut conn = pool.get().expect("pool connection");
-        let (status, source, updated_at, override_status): (
-            String,
-            String,
-            DateTime<Utc>,
-            Option<String>,
-        ) = milestones::table
-            .find(milestone.id.0)
-            .select((
-                milestones::status,
-                milestones::status_source,
-                milestones::updated_at,
-                milestones::status_override,
-            ))
-            .first(&mut *conn)
-            .expect("milestone to exist");
+        let (status, updated_at, override_status): (String, DateTime<Utc>, Option<String>) =
+            milestones::table
+                .find(milestone.id.0)
+                .select((
+                    milestones::status,
+                    milestones::updated_at,
+                    milestones::status_override,
+                ))
+                .first(&mut *conn)
+                .expect("milestone to exist");
         assert_eq!(status, "at_risk");
-        assert_eq!(source, "computed");
         // The writer must not bump updated_at or touch the override.
         assert_eq!(updated_at, at(1, 1));
         assert_eq!(override_status, None);
@@ -568,23 +561,13 @@ async fn goal_set_automatic_status_changes_only_the_status_column() {
     );
     {
         let mut conn = pool.get().expect("pool connection");
-        let (status, source, updated_at, override_status): (
-            String,
-            String,
-            DateTime<Utc>,
-            Option<String>,
-        ) = goals::table
-            .find(goal.id.0)
-            .select((
-                goals::status,
-                goals::status_source,
-                goals::updated_at,
-                goals::status_override,
-            ))
-            .first(&mut *conn)
-            .expect("goal to exist");
+        let (status, updated_at, override_status): (String, DateTime<Utc>, Option<String>) =
+            goals::table
+                .find(goal.id.0)
+                .select((goals::status, goals::updated_at, goals::status_override))
+                .first(&mut *conn)
+                .expect("goal to exist");
         assert_eq!(status, "off_track");
-        assert_eq!(source, "computed");
         // The writer must not bump updated_at or touch the override.
         assert_eq!(updated_at, at(1, 1));
         assert_eq!(override_status, None);
@@ -608,8 +591,7 @@ async fn goal_set_automatic_status_changes_only_the_status_column() {
 }
 
 /// Roadmap 3.13: the automatic-status writer never clears a manual override —
-/// the effective status stays the override's, and the legacy source column
-/// keeps reporting it.
+/// the effective status stays the override's.
 #[tokio::test]
 async fn set_automatic_status_leaves_an_override_in_place() {
     let Some(pool) = pool() else { return };
@@ -660,22 +642,6 @@ async fn set_automatic_status_leaves_an_override_in_place() {
     assert_eq!(found_milestone.status, Status::OffTrack);
     assert_eq!(found_milestone.status_override, Some(Status::Complete));
     assert_eq!(found_milestone.effective_status(), Status::Complete);
-
-    {
-        let mut conn = pool.get().expect("pool connection");
-        let goal_source: String = goals::table
-            .find(goal.id.0)
-            .select(goals::status_source)
-            .first(&mut *conn)
-            .expect("goal to exist");
-        assert_eq!(goal_source, "manual_override");
-        let milestone_source: String = milestones::table
-            .find(milestone.id.0)
-            .select(milestones::status_source)
-            .first(&mut *conn)
-            .expect("milestone to exist");
-        assert_eq!(milestone_source, "manual_override");
-    }
 
     goals_repo.delete(goal.id).await.unwrap();
     milestones_repo.delete(milestone.id).await.unwrap();
@@ -1614,11 +1580,11 @@ async fn task_set_status_does_not_clobber_a_concurrent_update() {
 }
 
 /// Roadmap 4.1: the batched blocked lookup reports a task as blocked while
-/// any task that blocks it — through a canonical `blocks` row or a legacy
-/// `blocked_by` row — is not Done; a Done blocker and `relates_to` never
-/// block, and an empty slice yields an empty set.
+/// any task that blocks it through a canonical `blocks` row is not Done; a
+/// Done blocker and `relates_to` never block, and an empty slice yields an
+/// empty set.
 #[tokio::test]
-async fn blocked_task_ids_reports_canonical_and_legacy_blockers() {
+async fn blocked_task_ids_reports_canonical_blockers_only() {
     let Some(pool) = pool() else { return };
     let repo = PostgresTaskRepository::new(pool.clone());
     let relations = PostgresTaskRelationRepository::new(pool.clone());
@@ -1653,23 +1619,6 @@ async fn blocked_task_ids_reports_canonical_and_legacy_blockers() {
         .await
         .unwrap();
 
-    // Legacy form: a stored `blocked_by` row names the blocked task in its
-    // source and the blocker in its target.
-    let legacy = test_task(None);
-    let mut legacy_blocker = test_task(None);
-    legacy_blocker.status = TaskStatus::ToDo;
-    repo.create(legacy.clone()).await.unwrap();
-    repo.create(legacy_blocker.clone()).await.unwrap();
-    relations
-        .create(TaskRelation::new(
-            legacy.id,
-            legacy_blocker.id,
-            TaskRelationType::BlockedBy,
-            now(),
-        ))
-        .await
-        .unwrap();
-
     // `relates_to` never blocks, whatever the other task's column.
     let related = test_task(None);
     let mut other = test_task(None);
@@ -1687,18 +1636,18 @@ async fn blocked_task_ids_reports_canonical_and_legacy_blockers() {
         .unwrap();
 
     let blocked = repo
-        .blocked_task_ids(&[target.id, free.id, legacy.id, related.id])
+        .blocked_task_ids(&[target.id, free.id, related.id])
         .await
         .unwrap();
-    let expected: HashSet<TaskId> = [target.id, legacy.id].into_iter().collect();
+    let expected: HashSet<TaskId> = [target.id].into_iter().collect();
     assert_eq!(blocked, expected);
 
-    // Moving the legacy blocker to Done unblocks its source.
-    repo.set_status(legacy_blocker.id, TaskStatus::Done)
+    // Moving the blocker to Done unblocks its target.
+    repo.set_status(blocker_todo.id, TaskStatus::Done)
         .await
         .unwrap();
     assert!(
-        repo.blocked_task_ids(&[legacy.id])
+        repo.blocked_task_ids(&[target.id])
             .await
             .unwrap()
             .is_empty()
@@ -1712,8 +1661,6 @@ async fn blocked_task_ids_reports_canonical_and_legacy_blockers() {
         &free,
         &blocker_todo,
         &blocker_done,
-        &legacy,
-        &legacy_blocker,
         &related,
         &other,
     ] {
@@ -3618,7 +3565,7 @@ fn stored_relation(conn: &mut diesel::PgConnection, id: TaskRelationId) -> Optio
 }
 
 #[tokio::test]
-async fn task_relation_migration_cleans_offending_rows_and_reverts() {
+async fn task_relation_migration_constraints_reject_offending_rows_and_revert() {
     let Some(url) = std::env::var("DATABASE_URL").ok() else {
         // In CI these tests must run: a green build that skipped them proves nothing.
         if std::env::var_os("CI").is_some() {
@@ -3710,24 +3657,30 @@ async fn task_relation_migration_cleans_offending_rows_and_reverts() {
                 .expect("could not seed an offending row");
         }
 
-        // The migration applies over the mess and leaves only canonical rows.
+        // The migration no longer converts anything (3.28): the constraints
+        // simply reject the mess outright.
+        let messy = conn.batch_execute(include_str!(
+            "../../migrations/20261007000001_constrain_task_relations/up.sql"
+        ));
+        assert!(
+            messy.is_err(),
+            "the constraints must refuse a database with offending rows"
+        );
+
+        // With the offenders gone the same migration applies cleanly.
+        for offender in [self_relation.id, new_blocks.id, second_relates.id] {
+            diesel::delete(task_relations::table.find(offender.0))
+                .execute(&mut conn)
+                .expect("could not delete an offending row");
+        }
         conn.batch_execute(include_str!(
             "../../migrations/20261007000001_constrain_task_relations/up.sql"
         ))
-        .expect("up migration failed on a database with offending rows");
-
-        // The self-relation is gone and each pair keeps exactly its oldest row.
-        assert!(stored_relation(&mut conn, self_relation.id).is_none());
+        .expect("up migration failed on canonical rows");
         assert_eq!(
             stored_relation(&mut conn, old_blocks.id),
             Some(old_blocks.clone())
         );
-        assert!(stored_relation(&mut conn, new_blocks.id).is_none());
-        assert_eq!(
-            stored_relation(&mut conn, first_relates.id),
-            Some(first_relates.clone())
-        );
-        assert!(stored_relation(&mut conn, second_relates.id).is_none());
 
         // The new constraints are in place.
         assert!(constraint_exists(
@@ -4738,7 +4691,6 @@ async fn progress_snapshot_migration_backfills_legacy_rows_and_reverts() {
                 goals::id.eq(goal_id),
                 goals::title.eq("Migration test goal"),
                 goals::status.eq("on_track"),
-                goals::status_source.eq("computed"),
                 goals::created_at.eq(&at(1, 1)),
                 goals::updated_at.eq(&at(1, 1)),
                 // Only the snapshot columns are reverted here; the goals
@@ -4754,7 +4706,6 @@ async fn progress_snapshot_migration_backfills_legacy_rows_and_reverts() {
                 milestones::id.eq(milestone_id),
                 milestones::title.eq("Migration test milestone"),
                 milestones::status.eq("on_track"),
-                milestones::status_source.eq("computed"),
                 milestones::created_at.eq(&at(1, 1)),
                 milestones::updated_at.eq(&at(1, 1)),
             ))
@@ -5769,9 +5720,9 @@ async fn goals_measure_shape_check_mirrors_the_domain() {
             None => "NULL".to_owned(),
         };
         diesel::sql_query(format!(
-            "INSERT INTO goals (id, title, status, status_source, created_at, updated_at, \
+            "INSERT INTO goals (id, title, status, created_at, updated_at, \
              start_date, measure_kind, measure_unit, measure_start_value, measure_target_value) \
-             VALUES ('{id}', 'Measure shape goal', 'on_track', 'computed', \
+             VALUES ('{id}', 'Measure shape goal', 'on_track', \
              '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '2026-01-10', \
              {}, {}, {}, {})",
             text(kind),
@@ -5928,9 +5879,9 @@ async fn goal_checkin_note_check_bounds_whitespace_and_length() {
 
     let goal_id = Uuid::new_v4();
     diesel::sql_query(format!(
-        "INSERT INTO goals (id, title, status, status_source, created_at, updated_at, start_date, \
+        "INSERT INTO goals (id, title, status, created_at, updated_at, start_date, \
          measure_kind) \
-         VALUES ('{goal_id}', 'Checkin note goal', 'on_track', 'computed', \
+         VALUES ('{goal_id}', 'Checkin note goal', 'on_track', \
          '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '2026-01-10', 'yes_no')"
     ))
     .execute(&mut conn)
@@ -6575,9 +6526,9 @@ async fn goal_closures_checks_mirror_the_domain() {
     // tests; its own measure columns keep the goals CHECK satisfied).
     let goal_id = Uuid::new_v4();
     diesel::sql_query(format!(
-        "INSERT INTO goals (id, title, status, status_source, created_at, updated_at, \
+        "INSERT INTO goals (id, title, status, created_at, updated_at, \
          start_date, measure_kind) \
-         VALUES ('{goal_id}', 'Closure CHECK goal', 'on_track', 'computed', \
+         VALUES ('{goal_id}', 'Closure CHECK goal', 'on_track', \
          '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '2026-01-01', 'yes_no')"
     ))
     .execute(&mut *conn)

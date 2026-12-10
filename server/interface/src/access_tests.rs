@@ -846,25 +846,6 @@ fn protected_routes() -> Vec<(Method, String, Permission, Option<serde_json::Val
             Permission::ManageUsers,
             None,
         ),
-        // The temporary debug routes are locked down to Admin.
-        (
-            Method::GET,
-            format!("/debug/task-relations?task_id={debug_id}"),
-            Permission::ManageUsers,
-            None,
-        ),
-        (
-            Method::GET,
-            format!("/debug/progress-snapshots?goal_id={debug_id}"),
-            Permission::ManageUsers,
-            None,
-        ),
-        (
-            Method::GET,
-            format!("/debug/goal-milestones?goal_id={debug_id}"),
-            Permission::ManageUsers,
-            None,
-        ),
     ]
 }
 

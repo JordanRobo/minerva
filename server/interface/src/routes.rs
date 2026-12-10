@@ -11,8 +11,8 @@ use utoipa_swagger_ui::SwaggerUi;
 use crate::error::ApiError;
 use crate::openapi::ApiDoc;
 use crate::{
-    account_links, auth, dashboard, debug, goal_checkins, goal_closures, goal_milestones, goals,
-    invites, milestones, people, redirect, sso_rules, task_comments, task_relations, tasks, users,
+    account_links, auth, dashboard, goal_checkins, goal_closures, goal_milestones, goals, invites,
+    milestones, people, redirect, sso_rules, task_comments, task_relations, tasks, users,
 };
 
 async fn health() -> HttpResponse {
@@ -266,20 +266,6 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
                 .route(
                     "/auth/{provider}/callback",
                     web::get().to(redirect::redirect_callback),
-                ),
-        )
-        // TEMPORARY: verifies repository wiring end-to-end; locked down to
-        // Admin until roadmap 3.4/3.6 provide real endpoints (removal is 8.5).
-        .service(
-            web::scope("/debug")
-                .route("/task-relations", web::get().to(debug::list_task_relations))
-                .route(
-                    "/progress-snapshots",
-                    web::get().to(debug::list_progress_snapshots),
-                )
-                .route(
-                    "/goal-milestones",
-                    web::get().to(debug::list_goal_milestones),
                 ),
         )
         // API documentation (not part of the /api surface): a Swagger UI

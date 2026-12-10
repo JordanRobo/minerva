@@ -9,7 +9,7 @@
 //!    `MINERVA_CONFIG`, else `./minerva.toml`, else `/etc/minerva/minerva.toml`
 //!    (the default locations are optional; a missing *explicit* file is an
 //!    error),
-//! 3. the legacy aliases `DATABASE_URL`, `REDIS_URL` and `PORT`,
+//! 3. the convenience aliases `DATABASE_URL`, `REDIS_URL` and `PORT`,
 //! 4. `MINERVA_`-prefixed environment variables, with `__` separating the
 //!    section from the key (e.g. `MINERVA_OIDC__ISSUER_URL`). Arrays arrive as
 //!    JSON (`MINERVA_OIDC__SCOPES='["openid","email"]'`).
@@ -489,9 +489,6 @@ pub fn load() -> Result<Config, Vec<String>> {
     }
 
     if problems.is_empty() {
-        if let Some(warning) = legacy_env_warning(&vars) {
-            eprintln!("{warning}");
-        }
         Ok(config)
     } else {
         Err(problems)
@@ -578,7 +575,7 @@ fn resolved_file(discovered: Option<(PathBuf, bool)>) -> Result<Option<PathBuf>,
     }
 }
 
-/// The legacy alias variables, as a layer below the `MINERVA_` ones:
+/// The convenience alias variables, as a layer below the `MINERVA_` ones:
 /// `DATABASE_URL` -> database.url, `REDIS_URL` -> redis.url, `PORT` ->
 /// server.port. Blank values are dropped (unset).
 fn alias_layer(vars: &[(String, String)]) -> JsonValue {
@@ -658,40 +655,6 @@ fn insert_at(root: &mut JsonMap<String, JsonValue>, path: Vec<String>, value: Js
             .expect("nested key was just created as an object");
     }
     node.insert(key[0].clone(), value);
-}
-
-/// Old variable names that are no longer read, with their replacements.
-const LEGACY_VARS: [(&str, &str); 12] = [
-    ("OIDC_ISSUER_URL", "MINERVA_OIDC__ISSUER_URL"),
-    ("OIDC_CLIENT_ID", "MINERVA_OIDC__CLIENT_ID"),
-    ("OIDC_CLIENT_SECRET", "MINERVA_OIDC__CLIENT_SECRET"),
-    ("OIDC_REDIRECT_URL", "MINERVA_OIDC__REDIRECT_URL"),
-    ("OIDC_DISPLAY_NAME", "MINERVA_OIDC__DISPLAY_NAME"),
-    ("OIDC_SCOPES", "MINERVA_OIDC__SCOPES"),
-    ("OIDC_GROUPS_CLAIM", "MINERVA_OIDC__GROUPS_CLAIM"),
-    ("OIDC_STATE_SECRET", "MINERVA_OIDC__STATE_SECRET"),
-    ("OIDC_AUTO_CREATE_USERS", "MINERVA_OIDC__AUTO_CREATE_USERS"),
-    ("COOKIE_SECURE", "MINERVA_SERVER__COOKIE_SECURE"),
-    ("WEB_BASE_URL", "MINERVA_SERVER__WEB_BASE_URL"),
-    ("RUN_MIGRATIONS", "MINERVA_SERVER__RUN_MIGRATIONS"),
-];
-
-/// One startup warning naming every legacy variable still present in the
-/// environment, with its replacement. `None` when none are set.
-fn legacy_env_warning(vars: &[(String, String)]) -> Option<String> {
-    let mut found = Vec::new();
-    for (name, replacement) in LEGACY_VARS {
-        if vars.iter().any(|(key, _)| key == name) {
-            found.push(format!("{name} ({replacement})"));
-        }
-    }
-    (!found.is_empty()).then(|| {
-        format!(
-            "warning: these environment variables are no longer read; use minerva.toml or the \
-             MINERVA_-prefixed equivalents instead: {}",
-            found.join(", ")
-        )
-    })
 }
 
 #[cfg(test)]
@@ -1413,30 +1376,5 @@ mod tests {
         .expect("extract");
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(config.server.port, 9000);
-    }
-
-    #[test]
-    fn legacy_variables_produce_one_warning_with_their_replacements() {
-        let vars = pairs(&[
-            ("OIDC_CLIENT_ID", "x"),
-            ("COOKIE_SECURE", "true"),
-            ("MINERVA_SERVER__PORT", "9000"),
-            ("DATABASE_URL", "postgresql://a/db"),
-        ]);
-        let warning = legacy_env_warning(&vars).expect("warning");
-        assert!(
-            warning.contains("OIDC_CLIENT_ID (MINERVA_OIDC__CLIENT_ID)"),
-            "{warning}"
-        );
-        assert!(
-            warning.contains("COOKIE_SECURE (MINERVA_SERVER__COOKIE_SECURE)"),
-            "{warning}"
-        );
-        // The new-scheme and alias variables are not legacy.
-        assert!(!warning.contains("MINERVA_SERVER__PORT"), "{warning}");
-        assert!(!warning.contains("DATABASE_URL"), "{warning}");
-
-        let vars = pairs(&[("DATABASE_URL", "postgresql://a/db")]);
-        assert!(legacy_env_warning(&vars).is_none());
     }
 }

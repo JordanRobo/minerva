@@ -307,10 +307,7 @@ fn list_milestone(
 fn set_milestone_override(pool: &PgPool, id: MilestoneId, status: &str) {
     let mut conn = pool.get().expect("pool connection");
     diesel::update(infrastructure::schema::milestones::table.find(id.0))
-        .set((
-            infrastructure::schema::milestones::status_override.eq(status),
-            infrastructure::schema::milestones::status_source.eq("manual_override"),
-        ))
+        .set(infrastructure::schema::milestones::status_override.eq(status))
         .execute(&mut conn)
         .expect("set milestone override");
 }

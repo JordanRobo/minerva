@@ -37,9 +37,9 @@ pub struct TaskResponse {
     pub description: Option<String>,
     #[schema(value_type = TaskStatusDoc)]
     pub status: TaskStatus,
-    /// Whether the task is currently blocked (roadmap 4.1): at least one task
-    /// that blocks it — through a `blocks` relation or a legacy `blocked_by`
-    /// row — is not in the Done column. `relates_to` never blocks.
+    /// Whether the task is currently blocked (roadmap 4.1): at least one
+    /// task that blocks it through a `blocks` relation is not in the Done
+    /// column. `relates_to` never blocks.
     pub is_blocked: bool,
     pub target_date: Option<NaiveDate>,
     /// The person the task is assigned to, or null when unassigned (D17). A

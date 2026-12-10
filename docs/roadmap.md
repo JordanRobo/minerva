@@ -73,7 +73,7 @@ Goal: a fresh clone runs end to end, is tested in CI, and the docs match reality
 - [x] **0.1 Run migrations on startup** (new): embed Diesel migrations in the server and apply them at boot (opt-out via config flag). A fresh `docker compose up` currently yields an empty schema.
 - [x] **0.2 CI pipeline** (moved from M7, orig #28): build, test and lint on PRs for both `server` and `apps/web`; Postgres and Redis service containers so the skipped-without-env tests actually run.
 - [x] **0.3 Auth characterization tests** (new): tests for signup/login/logout/me and the `AuthenticatedUser` extractor; a `PostgresSessionRepository` round-trip test (only Redis has one today). Written before #7 refactors this code.
-- [x] **0.4 Config completeness** (new): OIDC and related variables documented in `.env.example` and passed through compose; bundled Authentik service intentionally not added (see 8.2). Superseded in part by 0.7, which moves server configuration into `minerva.toml`.
+- [x] **0.4 Config completeness** (new): OIDC and related variables documented in `.env.example` and passed through compose; bundled Authentik service intentionally not added (see 8.2). Superseded in part by 0.7, which moves server configuration into `minerva.toml` (the `.env` mechanism itself removed by 3.28).
 - [x] **0.5 Docs drift** (new): update `CLAUDE.md` (migrations exist, routes beyond `/health`, `domain` dependency note), `docs/architecture.md` (migrations, sessions on Postgres or Redis, OIDC, same-origin deployment) and the stale "Milestone 3" comment in `main.rs`.
 - [x] **0.6 Contributor-friendly tooling config** (new): `.claude/settings.json` hardcodes `/home/jordan/.local/bin/graphify`; move to `settings.local.json` or make it optional.
 - [x] **0.7 Configuration system** (new, D13): typed, validated server configuration read from an optional `minerva.toml`, layered with environment overrides.
@@ -126,12 +126,12 @@ Goal: a documented, consistent HTTP API in front of the domain, complete enough 
 
 - [x] **3.1 Goals CRUD** (orig #10, part)
 - [x] **3.2 Goal and milestone status override endpoints** (orig #10, part; D12): set a manual override and clear it ("return to automatic").
-  - Overrides are sticky: they hold until explicitly cleared and recomputation never overwrites them (D12). Setting or clearing fires an immediate progress snapshot (3.14) through the `StatusSnapshotTrigger` port; idempotent no-ops write nothing. No audit history in v1 (Future releases). Detail: [changelog](changelog.md), [archived detail](archive/roadmap-item-detail.md#32-goal-and-milestone-status-override-endpoints)
+  - Overrides are sticky: they hold until explicitly cleared and recomputation never overwrites them (D12). Setting or clearing fires an immediate progress snapshot (3.14) through the `StatusSnapshotTrigger` port; idempotent no-ops write nothing. No audit history in v1 (Future releases). Since 3.28 the override is the only stored state behind the response's `status_source`: the redundant stored column was dropped, the value derives from `status_override`. Detail: [changelog](changelog.md), [archived detail](archive/roadmap-item-detail.md#32-goal-and-milestone-status-override-endpoints)
 - [x] **3.3 Milestones CRUD** (orig #11, part)
 - [x] **3.4 Goal↔Milestone linkage endpoints** (orig #11, part): link, unlink, list milestones for a goal and goals for a milestone.
 - [x] **3.5 Tasks CRUD** (orig #12, part)
 - [x] **3.6 Task relation endpoints** (orig #12, part; D4): create, delete, list for a task.
-  - One canonical row per relationship (D4): `blocked_by` normalises on write to a `blocks` row with endpoints swapped, the other view derives on read; self-relations, duplicate pairs and direct reverse loops are rejected (longer cycle detection not in v1); a `Done` blocker no longer counts in `Task::is_blocked`. Detail: [changelog](changelog.md), [archived detail](archive/roadmap-item-detail.md#36-task-relation-endpoints)
+  - One canonical row per relationship (D4): `blocked_by` normalises on write to a `blocks` row with endpoints swapped, the other view derives on read; self-relations, duplicate pairs and direct reverse loops are rejected (longer cycle detection not in v1); a `Done` blocker no longer counts in `Task::is_blocked`. Since 3.28 reads accept only canonical rows: the migration step converting stored `blocked_by` rows and the read-time handling of them are gone. Detail: [changelog](changelog.md), [archived detail](archive/roadmap-item-detail.md#36-task-relation-endpoints)
 - [x] **3.7 Board-state transitions** (orig #12, part; D6): `PATCH /api/tasks/{id}/status` changing only the column. Any column to any column (no workflow restrictions in v1); a blocked task is a UI warning, not a hard stop.
 - [x] **3.8 API error handling & response conventions** (orig #13): `{"error": {"code", "message"}}` envelope
 - [x] **3.9 API documentation** (orig #14): OpenAPI + Swagger UI. **Standing rule:** every new endpoint ships with its `#[utoipa::path]` annotation.
@@ -172,6 +172,16 @@ Goal: a documented, consistent HTTP API in front of the domain, complete enough 
 - [ ] **3.25 Measured goal status** (new, D26, blocked by O1): compute the goal status per the resolved O1 rule, recomputed on the existing triggers plus progress-entry changes; manual overrides stay sticky (D12).
 - [ ] **3.26 Close, reopen and clone** (new, D26): close a goal as Achieved or Not Achieved with an optional closing note (Staff or Admin); reopen Admin-only, because closed-goal data feeds reporting; cloning a closed goal creates a fresh open goal copying title, description, target, unit and owner but no entries; typed errors and 409s for invalid transitions.
 - [ ] **3.27 Snapshots and dashboard follow-through** (new, D26, blocked by O1/O2): snapshots record the measured progress percent for goals and the closed outcome; the dashboard summary, trends and timeline are updated accordingly; D21's "no goal percentage" note superseded.
+
+### Pre-v1 legacy cleanup (new)
+
+- [x] **3.28 Remove pre-v1 legacy code** (new): one pass over the owner rule that nothing is "legacy" before v1 — no backfills, compatibility shims or one-off conversions left anywhere.
+  - The stored `status_source` column is dropped from `goals` and `milestones` (original migrations edited in place, dev database wiped); responses keep the `status_source` field, derived from `status_override`, and `domain::StatusSource` is unchanged. The `progress_snapshots` source column is a different, live column.
+  - Reads consider only canonical `blocks` rows: the read-time handling of stored `blocked_by` rows is gone (`blocked_task_ids`, `TaskRelation::as_seen_by`) together with the migration step that converted pre-existing rows; the write-side normalisation and the derived blocked-by view stay (D4).
+  - The startup warning naming the old `OIDC_*`/`COOKIE_SECURE`/`WEB_BASE_URL`/`RUN_MIGRATIONS` variables is gone; `DATABASE_URL`, `REDIS_URL` and `PORT` stay as convenience aliases (D13).
+  - The README one-off `UPDATE users SET sso_role_exempt = …` note for databases bootstrapped before the column existed is gone.
+  - All `/debug/*` routes, handlers, access-matrix rows and docs mentions are gone — the `/debug` removal part of 8.5; no repository method lost its only caller.
+  - The `.env` file mechanism is gone: `.env.example` deleted and the compose file no longer substitutes variables from it (its remaining `${...}` placeholder lines and the unread `S3_*` placeholders were dropped; the rustfs service stays for 7.1). Environment values reach the stack only through the compose file's own settings and the mounted `minerva.toml`; the `MINERVA_*` naming pattern is unchanged (D13). Detail: [changelog](changelog.md)
 
 ---
 
@@ -266,7 +276,7 @@ Goal: ship it.
 - [ ] **8.2 Onboarding / first-run setup flow** (orig #30): minimise config friction (`minerva.toml`, bootstrap admin, SMTP, S3, Redis, OIDC), including guided Authentik and generic OIDC setup docs
 - [ ] **8.3 Seed / demo data script** (orig #31): for evaluators and school IT staff
 - [ ] **8.4 Test coverage targets** (orig #32): decide what "enough" looks like per layer
-- [ ] **8.5 Security review pass** (new): cookie flags in production, CSRF posture (SameSite=Lax plus JSON-only endpoints, same-origin), rate limits, dependency audit, removal of all `/debug` code
+- [ ] **8.5 Security review pass** (new): cookie flags in production, CSRF posture (SameSite=Lax plus JSON-only endpoints, same-origin), rate limits, dependency audit; removal of all `/debug` code (done — 3.28)
 
 ---
 
