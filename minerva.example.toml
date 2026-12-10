@@ -20,10 +20,11 @@
 # a dedicated migration job owns the schema.
 #run_migrations = true
 
-# Absolute public URL of the API origin, no trailing slash (default: none).
+# Absolute public origin the browser sees, no trailing slash (default: none).
 # Required when OIDC is enabled; post-login and error redirects are built
-# from it. Dev compose stack: http://localhost:3010
-#web_base_url = "http://localhost:3010"
+# from it. Dev compose stack: http://localhost:3000 (the Caddy-served
+# browser origin, not the API's own address).
+#web_base_url = "http://localhost:3000"
 
 [database]
 # Postgres connection string. REQUIRED — the server will not start without

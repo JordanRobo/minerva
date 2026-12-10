@@ -51,38 +51,20 @@ services:
             context: ..
             dockerfile: deploy/docker/server.Dockerfile
         container_name: minerva-server
-        environment:
-            # Passed through from the environment / --env-file so a .env at
-            # the repo root can override the dev defaults. These are the only
-            # variables the compose file substitutes; everything else (OIDC,
-            # cookies, migrations) is configured via minerva.toml or
-            # MINERVA_-prefixed variables — see minerva.example.toml.
-            # PORT: "${PORT:-8080}"
-            # DATABASE_URL: ${DATABASE_URL:-postgresql://minerva:minerva@postgres:5432/minerva}
-            # REDIS_URL: ${REDIS_URL:-redis://redis:6379}
-            # S3 object storage; reserved for roadmap item 7.1 (the adapter is
-            # not built yet, so the server ignores these for now).
-            S3_ENDPOINT: http://rustfs:9000
-            S3_REGION: us-east-1
-            S3_BUCKET: minerva
-            S3_ACCESS_KEY_ID: minerva
-            S3_SECRET_ACCESS_KEY: minerva-dev-secret
-            # The public origin the browser sees (Caddy, below). The API's
-            # own 3010 host mapping is for direct debugging, not the browser.
-            # Used for absolute URLs: the OIDC redirect URL, invite and
-            # password-reset links. Override with APP_ORIGIN in .env.
-            # MINERVA_SERVER__WEB_BASE_URL: ${APP_ORIGIN:-http://localhost:3000}
-            # Caddy sets X-Forwarded-For, replacing any client-supplied
-            # value. On Docker Desktop every dev client appears as the
-            # bridge gateway, so all dev clients share one rate-limit
-            # bucket (fine for dev; a production proxy sees real IPs).
-            # MINERVA_RATE_LIMIT__CLIENT_IP_HEADER: X-Forwarded-For
-            # Per-setting overrides (highest precedence). To enable OIDC
-            # without a config file, set e.g. in .env:
-            # MINERVA_OIDC__ISSUER_URL=https://auth.example.com/application/o/minerva/
-            # First-admin bootstrap (only takes effect while no users exist):
-            # MINERVA_BOOTSTRAP__ADMIN_EMAIL: admin@example.com
-            # MINERVA_BOOTSTRAP__ADMIN_PASSWORD: password_123
+        # The server needs no compose-set environment: its settings come from
+        # the minerva.toml mounted below (see minerva.example.toml). To
+        # override a single setting, add an `environment:` mapping here with
+        # MINERVA_<SECTION>__<KEY> names (README "Configuration"), e.g. the
+        # browser origin for OIDC redirects and invite links
+        # MINERVA_SERVER__WEB_BASE_URL=http://localhost:3000 (the API's own
+        # 3010 mapping is for debugging, not the browser),
+        # MINERVA_RATE_LIMIT__CLIENT_IP_HEADER=X-Forwarded-For (Caddy sets
+        # that header; on Docker Desktop every dev client shares one
+        # rate-limit bucket), or the first-admin bootstrap pair
+        # MINERVA_BOOTSTRAP__ADMIN_EMAIL / MINERVA_BOOTSTRAP__ADMIN_PASSWORD
+        # (effective only while no users exist). Object storage (roadmap
+        # 7.1) will configure itself the same way, against the rustfs
+        # service above.
         ports:
             # Host port 3010 (host 8080 is used by gluetun on the dev machine).
             - "3010:8080"
@@ -91,10 +73,10 @@ services:
                 condition: service_healthy
             redis:
                 condition: service_healthy
-        # Mount a local config file read-only. Commented out because Docker
-        # creates a *directory* for a missing host file, which would then be
-        # found and fail to parse; create minerva.toml first (see
-        # minerva.example.toml) before uncommenting.
+        # The server's settings file, mounted read-only. A minerva.toml at
+        # the repo root is therefore required: Docker mounts a missing host
+        # path as a directory, which the server then fails to parse. Create
+        # one from minerva.example.toml first.
         volumes:
             - ../minerva.toml:/etc/minerva/minerva.toml:ro
 

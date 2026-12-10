@@ -124,12 +124,11 @@ impl TaskRepository for PostgresTaskRepository {
         let pool = self.pool.clone();
         let id_values: Vec<Uuid> = task_ids.iter().map(|id| id.0).collect();
         run_on_postgres(pool, move |conn| {
-            // One batched read per stored form (roadmap 4.1): a canonical
-            // `blocks` row names the blocked task in `target_task_id`, a
-            // legacy `blocked_by` row in `source_task_id`; a blocker that is
-            // Done no longer blocks, and `relates_to` never does. Each read
+            // One batched read (roadmap 4.1): the canonical `blocks` row
+            // names the blocked task in `target_task_id`; a blocker that is
+            // Done no longer blocks, and `relates_to` never does. The read
             // filters on its indexed endpoint (idx_task_relations_*).
-            let mut blocked: HashSet<Uuid> = task_relations::table
+            let blocked: HashSet<Uuid> = task_relations::table
                 .inner_join(tasks::table.on(task_relations::source_task_id.eq(tasks::id)))
                 .filter(
                     task_relations::relation_type
@@ -142,18 +141,6 @@ impl TaskRepository for PostgresTaskRepository {
                 .map_err(map_diesel_error)?
                 .into_iter()
                 .collect();
-            let legacy: Vec<Uuid> = task_relations::table
-                .inner_join(tasks::table.on(task_relations::target_task_id.eq(tasks::id)))
-                .filter(
-                    task_relations::relation_type
-                        .eq(relation_type_to_db(TaskRelationType::BlockedBy)?),
-                )
-                .filter(tasks::status.ne(task_status_to_db(TaskStatus::Done)))
-                .filter(task_relations::source_task_id.eq_any(&id_values))
-                .select(task_relations::source_task_id)
-                .load(conn)
-                .map_err(map_diesel_error)?;
-            blocked.extend(legacy);
             Ok(blocked.into_iter().map(TaskId).collect())
         })
         .await

@@ -35,7 +35,7 @@ List tasks, one page at a time. Every query parameter is optional and narrows th
     - `created_at` — datetime *(required)*
     - `description` — string | null
     - `id` — uuid *(required)*
-    - `is_blocked` — boolean *(required)* — Whether the task is currently blocked (roadmap 4.1): at least one task that blocks it — through a `blocks` relation or a legacy `blocked_by` row — is not in the Done column. `relates_to` never blocks.
+    - `is_blocked` — boolean *(required)* — Whether the task is currently blocked (roadmap 4.1): at least one task that blocks it through a `blocks` relation is not in the Done column. `relates_to` never blocks.
     - `milestone_id` — string | null
     - `status` — one of `backlog`, `to_do`, `in_progress`, `done` *(required)* — Wire shape of [`domain::TaskStatus`]: a snake_case string.
     - `target_date` — string | null
@@ -78,7 +78,7 @@ Schema `CreateTaskRequest` (required):
   - `created_at` — datetime *(required)*
   - `description` — string | null
   - `id` — uuid *(required)*
-  - `is_blocked` — boolean *(required)* — Whether the task is currently blocked (roadmap 4.1): at least one task that blocks it — through a `blocks` relation or a legacy `blocked_by` row — is not in the Done column. `relates_to` never blocks.
+  - `is_blocked` — boolean *(required)* — Whether the task is currently blocked (roadmap 4.1): at least one task that blocks it through a `blocks` relation is not in the Done column. `relates_to` never blocks.
   - `milestone_id` — string | null
   - `status` — one of `backlog`, `to_do`, `in_progress`, `done` *(required)* — Wire shape of [`domain::TaskStatus`]: a snake_case string.
   - `target_date` — string | null
@@ -123,7 +123,7 @@ Fetch a single task by its ID. Any signed-in user may read.
   - `created_at` — datetime *(required)*
   - `description` — string | null
   - `id` — uuid *(required)*
-  - `is_blocked` — boolean *(required)* — Whether the task is currently blocked (roadmap 4.1): at least one task that blocks it — through a `blocks` relation or a legacy `blocked_by` row — is not in the Done column. `relates_to` never blocks.
+  - `is_blocked` — boolean *(required)* — Whether the task is currently blocked (roadmap 4.1): at least one task that blocks it through a `blocks` relation is not in the Done column. `relates_to` never blocks.
   - `milestone_id` — string | null
   - `status` — one of `backlog`, `to_do`, `in_progress`, `done` *(required)* — Wire shape of [`domain::TaskStatus`]: a snake_case string.
   - `target_date` — string | null
@@ -168,7 +168,7 @@ Schema `TaskRequest` (required):
   - `created_at` — datetime *(required)*
   - `description` — string | null
   - `id` — uuid *(required)*
-  - `is_blocked` — boolean *(required)* — Whether the task is currently blocked (roadmap 4.1): at least one task that blocks it — through a `blocks` relation or a legacy `blocked_by` row — is not in the Done column. `relates_to` never blocks.
+  - `is_blocked` — boolean *(required)* — Whether the task is currently blocked (roadmap 4.1): at least one task that blocks it through a `blocks` relation is not in the Done column. `relates_to` never blocks.
   - `milestone_id` — string | null
   - `status` — one of `backlog`, `to_do`, `in_progress`, `done` *(required)* — Wire shape of [`domain::TaskStatus`]: a snake_case string.
   - `target_date` — string | null
@@ -241,7 +241,7 @@ Schema `TaskAssigneeRequest` (required):
   - `created_at` — datetime *(required)*
   - `description` — string | null
   - `id` — uuid *(required)*
-  - `is_blocked` — boolean *(required)* — Whether the task is currently blocked (roadmap 4.1): at least one task that blocks it — through a `blocks` relation or a legacy `blocked_by` row — is not in the Done column. `relates_to` never blocks.
+  - `is_blocked` — boolean *(required)* — Whether the task is currently blocked (roadmap 4.1): at least one task that blocks it through a `blocks` relation is not in the Done column. `relates_to` never blocks.
   - `milestone_id` — string | null
   - `status` — one of `backlog`, `to_do`, `in_progress`, `done` *(required)* — Wire shape of [`domain::TaskStatus`]: a snake_case string.
   - `target_date` — string | null
@@ -286,7 +286,7 @@ Remove the task's assignee. Works even when the current assignee has since been 
   - `created_at` — datetime *(required)*
   - `description` — string | null
   - `id` — uuid *(required)*
-  - `is_blocked` — boolean *(required)* — Whether the task is currently blocked (roadmap 4.1): at least one task that blocks it — through a `blocks` relation or a legacy `blocked_by` row — is not in the Done column. `relates_to` never blocks.
+  - `is_blocked` — boolean *(required)* — Whether the task is currently blocked (roadmap 4.1): at least one task that blocks it through a `blocks` relation is not in the Done column. `relates_to` never blocks.
   - `milestone_id` — string | null
   - `status` — one of `backlog`, `to_do`, `in_progress`, `done` *(required)* — Wire shape of [`domain::TaskStatus`]: a snake_case string.
   - `target_date` — string | null
@@ -330,7 +330,7 @@ Schema `TaskStatusRequest` (required):
   - `created_at` — datetime *(required)*
   - `description` — string | null
   - `id` — uuid *(required)*
-  - `is_blocked` — boolean *(required)* — Whether the task is currently blocked (roadmap 4.1): at least one task that blocks it — through a `blocks` relation or a legacy `blocked_by` row — is not in the Done column. `relates_to` never blocks.
+  - `is_blocked` — boolean *(required)* — Whether the task is currently blocked (roadmap 4.1): at least one task that blocks it through a `blocks` relation is not in the Done column. `relates_to` never blocks.
   - `milestone_id` — string | null
   - `status` — one of `backlog`, `to_do`, `in_progress`, `done` *(required)* — Wire shape of [`domain::TaskStatus`]: a snake_case string.
   - `target_date` — string | null

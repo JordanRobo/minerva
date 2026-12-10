@@ -65,21 +65,20 @@ also reachable directly on http://localhost:3010 for debugging; that is
 | Redis                                    | localhost:6379                                        |
 | RustFS                                   | S3 API http://localhost:9000, dashboard http://localhost:9001 |
 
-The compose stack reads a `.env` file at the **repo root** holding only the
-variables the compose file itself substitutes (`DATABASE_URL`, `PORT`,
-`REDIS_URL`, `APP_ORIGIN`). Copy [`.env.example`](.env.example) and pass it
-explicitly —
-Compose resolves `.env` relative to the compose file's directory (`deploy/`),
-not the repo root:
+The server in the stack reads its settings from a `minerva.toml` at the
+**repo root**, mounted into its container, so create one before the first
+start:
 
 ```sh
-cp .env.example .env
-docker compose --env-file .env -f deploy/docker-compose.yml up --build
+cp minerva.example.toml minerva.toml
+docker compose -f deploy/docker-compose.yml up --build
 ```
 
-Every value is optional: the compose file falls back to built-in dev
-defaults. Everything else the server reads — OIDC sign-in, cookies,
-migrations — is configured as described in [Configuration](#configuration).
+Uncomment `database.url` in that file — the example value
+`postgresql://minerva:minerva@postgres:5432/minerva` targets the stack's own
+Postgres service. There are no other required values; everything else —
+OIDC sign-in, cookies, migrations — is configured as described in
+[Configuration](#configuration).
 
 ### Frontend only
 
@@ -141,7 +140,7 @@ to highest precedence:
 
 1. built-in defaults,
 2. an optional TOML file,
-3. the legacy aliases `DATABASE_URL`, `REDIS_URL` and `PORT`,
+3. the convenience aliases `DATABASE_URL`, `REDIS_URL` and `PORT`,
 4. `MINERVA_`-prefixed environment variables.
 
 ### Config file discovery
@@ -169,10 +168,6 @@ key are joined with `__`, e.g. `MINERVA_SERVER__PORT=9000` or
 case-insensitive, and arrays arrive as JSON, e.g.
 `MINERVA_OIDC__SCOPES='["openid","email"]'`. `MINERVA_CONFIG` names the
 config file; it is not a setting.
-
-The old variable names (`OIDC_*`, `COOKIE_SECURE`, `WEB_BASE_URL`,
-`RUN_MIGRATIONS`) are no longer read. If any of them are present at startup,
-the server prints one warning listing each with its replacement.
 
 ### Secrets
 
@@ -208,9 +203,7 @@ existing password or modifies an existing account.
 
 The bootstrap admin is created with `sso_role_exempt = true`, so SSO
 group-to-role rules (roadmap 2.7) can never recompute or lock its role;
-every other account starts with both flags false. If your database was
-bootstrapped before that column existed, set the flag once by hand:
-`UPDATE users SET sso_role_exempt = true WHERE email = '<admin email>';`
+every other account starts with both flags false.
 
 ### Inviting people
 
@@ -244,8 +237,8 @@ while `oidc.issuer_url` is blank; to enable it, set in `minerva.toml` (or via
   (roadmap 2.7)
 - `server.web_base_url` — absolute public origin: the browser-facing URL
   behind the reverse proxy, **not** the API's own address — e.g.
-  `http://localhost:3000` for the dev compose stack (the compose file sets
-  it from `APP_ORIGIN`)
+  `http://localhost:3000` for the dev compose stack (the stack's
+  `minerva.toml` sets it)
 
 The server fails at startup, naming every problem it finds, if you set
 `oidc.issuer_url` but leave anything else required missing or invalid. It

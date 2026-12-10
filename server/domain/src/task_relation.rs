@@ -126,14 +126,17 @@ impl TaskRelation {
 
     /// How `task_id` sees this stored relation: the type from its own
     /// perspective plus the id of the other task. `None` when `task_id` is
-    /// neither endpoint.
+    /// neither endpoint, or when the row is not in canonical form.
     ///
     /// The blocked-by view is derived, not stored: the target of a `blocks`
     /// row reads it as `blocked_by`, and both endpoints of a `relates_to`
-    /// row read it as `relates_to`. A stored `blocked_by` row is legacy
-    /// pre-canonicalisation data that new writes never produce; from its
-    /// source it reads as `blocked_by` and from its target as `blocks`.
+    /// row read it as `relates_to`. Writes normalise a submitted
+    /// `blocked_by` into a `blocks` row (D4), so a stored `blocked_by` row
+    /// is corrupt data and yields no view.
     pub fn as_seen_by(&self, task_id: TaskId) -> Option<(TaskRelationType, TaskId)> {
+        if self.relation_type == TaskRelationType::BlockedBy {
+            return None;
+        }
         if self.source_task_id == task_id {
             Some((self.relation_type, self.target_task_id))
         } else if self.target_task_id == task_id {
@@ -141,9 +144,7 @@ impl TaskRelation {
                 TaskRelationType::Blocks => {
                     Some((TaskRelationType::BlockedBy, self.source_task_id))
                 }
-                TaskRelationType::BlockedBy => {
-                    Some((TaskRelationType::Blocks, self.source_task_id))
-                }
+                TaskRelationType::BlockedBy => None,
                 TaskRelationType::RelatesTo => {
                     Some((TaskRelationType::RelatesTo, self.source_task_id))
                 }
@@ -307,15 +308,12 @@ mod tests {
     }
 
     #[test]
-    fn a_legacy_stored_blocked_by_row_reads_as_its_literal_direction() {
-        // Pre-canonicalisation rows are converted away by the 3.6 migration;
-        // this pins the read semantics in case one is ever met.
+    fn a_non_canonical_stored_blocked_by_row_yields_no_view() {
+        // Writes never produce a blocked_by row (D4): reads treat one as
+        // corrupt data rather than deriving a view from it.
         let (a, b) = (task_id(1), task_id(2));
         let relation = TaskRelation::new(a, b, TaskRelationType::BlockedBy, test_timestamp());
-        assert_eq!(
-            relation.as_seen_by(a),
-            Some((TaskRelationType::BlockedBy, b))
-        );
-        assert_eq!(relation.as_seen_by(b), Some((TaskRelationType::Blocks, a)));
+        assert_eq!(relation.as_seen_by(a), None);
+        assert_eq!(relation.as_seen_by(b), None);
     }
 }

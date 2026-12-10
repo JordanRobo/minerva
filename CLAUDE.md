@@ -19,7 +19,7 @@ docker compose -f deploy/docker-compose.yml down         # stop
 
 Endpoints once running: the one public origin http://localhost:3000, where Caddy (roadmap 6.1, D7) routes `/api/*` and `/api-docs/*` to the API and everything else to the web app; the API direct on http://localhost:3010/health for debugging only (not the browser origin); Postgres localhost:5432 (user/password/db all `minerva`), Redis localhost:6379, RustFS S3 API :9000 / dashboard :9001.
 
-The repo-root `.env` (copy of `.env.example`, git-ignored) holds only the variables the compose file substitutes (`DATABASE_URL`, `PORT`, `REDIS_URL`, `APP_ORIGIN` — the public origin, default `http://localhost:3000`); pass it explicitly with `docker compose --env-file .env -f deploy/docker-compose.yml up --build`, since compose resolves `.env` relative to `deploy/`. Every value is optional. The server's own settings (OIDC, cookies, migrations, first-admin bootstrap) come from `minerva.toml` (see `minerva.example.toml`) or `MINERVA_`-prefixed environment variables — see README.md, "Configuration".
+There are no `.env` files (3.28 removed the mechanism): the compose file sets its own literal dev defaults, and the only environment variables in play are the ones written in the compose file itself. The server's settings (OIDC, cookies, migrations, first-admin bootstrap) come from a repo-root `minerva.toml` (copy of `minerva.example.toml`, git-ignored), which compose mounts into the API container — so that file must exist before the first `up`; `MINERVA_`-prefixed variables override it — see README.md, "Configuration".
 
 ### Frontend (`apps/web`, SvelteKit + TypeScript)
 
@@ -38,7 +38,7 @@ cargo build --workspace
 cargo run -p interface   # Actix server on $PORT (default 8080); verify with curl localhost:8080/health
 ```
 
-The `interface` crate's binary is named `minerva-server`. For a local (non-Docker) run, point `DATABASE_URL` at a running Postgres, or build it and run `./server/target/release/minerva-server --config minerva.toml`; the compose file supplies all env vars to the container.
+The `interface` crate's binary is named `minerva-server`. For a local (non-Docker) run, point `DATABASE_URL` at a running Postgres, or build it and run `./server/target/release/minerva-server --config minerva.toml`; in Docker, the container is configured by the mounted repo-root `minerva.toml` plus any compose-defined variables.
 
 Migrations are embedded in the binary and applied at server startup (`server.run_migrations = false` in `minerva.toml`, or `MINERVA_SERVER__RUN_MIGRATIONS=false`, skips them, e.g. when a dedicated migration job owns the schema). They live in `server/migrations/`; generate a new one with the diesel CLI from `server/` with `DATABASE_URL` set: `diesel migration generate <name>`.
 
@@ -56,7 +56,7 @@ Monorepo: `apps/web` (SvelteKit frontend), `server` (Rust backend), `deploy` (co
 Rules to preserve when adding code:
 
 - Dependencies point inward toward `domain`; only `interface` may depend on actix-web, and HTTP types never leak into the other crates.
-- Redis is optional at runtime; S3 support lands with roadmap 7.1. All configuration is loaded by the `interface` crate's config module (defaults < `minerva.toml` < `DATABASE_URL`/`REDIS_URL`/`PORT` aliases < `MINERVA_*` env vars), with local-dev defaults in `deploy/docker-compose.yml` — never hardcoded in Rust source.
+- Redis is optional at runtime; S3 support lands with roadmap 7.1. All configuration is loaded by the `interface` crate's config module (defaults < `minerva.toml` < `DATABASE_URL`/`REDIS_URL`/`PORT` aliases < `MINERVA_*` env vars), with local-dev values in `deploy/docker-compose.yml` and the local `minerva.toml` — never hardcoded in Rust source.
 - The API scales horizontally: session, rate-limit and job state live in Postgres/Redis (maintenance jobs elect one worker per tick with advisory locks), never in process memory.
 
 ## Conventions

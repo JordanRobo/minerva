@@ -1,11 +1,10 @@
 //! Conversions between domain types and their Postgres column values.
 //!
 //! Goals and milestones store their automatic status in a `status` column
-//! and an optional manual override in `status_override`; the legacy
-//! `status_source` column is kept for readers that query the database
-//! directly, so writes fill it with the source derived from the override,
-//! but reads ignore it. Tasks, task relations, and progress snapshots
-//! store their enums as plain TEXT columns. These functions are the one
+//! and an optional manual override in `status_override`; the source is
+//! derived from the override, never stored. Tasks, task relations, and
+//! progress snapshots store their enums as plain TEXT columns. These functions
+//! are the one
 //! place that translation happens, so repository code never matches on raw
 //! strings itself.
 
@@ -23,7 +22,7 @@ use domain::{
 };
 
 /// A row of the `goals` table: id, title, description, status,
-/// status_source, target_date, created_at, updated_at, status_override,
+/// target_date, created_at, updated_at, status_override,
 /// owner_id, measure_kind, measure_unit, measure_start_value,
 /// measure_target_value, start_date, checkin_cadence — in that order.
 /// `status_override` is `None` while no manual override is set; `owner_id`
@@ -34,7 +33,6 @@ pub type GoalRow = (
     Uuid,
     String,
     Option<String>,
-    String,
     String,
     Option<NaiveDate>,
     DateTime<Utc>,
@@ -50,14 +48,13 @@ pub type GoalRow = (
 );
 
 /// A row of the `milestones` table: id, title, description, status,
-/// status_source, target_date, created_at, updated_at, status_override,
+/// target_date, created_at, updated_at, status_override,
 /// owner_id, completed_at — in that order. (Milestones have no measure
 /// columns; only goals do, D24.)
 pub type MilestoneRow = (
     Uuid,
     String,
     Option<String>,
-    String,
     String,
     Option<NaiveDate>,
     DateTime<Utc>,
@@ -77,7 +74,9 @@ pub fn status_to_db(status: Status) -> &'static str {
     }
 }
 
-/// The value stored in a `status_source` column for [`StatusSource`].
+/// The value stored in a `progress_snapshots.status_source` column for
+/// [`StatusSource`]. Goals and milestones no longer store a source; they derive
+/// it from the override.
 pub fn status_source_to_db(source: StatusSource) -> &'static str {
     match source {
         StatusSource::Computed => "computed",
@@ -115,15 +114,14 @@ pub fn status_from_db(status: &str) -> Result<Status, RepositoryError> {
     }
 }
 
-/// Build a [`Goal`] from a `goals` row. The legacy `status_source` column is
-/// ignored on read: the source is derived from the override.
+/// Build a [`Goal`] from a `goals` row. The status source is derived from the
+/// override, never read from a column.
 pub fn goal_from_row(row: GoalRow) -> Result<Goal, RepositoryError> {
     let (
         id,
         title,
         description,
         status,
-        _status_source,
         target_date,
         created_at,
         updated_at,
@@ -391,15 +389,14 @@ pub fn goal_closure_from_row(row: GoalClosureRow) -> Result<GoalClosure, Reposit
     })
 }
 
-/// Build a [`Milestone`] from a `milestones` row. The legacy `status_source`
-/// column is ignored on read: the source is derived from the override.
+/// Build a [`Milestone`] from a `milestones` row. The status source is derived
+/// from the override, never read from a column.
 pub fn milestone_from_row(row: MilestoneRow) -> Result<Milestone, RepositoryError> {
     let (
         id,
         title,
         description,
         status,
-        _status_source,
         target_date,
         created_at,
         updated_at,

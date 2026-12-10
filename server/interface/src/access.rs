@@ -6,7 +6,7 @@
 //!
 //! - [`ViewAccess`] — view content (the GET goal/milestone/task routes).
 //! - [`EditAccess`] — create or modify content (POST/PUT/DELETE).
-//! - [`AdminAccess`] — manage users (the `/api/users` and `/debug/*` routes).
+//! - [`AdminAccess`] — manage users (the `/api/users` routes).
 //! - [`ReopenAccess`] — reopen a closed goal (`Permission::ReopenGoal`, Admin only).
 //!
 //! A missing or invalid session is a 401 (from `AuthenticatedUser`); a valid

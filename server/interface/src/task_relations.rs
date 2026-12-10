@@ -16,8 +16,8 @@ use crate::error::{ApiError, task_relation_error_response};
 use crate::openapi::TaskStatusDoc;
 
 /// Wire shape of [`domain::TaskRelationType`]: a snake_case string. The
-/// domain type cannot carry serde rename attributes (the `/debug/*` routes
-/// serialize it directly), so the wire format is restated here.
+/// domain type carries no serde rename attributes, so the wire format is
+/// restated here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RelationType {

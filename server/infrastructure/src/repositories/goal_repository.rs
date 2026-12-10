@@ -8,14 +8,13 @@ use chrono::Utc;
 use diesel::dsl::exists;
 use diesel::prelude::*;
 use diesel::sql_types::{Nullable, Text};
-use domain::{Goal, GoalId, GoalOutcome, Status, StatusSource, UserId};
+use domain::{Goal, GoalId, GoalOutcome, Status, UserId};
 use uuid::Uuid;
 
 use crate::db::{PgPool, run_on_postgres};
 use crate::error::map_diesel_error;
 use crate::repositories::mapping::{
-    GoalRow, checkin_cadence_to_db, goal_from_row, measure_to_db, outcome_to_db,
-    status_source_to_db, status_to_db,
+    GoalRow, checkin_cadence_to_db, goal_from_row, measure_to_db, outcome_to_db, status_to_db,
 };
 use crate::schema::{goal_closures, goals};
 
@@ -51,7 +50,6 @@ impl GoalRepository for PostgresGoalRepository {
                     goals::title.eq(&goal.title),
                     goals::description.eq(goal.description.as_deref()),
                     goals::status.eq(status_to_db(goal.status)),
-                    goals::status_source.eq(status_source_to_db(goal.status_source())),
                     goals::target_date.eq(goal.target_date),
                     goals::owner_id.eq(goal.owner_id.map(|u| u.0)),
                     goals::created_at.eq(&goal.created_at),
@@ -129,7 +127,6 @@ impl GoalRepository for PostgresGoalRepository {
                     goals::title.eq(&goal.title),
                     goals::description.eq(goal.description.as_deref()),
                     goals::status.eq(status_to_db(goal.status)),
-                    goals::status_source.eq(status_source_to_db(goal.status_source())),
                     goals::target_date.eq(goal.target_date),
                     goals::updated_at.eq(&goal.updated_at),
                 ))
@@ -154,17 +151,8 @@ impl GoalRepository for PostgresGoalRepository {
     ) -> Result<(), RepositoryError> {
         let pool = self.pool.clone();
         run_on_postgres(pool, move |conn| {
-            // The legacy `status_source` column mirrors the override so
-            // direct database readers see the same source the domain derives.
-            let source = match status_override {
-                Some(_) => StatusSource::ManualOverride,
-                None => StatusSource::Computed,
-            };
             let updated = diesel::update(goals::table.find(id.0))
-                .set((
-                    goals::status_override.eq(status_override.map(status_to_db)),
-                    goals::status_source.eq(status_source_to_db(source)),
-                ))
+                .set(goals::status_override.eq(status_override.map(status_to_db)))
                 .execute(conn)
                 .map_err(map_diesel_error)?;
             if updated == 0 {
@@ -184,28 +172,22 @@ impl GoalRepository for PostgresGoalRepository {
         run_on_postgres(pool, move |conn| {
             // One single-column write of the automatic status (roadmap 3.13):
             // it cannot clobber a concurrent edit of any other field, and it
-            // leaves updated_at and the manual override untouched. The legacy
-            // `status_source` column mirrors the override, as every other
-            // write does — so read the override first; that also resolves an
-            // unknown id to NotFound before the conditional write.
-            let override_status: Option<String> = goals::table
+            // leaves updated_at and the manual override untouched. Reading the
+            // row first resolves an unknown id to NotFound before the
+            // conditional write (an unchanged value would also match no row).
+            let found: Option<Uuid> = goals::table
                 .find(id.0)
-                .select(goals::status_override)
+                .select(goals::id)
                 .first(conn)
                 .optional()
-                .map_err(map_diesel_error)?
-                .ok_or(RepositoryError::NotFound)?;
-            let source = match override_status {
-                Some(_) => StatusSource::ManualOverride,
-                None => StatusSource::Computed,
-            };
+                .map_err(map_diesel_error)?;
+            if found.is_none() {
+                return Err(RepositoryError::NotFound);
+            }
             // An unchanged value is a no-op: the filter matches no row.
             let changed = diesel::update(goals::table.find(id.0))
                 .filter(goals::status.is_distinct_from(status_to_db(status)))
-                .set((
-                    goals::status.eq(status_to_db(status)),
-                    goals::status_source.eq(status_source_to_db(source)),
-                ))
+                .set(goals::status.eq(status_to_db(status)))
                 .execute(conn)
                 .map_err(map_diesel_error)?;
             Ok(changed > 0)

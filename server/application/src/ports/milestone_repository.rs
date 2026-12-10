@@ -53,11 +53,11 @@ pub trait MilestoneRepository: Send + Sync {
     ) -> Result<(), RepositoryError>;
 
     /// Record a freshly computed automatic status (roadmap 3.13): one
-    /// single-column write of the stored `status` (and the derived legacy
-    /// `status_source`) that cannot clobber a concurrent edit of any other
-    /// field. It leaves `updated_at` and the manual override untouched, and
-    /// writes nothing when the value is unchanged; returns whether anything
-    /// changed. An unknown id is a `NotFound`.
+    /// single-column write of the stored `status` that cannot clobber a
+    /// concurrent edit of any other field. It leaves `updated_at` and the
+    /// manual override untouched, and writes nothing when the value is
+    /// unchanged; returns whether anything changed. An unknown id is a
+    /// `NotFound`.
     ///
     /// The same write maintains `completed_at` (roadmap 3.18, D24): stamped
     /// with `completes_at` when the stored status moves into Complete,

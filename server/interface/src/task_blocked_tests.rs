@@ -2,9 +2,8 @@
 //! against a real Postgres: a task with no relations is not blocked; a
 //! canonical `blocks` row blocks while the blocker sits in any non-Done
 //! column, unblocks once it moves to Done and re-blocks when it leaves;
-//! `relates_to` never blocks; a legacy stored `blocked_by` row blocks its
-//! source like a canonical one does; and every task response — create, list
-//! item, get, update, status move, assignee set and clear — carries the flag.
+//! `relates_to` never blocks; and every task response — create, list item,
+//! get, update, status move, assignee set and clear — carries the flag.
 
 use actix_web::App;
 use actix_web::dev::{Service, ServiceResponse};
@@ -224,8 +223,8 @@ fn task_in(title: &str, status: TaskStatus) -> Task {
     }
 }
 
-/// Store one relation row directly through the repository — bypassing the
-/// API's canonicalisation, so a legacy `blocked_by` row can be seeded.
+/// Store one relation row directly through the repository, bypassing the
+/// API.
 async fn store_relation(pool: &PgPool, source: TaskId, target: TaskId, kind: TaskRelationType) {
     let relations = PostgresTaskRelationRepository::new(pool.clone());
     relations
@@ -398,74 +397,6 @@ async fn relates_to_never_blocks() {
 
     tasks.delete(task.id).await.expect("cleanup task");
     tasks.delete(other.id).await.expect("cleanup task");
-    delete_user(&pool, user.id);
-}
-
-#[actix_web::test]
-async fn a_legacy_blocked_by_row_blocks_its_source() {
-    let Some(url) = database_url() else {
-        eprintln!("skipping: DATABASE_URL not set");
-        return;
-    };
-    let pool = test_pool(&url);
-    let app = test_app!(&url);
-
-    let (user, token) = staff(&pool).await;
-    let tasks = PostgresTaskRepository::new(pool.clone());
-    // Legacy form: the row's source is the blocked task, its target the
-    // blocker — the inverse of the canonical `blocks` row.
-    let blocked = tasks
-        .create(task_in("Held up", TaskStatus::Backlog))
-        .await
-        .expect("create task");
-    let blocker = tasks
-        .create(task_in("Holding up", TaskStatus::ToDo))
-        .await
-        .expect("create task");
-    store_relation(&pool, blocked.id, blocker.id, TaskRelationType::BlockedBy).await;
-
-    // The source of the legacy row is blocked...
-    let res = request!(
-        &app,
-        Method::GET,
-        format!("/api/tasks/{}", blocked.id.0),
-        Some(&token),
-        None::<&serde_json::Value>
-    );
-    assert_eq!(res.status(), StatusCode::OK);
-    assert!(reports_blocked(&json_of(res).await));
-
-    // ...and its target is not.
-    let res = request!(
-        &app,
-        Method::GET,
-        format!("/api/tasks/{}", blocker.id.0),
-        Some(&token),
-        None::<&serde_json::Value>
-    );
-    assert_eq!(res.status(), StatusCode::OK);
-    assert!(!reports_blocked(&json_of(res).await));
-
-    // Moving the blocker to Done unblocks the source, like the canonical form.
-    let moved = request!(
-        &app,
-        Method::PATCH,
-        format!("/api/tasks/{}/status", blocker.id.0),
-        Some(&token),
-        Some(&serde_json::json!({ "status": "done" }))
-    );
-    assert_eq!(moved.status(), StatusCode::OK);
-    let res = request!(
-        &app,
-        Method::GET,
-        format!("/api/tasks/{}", blocked.id.0),
-        Some(&token),
-        None::<&serde_json::Value>
-    );
-    assert!(!reports_blocked(&json_of(res).await));
-
-    tasks.delete(blocked.id).await.expect("cleanup task");
-    tasks.delete(blocker.id).await.expect("cleanup task");
     delete_user(&pool, user.id);
 }
 

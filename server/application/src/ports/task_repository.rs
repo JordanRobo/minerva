@@ -62,9 +62,9 @@ pub trait TaskRepository: Send + Sync {
     ) -> Result<HashMap<MilestoneId, TaskCounts>, RepositoryError>;
 
     /// The given tasks that are currently blocked (roadmap 4.1): a task is
-    /// blocked while any task that blocks it — through a canonical `blocks`
-    /// row or a legacy `blocked_by` row — is not in the Done column;
-    /// `relates_to` never blocks (the same rule as [`Task::is_blocked`]).
+    /// blocked while any task that blocks it through a canonical `blocks`
+    /// row is not in the Done column; `relates_to` never blocks (the same
+    /// rule as [`Task::is_blocked`]).
     /// One lookup for all of them; an empty slice yields an empty set.
     async fn blocked_task_ids(
         &self,

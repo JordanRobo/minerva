@@ -27,7 +27,7 @@ List every relation in which a task participates, from its perspective: the type
       - `id` — uuid *(required)*
       - `status` — one of `backlog`, `to_do`, `in_progress`, `done` *(required)* — Wire shape of [`domain::TaskStatus`]: a snake_case string.
       - `title` — string *(required)*
-    - `relation_type` — one of `blocks`, `blocked_by`, `relates_to` *(required)* — Wire shape of [`domain::TaskRelationType`]: a snake_case string. The domain type cannot carry serde rename attributes (the `/debug/*` routes serialize it directly), so the wire format is restated here.
+    - `relation_type` — one of `blocks`, `blocked_by`, `relates_to` *(required)* — Wire shape of [`domain::TaskRelationType`]: a snake_case string. The domain type carries no serde rename attributes, so the wire format is restated here.
 
 **401** — Missing or invalid session
   - standard error envelope: `{"error": {"code", "message"}}`
@@ -52,7 +52,7 @@ Relate a task to another task. Three kinds of connection exist, all read from th
 
 Schema `CreateRelationRequest` (required):
 - `related_task_id` — uuid *(required)*
-- `relation_type` — one of `blocks`, `blocked_by`, `relates_to` *(required)* — Wire shape of [`domain::TaskRelationType`]: a snake_case string. The domain type cannot carry serde rename attributes (the `/debug/*` routes serialize it directly), so the wire format is restated here.
+- `relation_type` — one of `blocks`, `blocked_by`, `relates_to` *(required)* — Wire shape of [`domain::TaskRelationType`]: a snake_case string. The domain type carries no serde rename attributes, so the wire format is restated here.
 
 ### Responses
 
@@ -63,7 +63,7 @@ Schema `CreateRelationRequest` (required):
     - `id` — uuid *(required)*
     - `status` — one of `backlog`, `to_do`, `in_progress`, `done` *(required)* — Wire shape of [`domain::TaskStatus`]: a snake_case string.
     - `title` — string *(required)*
-  - `relation_type` — one of `blocks`, `blocked_by`, `relates_to` *(required)* — Wire shape of [`domain::TaskRelationType`]: a snake_case string. The domain type cannot carry serde rename attributes (the `/debug/*` routes serialize it directly), so the wire format is restated here.
+  - `relation_type` — one of `blocks`, `blocked_by`, `relates_to` *(required)* — Wire shape of [`domain::TaskRelationType`]: a snake_case string. The domain type carries no serde rename attributes, so the wire format is restated here.
 
 **400** — Unknown relation type, or a task related to itself
   - standard error envelope: `{"error": {"code", "message"}}`
